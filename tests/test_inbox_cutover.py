@@ -169,6 +169,7 @@ class Run(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("Java's recovery queues them again): 1", out)
         self.assertIn("import-sqlite", self.calls())
+        self.assertIn("--mode final", self.calls())
         self.assertFalse(any(l.startswith(("stop", "start", "is-active")) for l in self.calls().splitlines()))
         self.assertTrue(list(self.backup.glob("inbox-cutover-*/inbox.dump")))
 

@@ -265,6 +265,16 @@ undoes only the drop-ins, so the backend is back on 8130 and there is still no i
 here and in `scripts/27-backend.sh` read the JVM's IPv4-mapped sockets (`[::ffff:127.0.0.1]:8105`) as their IPv4 address;
 before that, `27-backend.sh` failed its check on every run since 2026-11-17 and `apply.sh` would have failed it too.
 
+The rerun after that merge (2026-11-28 19:39) stopped at the import: `import-sqlite` was the full one-off move (B5) and
+needs all nine tables and an empty database, while the conversation, approvals and switches had been Java's since H-024 M4
+(`inbox.db` no longer had `approvals`). Nothing was switched. `inbox_cutover.py` now runs `import-sqlite --mode final`:
+only `tasks`, `job_runs`, `job_state`, `drafts` and `skill_prs` (which must be empty in PostgreSQL) and the `kv` keys that
+are not Java's (`switch:*`, `store:*` are skipped; SQLite's value wins, as those keys were Python's, and the replaced keys
+are listed). It refuses unless `store:conversation` is in `kv`. `apply.sh` checks that the
+jar has this mode. Because a change runs before the install scripts, the run right after that merge stops on the jar check;
+once `scripts/27-backend.sh` has built the new jar, run it by hand once:
+`sudo bash /var/lib/homelab/repo/changes/0011-inbox-java-cutover/apply.sh`.
+
 | After the switch | Value |
 |---|---|
 | 8105 | the Java backend (`homelab-inbox-backend`): `127.0.0.1:8105` for the doors (Discord bot, kitt adapter, `/api/chat/action`) and, through `INBOX_PUBLIC_PORT=8105`, the tailnet address only for the page. A second connector may share the port because the main address is loopback; `PublicPortGuard` tells them apart by address and keeps the doors refused on the tailnet address |

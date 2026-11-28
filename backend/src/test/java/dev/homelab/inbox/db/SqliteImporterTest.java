@@ -219,4 +219,162 @@ class SqliteImporterTest {
         assertThat(ImportSqliteCommand.run(new String[] {"--sqlite", tmp.resolve("nope.db").toString()},
                 new PrintStream(out), new PrintStream(err))).isEqualTo(2);
     }
+
+    // --- Mode.FINAL (H-028 X1b): the cut-over's last import into a database where Java already owns some data ---
+
+    /** inbox.db as the live one is at the cut-over: the Java-owned tables are gone, kv has a switch and own keys. */
+    private Path finalFixture() throws Exception {
+        Path db = fixture();
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
+            s.execute("DROP TABLE approvals");
+            s.execute("DROP TABLE conversation");
+            s.execute("DROP TABLE conversation_refusals");
+            s.execute("INSERT INTO kv VALUES ('switch:chat', 'off'), ('store:conversation', 'java'), ('paused', '1')");
+        }
+        return db;
+    }
+
+    /** A database where Java's stores already hold data (conversation, an approval, a switch, the marker, a kv key). */
+    private static String javaOwnedDatabase() throws Exception {
+        String url = newDatabase();
+        org.flywaydb.core.Flyway.configure().dataSource(url, pg.user(), null).load().migrate();
+        try (Connection c = DriverManager.getConnection(url, pg.user(), null); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO conversation (time, author, client, kind, text) VALUES ('t', 'chris', 'web', 'msg', 'java')");
+            s.execute("INSERT INTO approvals (token, client, brief, mode, created, expires, status) "
+                    + "VALUES ('jtok', 'discord', 'b', 'build', 't', 1, 'open')");
+            s.execute("INSERT INTO kv VALUES ('switch:chat', 'on'), ('store:conversation', 'java'), ('a', 'from-java')");
+        }
+        return url;
+    }
+
+    private static String kv(String url, String key) throws Exception {
+        try (Connection c = DriverManager.getConnection(url, pg.user(), null);
+                var ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
+            ps.setString(1, key);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    @Test
+    void finalLoadsThePythonTablesAndLeavesJavasDataAlone() throws Exception {
+        Path db = finalFixture();
+        String url = javaOwnedDatabase();
+
+        var counts = new SqliteImporter(db.toString(), url, pg.user(), null, SqliteImporter.Mode.FINAL).run();
+
+        assertThat(counts.postgres()).isEqualTo(counts.sqlite());
+        assertThat(counts.sqlite()).containsEntry("tasks", 2L).containsEntry("job_state", 2L)
+                .containsEntry("kv (not Java's)", 3L).doesNotContainKeys("conversation", "approvals");
+        assertThat(counts.overwrittenKv()).containsExactly("a");
+        assertThat(count(url, "tasks")).isEqualTo(2);
+        assertThat(count(url, "conversation")).as("Java's conversation untouched").isEqualTo(1);
+        assertThat(count(url, "approvals")).isEqualTo(1);
+        assertThat(kv(url, "switch:chat")).as("Java's switch is not overwritten by SQLite's").isEqualTo("on");
+        assertThat(kv(url, "a")).as("a non-Java key was Python's: SQLite's value wins").isEqualTo("b");
+        assertThat(kv(url, "store:conversation")).isEqualTo("java");
+        assertThat(kv(url, "n")).isEqualTo("12");
+        assertThat(kv(url, "paused")).isEqualTo("1");
+        try (Connection c = DriverManager.getConnection(url, pg.user(), null); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO tasks (repo, text, status, created, session) VALUES ('r', 't', 'new', 'c', 's')");
+            try (ResultSet rs = s.executeQuery("SELECT max(id) FROM tasks")) {
+                rs.next();
+                assertThat(rs.getInt(1)).as("sequence continues after the imported ids").isEqualTo(43);
+            }
+        }
+    }
+
+    @Test
+    void finalRefusesWhenAPythonTableIsNotEmptyAndWritesNothing() throws Exception {
+        Path db = finalFixture();
+        String url = javaOwnedDatabase();
+        try (Connection c = DriverManager.getConnection(url, pg.user(), null); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO job_state VALUES ('x', 't')");
+        }
+
+        assertThatThrownBy(() -> new SqliteImporter(db.toString(), url, pg.user(), null, SqliteImporter.Mode.FINAL).run())
+                .isInstanceOf(SqliteImporter.TargetNotEmptyException.class).hasMessageContaining("job_state has 1");
+        assertThat(count(url, "tasks")).isZero();
+        assertThat(kv(url, "n")).isNull();
+    }
+
+    @Test
+    void finalMismatchRollsBackEverythingItWrote() throws Exception {
+        Path db = finalFixture();
+        String url = javaOwnedDatabase();
+        var tampered = new SqliteImporter(db.toString(), url, pg.user(), null, SqliteImporter.Mode.FINAL, c -> {
+            try (Statement s = c.createStatement()) {
+                s.execute("DELETE FROM tasks WHERE id = 42");
+            } catch (java.sql.SQLException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+
+        assertThatThrownBy(tampered::run).isInstanceOf(SqliteImporter.ImportFailedException.class)
+                .hasMessageContaining("MISMATCH tasks: sqlite=2 postgres=1");
+        assertThat(count(url, "tasks")).isZero();
+        assertThat(kv(url, "paused")).isNull();
+        assertThat(count(url, "conversation")).isEqualTo(1);
+    }
+
+    @Test
+    void finalStillNeedsThePythonTablesAndRefusesUnknownOnes() throws Exception {
+        Path db = finalFixture();
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
+            s.execute("DROP TABLE drafts");
+        }
+        String url = javaOwnedDatabase();
+        assertThatThrownBy(() -> new SqliteImporter(db.toString(), url, pg.user(), null, SqliteImporter.Mode.FINAL).run())
+                .isInstanceOf(SqliteImporter.ImportFailedException.class).hasMessageContaining("no table drafts");
+
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
+            s.execute("CREATE TABLE drafts (id INTEGER PRIMARY KEY, created TEXT NOT NULL, request TEXT NOT NULL, "
+                    + "status TEXT NOT NULL)");
+            s.execute("CREATE TABLE surprise (x TEXT)");
+        }
+        assertThatThrownBy(() -> new SqliteImporter(db.toString(), url, pg.user(), null, SqliteImporter.Mode.FINAL).run())
+                .isInstanceOf(SqliteImporter.ImportFailedException.class).hasMessageContaining("surprise");
+        assertThat(count(url, "tasks")).isZero();
+    }
+
+    @Test
+    void finalRefusesWhenTheConversationStoreWasNotMovedYet() throws Exception {
+        Path db = finalFixture();
+        String url = javaOwnedDatabase();
+        try (Connection c = DriverManager.getConnection(url, pg.user(), null); Statement s = c.createStatement()) {
+            s.execute("DELETE FROM kv WHERE key = 'store:conversation'");
+        }
+        assertThatThrownBy(() -> new SqliteImporter(db.toString(), url, pg.user(), null, SqliteImporter.Mode.FINAL).run())
+                .isInstanceOf(SqliteImporter.ImportFailedException.class).hasMessageContaining("not Java's yet");
+        assertThat(count(url, "tasks")).isZero();
+        assertThat(kv(url, "a")).isEqualTo("from-java");
+    }
+
+    @Test
+    void theJavaKvFilterCoversTheConversationStoresKeys() {
+        assertThat(dev.homelab.inbox.conversation.ConversationStore.MARKER).startsWith("store:");
+        assertThat(SqliteImporter.JAVA_KV).contains(ConversationImporter.SWITCH_LIKE);
+    }
+
+    @Test
+    void commandModeFinalAndABadMode() throws Exception {
+        Path db = finalFixture();
+        String url = javaOwnedDatabase();
+        var out = new ByteArrayOutputStream();
+        var err = new ByteArrayOutputStream();
+        String[] full = {"--sqlite", db.toString(), "--url", url, "--user", pg.user()};
+        assertThat(ImportSqliteCommand.run(full, new PrintStream(out), new PrintStream(err)))
+                .as("the full import fails on this database, as on the box").isEqualTo(1);
+        assertThat(err.toString()).contains("SQLite has no table");
+
+        String[] fin = {"--sqlite", db.toString(), "--url", url, "--user", pg.user(), "--mode", "final"};
+        assertThat(ImportSqliteCommand.run(fin, new PrintStream(out), new PrintStream(err))).isZero();
+        assertThat(out.toString()).contains("import ok").contains("sqlite=2 postgres=2")
+                .contains("replaced by SQLite's: a");
+
+        assertThat(ImportSqliteCommand.run(new String[] {"--sqlite", db.toString(), "--mode", "half"},
+                new PrintStream(out), new PrintStream(err))).isEqualTo(2);
+        assertThat(err.toString()).contains("--mode must be full or final");
+    }
 }

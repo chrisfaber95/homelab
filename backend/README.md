@@ -57,7 +57,17 @@ sudo -u inbox-runner java -jar /usr/local/lib/homelab/inbox-backend/inbox-backen
 ```
 
 Options: `--socket-dir` (default `/var/run/postgresql`), `--port` (`5432`), `--database` (`inbox`), `--user`
-(`inbox_app`), or `--url <jdbc url>` to replace the first three. Behaviour:
+(`inbox_app`), or `--url <jdbc url>` to replace the first three, and `--mode full|final` (default `full`).
+
+`--mode final` is the cut-over's last import (`scripts/inbox_cutover.py`, H-028 X1b), for a database where Java already
+owns the conversation, the refusals, the approvals and the `switch:*` keys (H-024 M4). It loads only `tasks`, `job_runs`,
+`job_state`, `drafts` and `skill_prs` (all five must be empty in PostgreSQL, else exit 2) and the `kv` rows that are not
+Java's (`switch:*` and `store:*` are skipped). Those other keys were Python's until the cut-over, so SQLite's value replaces
+one PostgreSQL already has, and the command lists the keys it replaced. It refuses (exit 1) unless the conversation store
+was moved first (`store:conversation` in `kv`). `inbox.db` may lack the Java-owned tables; any other unknown table or
+column still fails. The Java-owned tables are not touched.
+
+Behaviour of the full mode:
 
 - Applies the Flyway migrations first (a no-op when `V1` is there), then opens `inbox.db` **read-only**
   (`SQLITE_OPEN_READONLY`) in one read transaction: one consistent snapshot, no write lock, the file is not changed.

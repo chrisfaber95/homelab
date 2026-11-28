@@ -35,7 +35,7 @@ public final class ConversationImporter {
     public record Counts(long conversation, long refusals, long switches) {
     }
 
-    private static final String SWITCH_LIKE = "switch:%";
+    static final String SWITCH_LIKE = "switch:%";
 
     private ConversationImporter() {
     }

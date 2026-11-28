@@ -6,7 +6,8 @@ Run as root on the box: sudo python3 /var/lib/homelab/repo/scripts/inbox_cutover
 In this order:
   1. refuse (exit 1) when any task in inbox.db has status 'running';
   2. stop homelab-inbox, so nothing writes inbox.db any more (and check 1 again on the stopped database);
-  3. take a consistent snapshot of inbox.db and run the final `import-sqlite` of the jar;
+  3. take a consistent snapshot of inbox.db and run the final `import-sqlite --mode final` of the jar (only the tables
+     below and the kv keys that are not Java's: the conversation, approvals and switches are in PostgreSQL already);
   4. compare the row count per table between the snapshot and PostgreSQL; on any difference abort;
   5. keep the snapshot and a fresh pg_dump in a dated directory (kept for one release; X2 removes it), print both paths.
 It never switches a port or a unit: on success homelab-inbox stays stopped for the task that does the switch; on an
@@ -138,7 +139,7 @@ class Cutover:
             self.say("step 3: this inbox.db was imported by an earlier run: import skipped")
             return
         cmd = ["runuser", "-u", self.a.runner, "--", self.a.java, "-Xmx256m", "-jar", self.a.jar, "import-sqlite",
-               "--sqlite", self.a.inbox_db, "--database", self.a.database]
+               "--sqlite", self.a.inbox_db, "--database", self.a.database, "--mode", "final"]
         done = run(cmd)
         self.say(done.stdout.rstrip())
         if done.returncode != 0:

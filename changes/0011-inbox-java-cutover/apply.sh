@@ -82,7 +82,8 @@ TSIP="$(tailscale ip -4 2>&1 | head -n1)" || true
 [[ $TSIP =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+$ ]] \
   || { echo "tailscale has no tailnet IPv4 address ($TSIP)" >&2; exit 1; }
 # The jar must have the shared-port connector (8105 on loopback and on the tailnet address); an old jar would refuse to start.
-python3 -I - "$JAR" <<'PY' || { echo "$JAR is missing or too old (no shared-port connector): rebuild it with scripts/27-backend.sh, then run this again by hand" >&2; exit 1; }
+# And the final import mode (import-sqlite --mode final): the full import cannot run once Java owns the conversation (H-024 M4).
+python3 -I - "$JAR" <<'PY' || { echo "$JAR is missing or too old (no shared-port connector or no import-sqlite --mode final): rebuild it with scripts/27-backend.sh, then run this again by hand: sudo bash $0" >&2; exit 1; }
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 names = z.namelist()
@@ -91,7 +92,10 @@ need = ("dev/homelab/inbox/frontdoor/PublicConnector.class", "dev/homelab/inbox/
 if not all(any(n.endswith(c) for n in names) for c in need):
     sys.exit(1)
 connector = next(n for n in names if n.endswith("frontdoor/PublicConnector.class"))
-sys.exit(0 if b"only when server.address is a loopback address" in z.read(connector) else 1)
+command = next((n for n in names if n.endswith("db/ImportSqliteCommand.class")), None)
+ok = b"only when server.address is a loopback address" in z.read(connector)
+ok = ok and command is not None and b"--mode must be full or final" in z.read(command)
+sys.exit(0 if ok else 1)
 PY
 # 8104 belongs to homelab-overview-web and stays so.
 overview_pid() { systemctl show -p MainPID --value homelab-overview-web; }

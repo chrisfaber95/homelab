@@ -1,5 +1,6 @@
 package dev.homelab.inbox.db;
 
+import dev.homelab.inbox.conversation.ConversationStore;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -22,12 +23,29 @@ import org.flywaydb.core.Flyway;
  * tables are locked, must all be empty (else nothing is written), are filled, compared by row count with the SQLite
  * snapshot, and only then the identity sequences are reset and the transaction is committed. Any failure or count
  * mismatch rolls back.
+ *
+ * <p>{@link Mode#FINAL} is the last import of the cut-over (H-028 X1b): by then the conversation, the refusals, the
+ * approvals and the {@code switch:*} keys are Java's (H-024 M4) and already in PostgreSQL, and {@code inbox.db} may no
+ * longer have those tables. It loads only the tables the Python inbox still owned ({@link #FINAL_TABLES}, which must be
+ * empty in PostgreSQL) and the {@code kv} rows that are not Java's ({@code switch:*}, {@code store:*}). Those other keys
+ * were Python's until the cut-over (Java's scheduler, the only other writer, is off before it), so SQLite's value
+ * overwrites one PostgreSQL already has; the overwritten keys are reported. It refuses unless the conversation store
+ * was moved first (the marker {@code store:conversation}). The Java-owned tables are not touched.
  */
 public final class SqliteImporter {
 
     /** The nine tables of {@code V1__baseline.sql}, in load order. */
     static final List<String> TABLES = List.of("tasks", "job_runs", "job_state", "drafts", "skill_prs", "kv",
             "conversation", "conversation_refusals", "approvals");
+
+    /** The tables {@link Mode#FINAL} loads whole: the ones only the Python inbox wrote until the cut-over. */
+    static final List<String> FINAL_TABLES = List.of("tasks", "job_runs", "job_state", "drafts", "skill_prs");
+
+    /** The {@code kv} keys that are Java's since H-024 M4 (switches, store markers): {@link Mode#FINAL} skips them. */
+    static final String JAVA_KV = "key LIKE '" + ConversationImporter.SWITCH_LIKE + "' OR key LIKE 'store:%'";
+
+    /** {@code FULL}: all nine tables into an empty database (B5). {@code FINAL}: the cut-over's last import. */
+    public enum Mode { FULL, FINAL }
 
     private static final int BATCH = 500;
 
@@ -46,7 +64,10 @@ public final class SqliteImporter {
     }
 
     /** Rows per table, SQLite and PostgreSQL. */
-    public record Counts(Map<String, Long> sqlite, Map<String, Long> postgres) {
+    public record Counts(Map<String, Long> sqlite, Map<String, Long> postgres, List<String> overwrittenKv) {
+        public Counts(Map<String, Long> sqlite, Map<String, Long> postgres) {
+            this(sqlite, postgres, List.of());
+        }
     }
 
     private final String sqlitePath;
@@ -54,14 +75,25 @@ public final class SqliteImporter {
     private final String pgUser;
     private final String pgPassword;
     private final Consumer<Connection> beforeCompare;
+    private final Mode mode;
 
     public SqliteImporter(String sqlitePath, String pgUrl, String pgUser, String pgPassword) {
-        this(sqlitePath, pgUrl, pgUser, pgPassword, c -> { });
+        this(sqlitePath, pgUrl, pgUser, pgPassword, Mode.FULL);
+    }
+
+    public SqliteImporter(String sqlitePath, String pgUrl, String pgUser, String pgPassword, Mode mode) {
+        this(sqlitePath, pgUrl, pgUser, pgPassword, mode, c -> { });
     }
 
     /** {@code beforeCompare} runs in the import transaction after the load; the tests use it to force a mismatch. */
     SqliteImporter(String sqlitePath, String pgUrl, String pgUser, String pgPassword,
             Consumer<Connection> beforeCompare) {
+        this(sqlitePath, pgUrl, pgUser, pgPassword, Mode.FULL, beforeCompare);
+    }
+
+    SqliteImporter(String sqlitePath, String pgUrl, String pgUser, String pgPassword, Mode mode,
+            Consumer<Connection> beforeCompare) {
+        this.mode = mode;
         this.sqlitePath = sqlitePath;
         this.pgUrl = pgUrl;
         this.pgUser = pgUser;
@@ -99,6 +131,9 @@ public final class SqliteImporter {
     }
 
     private Counts load(Connection lite, Connection pg) throws SQLException {
+        if (mode == Mode.FINAL) {
+            return loadFinal(lite, pg);
+        }
         Map<String, List<Col>> targetColumns = new LinkedHashMap<>();
         for (String table : TABLES) {
             targetColumns.put(table, pgColumns(pg, table));
@@ -138,6 +173,138 @@ public final class SqliteImporter {
         }
         resetIdentities(pg, targetColumns);
         return new Counts(sqliteCounts, pgCounts);
+    }
+
+    /** {@link Mode#FINAL}: the five Python tables whole (target empty), then the non-Java {@code kv} rows. */
+    private Counts loadFinal(Connection lite, Connection pg) throws SQLException {
+        Map<String, List<Col>> all = new LinkedHashMap<>();
+        for (String table : TABLES) {
+            all.put(table, pgColumns(pg, table));
+        }
+        List<String> present = sqliteTables(lite);
+        for (String t : present) {
+            if (!all.containsKey(t)) {
+                throw new IllegalStateException("SQLite has a table that is not imported: " + t);
+            }
+        }
+        List<String> load = new ArrayList<>(FINAL_TABLES);
+        load.add("kv");
+        for (String t : load) {
+            if (!present.contains(t)) {
+                throw new IllegalStateException("SQLite has no table " + t);
+            }
+            checkColumns(lite, t, all.get(t));
+        }
+        try (Statement s = pg.createStatement()) {
+            s.execute("LOCK TABLE " + String.join(", ", load) + " IN ACCESS EXCLUSIVE MODE");
+        }
+        try (PreparedStatement ps = pg.prepareStatement("SELECT 1 FROM kv WHERE key = ?")) {
+            ps.setString(1, ConversationStore.MARKER);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalStateException("the conversation store is not Java's yet (no " + ConversationStore.MARKER
+                            + " in kv): run import-conversation first, or use the full import into an empty database");
+                }
+            }
+        }
+        for (String table : FINAL_TABLES) {
+            long n = count(pg, table);
+            if (n != 0) {
+                throw new TargetNotEmptyException("target is not empty: " + table + " has " + n
+                        + " rows; refusing to import (nothing was written)");
+            }
+        }
+        Map<String, Long> sqliteCounts = new LinkedHashMap<>();
+        Map<String, Long> pgCounts = new LinkedHashMap<>();
+        StringBuilder mismatches = new StringBuilder();
+        for (String table : FINAL_TABLES) {
+            long n = count(lite, table);
+            sqliteCounts.put(table, n);
+            copy(lite, pg, table, all.get(table));
+        }
+        beforeCompare.accept(pg);
+        for (String table : FINAL_TABLES) {
+            long inPg = count(pg, table);
+            pgCounts.put(table, inPg);
+            if (inPg != sqliteCounts.get(table)) {
+                mismatches.append("MISMATCH ").append(table).append(": sqlite=").append(sqliteCounts.get(table))
+                        .append(" postgres=").append(inPg).append('\n');
+            }
+        }
+        // kv: the keys that are not Java's were Python's until now, so SQLite's value wins. Afterwards every such key
+        // must have SQLite's value in PostgreSQL.
+        Map<String, String> wanted = new LinkedHashMap<>();
+        try (Statement read = lite.createStatement();
+                ResultSet rs = read.executeQuery("SELECT key, value FROM kv WHERE NOT (" + JAVA_KV + ") ORDER BY key")) {
+            while (rs.next()) {
+                Object v = rs.getObject(2);
+                if (v instanceof byte[]) {
+                    throw new IllegalStateException("blob in text column kv.value key " + rs.getString(1));
+                }
+                wanted.put(rs.getString(1), v == null ? null : v.toString());
+            }
+        }
+        List<String> overwritten = new ArrayList<>();
+        try (PreparedStatement old = pg.prepareStatement("SELECT value FROM kv WHERE key = ?");
+                PreparedStatement put = pg.prepareStatement(
+                        "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
+            for (var e : wanted.entrySet()) {
+                old.setString(1, e.getKey());
+                try (ResultSet rs = old.executeQuery()) {
+                    if (rs.next() && !java.util.Objects.equals(rs.getString(1), e.getValue())) {
+                        overwritten.add(e.getKey());
+                    }
+                }
+                put.setString(1, e.getKey());
+                put.setString(2, e.getValue());
+                put.executeUpdate();
+            }
+        }
+        long kvSame = 0;
+        try (PreparedStatement has = pg.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
+            for (var e : wanted.entrySet()) {
+                has.setString(1, e.getKey());
+                try (ResultSet rs = has.executeQuery()) {
+                    if (rs.next() && java.util.Objects.equals(rs.getString(1), e.getValue())) {
+                        kvSame++;
+                    }
+                }
+            }
+        }
+        sqliteCounts.put("kv (not Java's)", (long) wanted.size());
+        pgCounts.put("kv (not Java's)", kvSame);
+        if (kvSame != wanted.size()) {
+            mismatches.append("MISMATCH kv: ").append(wanted.size() - kvSame)
+                    .append(" key(s) of SQLite without SQLite's value in PostgreSQL\n");
+        }
+        if (mismatches.length() > 0) {
+            throw new ImportFailedException(mismatches + "rolled back, nothing was imported", null);
+        }
+        Map<String, List<Col>> identities = new LinkedHashMap<>();
+        FINAL_TABLES.forEach(t -> identities.put(t, all.get(t)));
+        resetIdentities(pg, identities);
+        return new Counts(sqliteCounts, pgCounts, overwritten);
+    }
+
+    private static List<String> sqliteTables(Connection lite) throws SQLException {
+        List<String> tables = new ArrayList<>();
+        try (Statement s = lite.createStatement();
+                ResultSet rs = s.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table' "
+                        + "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")) {
+            while (rs.next()) {
+                tables.add(rs.getString(1));
+            }
+        }
+        return tables;
+    }
+
+    private static void checkColumns(Connection lite, String table, List<Col> target) throws SQLException {
+        List<String> known = target.stream().map(Col::name).toList();
+        for (String c : sqliteColumns(lite, table)) {
+            if (!known.contains(c)) {
+                throw new IllegalStateException("SQLite column " + table + "." + c + " does not exist in PostgreSQL");
+            }
+        }
     }
 
     private record Col(String name, String type, boolean identity) {

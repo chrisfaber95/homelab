@@ -17,6 +17,7 @@ public final class ImportSqliteCommand {
             usage: import-sqlite --sqlite <inbox.db> [--socket-dir /var/run/postgresql] [--port 5432]
                                  [--database inbox] [--user inbox_app]
                                  [--url <jdbc url>]   (replaces socket-dir, port and database)
+                                 [--mode full|final]  (final: the cut-over's last import, see SqliteImporter)
             """;
 
     private ImportSqliteCommand() {
@@ -29,6 +30,7 @@ public final class ImportSqliteCommand {
         String database = "inbox";
         String user = "inbox_app";
         String url = null;
+        SqliteImporter.Mode mode = SqliteImporter.Mode.FULL;
         for (int i = 0; i < args.length; i += 2) {
             if (i + 1 >= args.length) {
                 err.print("missing value for " + args[i] + "\n" + USAGE);
@@ -42,6 +44,16 @@ public final class ImportSqliteCommand {
                 case "--database" -> database = v;
                 case "--user" -> user = v;
                 case "--url" -> url = v;
+                case "--mode" -> {
+                    switch (v) {
+                        case "full" -> mode = SqliteImporter.Mode.FULL;
+                        case "final" -> mode = SqliteImporter.Mode.FINAL;
+                        default -> {
+                            err.print("--mode must be full or final\n" + USAGE);
+                            return 2;
+                        }
+                    }
+                }
                 default -> {
                     err.print("unknown option " + args[i] + "\n" + USAGE);
                     return 2;
@@ -62,10 +74,14 @@ public final class ImportSqliteCommand {
                     + Path.of(socketDir, ".s.PGSQL." + port);
         }
         try {
-            var counts = new SqliteImporter(sqlite, url, user, null).run();
+            var counts = new SqliteImporter(sqlite, url, user, null, mode).run();
             out.println("import ok: all counts equal");
             counts.sqlite().forEach((t, n) -> out.println(String.format("  %-22s sqlite=%d postgres=%d", t, n,
                     counts.postgres().get(t))));
+            if (!counts.overwrittenKv().isEmpty()) {
+                out.println("  kv keys whose PostgreSQL value was replaced by SQLite's: "
+                        + String.join(", ", counts.overwrittenKv()));
+            }
             return 0;
         } catch (SqliteImporter.TargetNotEmptyException e) {
             err.println("REFUSED: " + e.getMessage());

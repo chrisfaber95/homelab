@@ -69,11 +69,11 @@ for key in SEARCH_URL ROUTER_URL; do
     report FAIL "exposure:inbox:$key" "'$url' is not a loopback address; the Search tab must not call out to another host"
   fi
 done
-if grep -qE 'Access\.allowed|def allowed' "$REPO/bin/homelab_inbox/server.py" "$REPO/bin/homelab_inbox/access.py" \
-   && grep -q 'self.guard()' "$REPO/bin/homelab_inbox/server.py"; then
+if grep -q 'access.allowed' "$REPO/backend/src/main/java/dev/homelab/inbox/frontdoor/FrontDoorFilter.java" \
+   && grep -q 'who.allowed()' "$REPO/backend/src/main/java/dev/homelab/inbox/frontdoor/FrontDoorFilter.java"; then
   report OK "exposure:inbox:guard" "every page and /api/search route sits behind the tailnet owner check"
 else
-  report FAIL "exposure:inbox:guard" "the inbox handler has no guard() owner check"
+  report FAIL "exposure:inbox:guard" "the Java front door (FrontDoorFilter) has no tailnet owner check"
 fi
 svc_ports=("$router_port" "$search_port" "$inbox_port")
 # --- H-018 kitt: the adapter listens on loopback only; the tailnet port is the gate in the inbox, which answers only the
@@ -93,13 +93,13 @@ if [[ $kitt_gate_host == "$TS_IP" && $kitt_gate_port =~ ^81[0-9][0-9]$ && $kitt_
 else
   report FAIL "exposure:kitt:gate" "KITT_GATE_HOST must be $TS_IP and KITT_GATE_PORT in 8100-8199, not the adapter's port"
 fi
-if grep -q 'Access.allowed' "$REPO/bin/homelab_inbox/gate.py" \
+if grep -q 'allowed' "$REPO/backend/src/main/java/dev/homelab/inbox/door/KittGate.java" \
    && grep -qE 'ufw allow in on tailscale0 to any port 8100:8199' "$REPO/scripts/18-projects.sh"; then
   report OK "exposure:kitt:filter" "the gate runs the homelab page's owner check; 8100-8199 is open on tailscale0 only"
 else
-  report FAIL "exposure:kitt:filter" "gate.py has no Access.allowed check, or 18-projects.sh has no tailscale0-only rule for 8100-8199"
+  report FAIL "exposure:kitt:filter" "KittGate.java has no device check, or 18-projects.sh has no tailscale0-only rule for 8100-8199"
 fi
-if grep -q 'peer_uid' "$REPO/bin/homelab_inbox/kitt.py" && grep -q 'self.kitt_door' "$REPO/bin/homelab_inbox/server.py"; then
+if grep -q 'ProcPeers' "$REPO/backend/src/main/java/dev/homelab/inbox/door/KittDoorFilter.java"; then
   report OK "exposure:kitt:door" "the inbox's kitt door checks the connection's account and Chris's identity"
 else
   report FAIL "exposure:kitt:door" "the inbox's kitt door has no account check"

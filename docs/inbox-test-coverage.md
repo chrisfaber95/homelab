@@ -5,6 +5,10 @@ is a switch and not a rewrite. The brief spoke of 17 files; `tests/` now holds 4
 document maps **all** of them. Java tests are in `backend/src/test/java/dev/homelab/inbox/`; `core/` is the queue, `door/`
 the chat and kitt doors, `frontdoor/` access, CSRF and CSP.
 
+> **H-028 X2:** the Python tests listed as "Python" below that test the removed inbox modules were deleted with the modules; the
+> contract tests (`tests/test_inbox_contract.py`, now run against a Java inbox with `INBOX_CONTRACT_BASE_URL`) and the runner tests
+> stay. The Java tests named in the tables are what covers those behaviours now.
+
 H-028 adds the route-by-route view: for each route of `bin/homelab_inbox/server.py`, and for the doors, the gate and the
 connector, the Java test that covers it (the "Route tables" sections and "Everything else, by route" below). What has no
 Java test is in "Gaps" at the end; nothing is left unlisted.

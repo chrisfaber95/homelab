@@ -287,7 +287,7 @@ Root-stappen schrijft Claude als script in de repo; jij voert ze uit met je eige
 - [ ] F-024 (homelab-pagina): zie `docs/dashboard.md`. Na de merge, in deze volgorde:
   - [ ] `sudo bash /var/lib/homelab/repo/scripts/17-llm.sh` (de helper krijgt `/usage/hourly`).
   - [ ] `sudo bash /var/lib/homelab/repo/scripts/20-monitor.sh` (8104 verwijst naar de nieuwe pagina).
-  - [ ] `sudo bash /var/lib/homelab/repo/scripts/21-inbox.sh` (de pagina zelf, met `web/`).
+  - [ ] `sudo bash /var/lib/homelab/repo/scripts/21-inbox.sh` (de runners, accounts en taakscript; de pagina zelf is de Java-jar, `scripts/27-backend.sh`).
   - [ ] Op de telefoon en op de pc: `http://homelab.tail4eb878.ts.net:8105` toont de statuszin, nu bezig, de
         tijdlijn, deze week en gezondheid; niet zijwaarts scrollen. `:8104` verwijst ernaar.
   - [ ] Een job "Nu draaien": hij staat binnen een paar seconden onder Nu bezig, het log loopt mee, en na afloop
@@ -449,3 +449,5 @@ Root-stappen schrijft Claude als script in de repo; jij voert ze uit met je eige
 
 - [ ] H-024 M5 memory writes (Java is the only writer of `memory-repo`): after the merge `scripts/memory-import.sh` (called by `21-inbox.sh` and `27-backend.sh`) runs `import-memory --if-not-imported`. Check `memory-repo/.git/inbox-memory-owner`, add, edit and delete an entry on the Memory page and see the commits on GitHub, finish a task and see its history entry. The backend unit lost `IPAddressDeny=any` (it pushes to GitHub). Rollback: `docs/inbox-backend.md`, "Memory writes (M5)".
 - [ ] H-024 M6 job files (Java is the only writer of `jobs-repo`): after the merge `scripts/jobs-import.sh` (called by `21-inbox.sh` and `27-backend.sh`) runs `import-jobs --if-not-imported`. Check `jobs-repo/.git/inbox-jobs-owner`, pause, resume, change and delete a job on the Jobs page and pause one from kitt, and see the commits on the `jobs` branch. The backend unit's `ReadWritePaths` now has `jobs-repo` too. Rollback: `docs/inbox-backend.md`, "Job files (M6)".
+
+- [ ] H-028 X2 clean-up: the Python inbox is removed (`bin/homelab_inbox/`, `web/`, `homelab-inbox.service`, the import scripts). After the merge `21-inbox.sh` reruns (rerun line changed), removes the old unit and checks `/api/backend/health` on 8105 (200). Check the phone page on 8105 and that a Discord message gets an answer.

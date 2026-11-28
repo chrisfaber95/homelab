@@ -16,7 +16,7 @@ you cannot ask the user questions; state your assumption and return the question
   gate. It starts the Python scripts that run Claude, and nothing else runs Claude.
 - **Python scripts**: in `runner/`. Small, one job each, started by the backend as a child process; they do the
   Claude Code, local-model, search and router work that is already Python (`llm/`, `search/`).
-- The current state is `bin/homelab_inbox/` (Python, with HTML in `pages.py`). The plan is `docs/architecture/inbox-split.md`;
+- The current state is the Java inbox in `backend/` (the Python inbox was removed in H-028 X2). The plan is `docs/architecture/inbox-split.md`;
   read it first and keep it true.
 
 ## Start of every task

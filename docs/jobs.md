@@ -169,8 +169,7 @@ NOTHING TO REPORT als eerste regel.
 
 ## Onderzoek (`kind: research`, H-017)
 
-A research run answers one question with a report. Code: `bin/homelab_inbox/jobs.py` (`ask_research`, `research_prompt`),
-`finish_research` in `queue.py`, the tools in `bin/homelab-inbox-task` (`run ... research`).
+A research run answers one question with a report. Code: `backend/.../core/` (`JobResearch`, `RoundFinisher.finishResearch`; the Python `jobs.py` and `queue.py` were removed in H-028 X2), the tools in `bin/homelab-inbox-task` (`run ... research`).
 
 **Asking.** Three ways, the same run: on the page (**`/research`**, also linked from the Jobs tab: question and mode),
 from a chat client (action `research`, permission `research`, see `docs/conversation.md`; in Discord the bot's command

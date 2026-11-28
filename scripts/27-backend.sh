@@ -11,7 +11,7 @@
 # Needs scripts/28-inbox-db.sh (B2) to have run: the account inbox-runner and the database `inbox`. Nothing is
 # switched over to the backend; the old inbox (homelab-inbox, inbox.db) is not touched. Docs: docs/inbox-backend.md.
 # Run as: sudo bash <homelab-repo>/scripts/27-backend.sh
-# homelab-rerun: root backend systemd/homelab-inbox-backend.service config/inbox.conf scripts/conversation-import.sh scripts/memory-import.sh scripts/jobs-import.sh
+# homelab-rerun: root backend systemd/homelab-inbox-backend.service config/inbox.conf
 set -euo pipefail
 
 SERVICE=homelab-inbox-backend
@@ -134,18 +134,9 @@ if [[ ! -s $SECRET_FILE ]]; then
 fi
 chown "$SERVICE_USER:$SERVICE_USER" "$SECRET_FILE"
 chmod 600 "$SECRET_FILE"
-# H-024 M4: the conversation store is Java's. The import runs where nothing can write either store (inbox stopped, the M4
-# Python code installed); scripts/conversation-import.sh skips until both the code and this jar are in place, so whichever of
-# 21-inbox.sh and this script runs last does it.
-bash "$REPO/scripts/conversation-import.sh"
-# H-024 M5: the memory store is Java's too. The backend writes the clone of the memory branch (unit: ReadWritePaths), so the
-# directory must exist before the unit starts; scripts/memory-import.sh does the import under the same rule as above.
+# The memory and job clones are written by the backend (unit: ReadWritePaths), so the directories must exist before it starts.
 [[ -d /var/lib/homelab-inbox/memory-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/memory-repo
-bash "$REPO/scripts/memory-import.sh"
-# H-024 M6: the job files are Java's too: the clone jobs-repo is a second ReadWritePath of the unit, created before it starts;
-# scripts/jobs-import.sh does the import under the same rule.
 [[ -d /var/lib/homelab-inbox/jobs-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/jobs-repo
-bash "$REPO/scripts/jobs-import.sh"
 systemctl enable -q "$SERVICE"
 if [[ $changed -eq 1 ]] || ! systemctl is-active --quiet "$SERVICE"; then
   systemctl restart "$SERVICE"

@@ -40,13 +40,13 @@ alles behalve het meelopende log en de live lijst (die tonen dan de stand bij he
 
 Futuristisch, donker en blauw, naar de KITT-skin ("Co-pilot") van de claude-dashboard (keuze van de gebruiker,
 2026-10-26): bijna zwart met een blauwe gloed, doorschijnende panelen, kleine labels in JetBrains Mono en de rest in
-Space Grotesk (beide OFL, in `web/fonts`, dezelfde bestanden als de claude-dashboard). Blauw is het accent; rood
+Space Grotesk (beide OFL, in `backend/src/main/ui-web/fonts`, dezelfde bestanden als de claude-dashboard). Blauw is het accent; rood
 betekent alleen "faalt". Onder de statuszin loopt een **scanner** (LED-segmenten met een heen en weer lopend licht):
 langzaam als het rustig is, snel zolang er iets draait, oker of rood als er iets aandacht vraagt of faalt.
 De staafjes van Deze week zijn LED-staafjes. Alleen donker, zoals de KITT-skin (de brief vroeg licht en donker; de
 gebruiker koos voor alleen donker). Animaties lopen altijd, zoals in de claude-dashboard, en raken alleen transform,
 opacity en background-position. Op de telefoon staan de panelen onder elkaar: nu bezig, jobs, deze week, gezondheid,
-wijzigingen. Stijl: `web/app.css`; de pagina's zijn TypeScript (`frontend/`); `web/app.js` en `pages.py` bestaan niet meer.
+wijzigingen. Stijl: `backend/src/main/ui-web/app.css`; de pagina's zijn TypeScript (`frontend/`); `web/`, `web/app.js` en `pages.py` bestaan niet meer.
 
 ## Frontend project (H-021)
 
@@ -54,7 +54,7 @@ wijzigingen. Stijl: `web/app.css`; de pagina's zijn TypeScript (`frontend/`); `w
 `package.json` and `package-lock.json`. Its types come from `backend/openapi.yaml` (`src/api/schema.d.ts`, generated).
 Every page is ported (H-022): `src/pages/` has one file per page (overview, jobs, job, tasks, task, briefs, memory, skills, search, ssh), each reading its JSON endpoint from `backend/openapi.yaml`.
 `src/main.ts` picks the page by path, `src/shell.ts` draws the header with the tabs, `src/format.ts` has the Dutch time
-texts (tests in `format.test.ts`). The stylesheet and fonts are still `web/app.css` and `web/fonts`, loaded from `/static/`.
+texts (tests in `format.test.ts`). The stylesheet and fonts are `backend/src/main/ui-web/app.css` and `.../fonts` (moved from `web/` in H-028 X2; the jar carries them as `ui/web/`), loaded from `/static/`.
 Vite builds with `base: "/app/"` (the inbox serves the build under `/app/`).
 
 npm scripts (run in `frontend/`, install with `npm ci --ignore-scripts`):
@@ -77,8 +77,7 @@ In short, how the frontend fits into the inbox (details in the sections below):
   (`overview.jobs_data`). `/api/jobs` is kitt's door, hence the name. The Jobs page is TypeScript (`frontend/src/pages/jobs.ts`); its forms are the
   same HTML forms as before (hidden `csrf` field, same actions).
 - `PORTED_PAGES` defaults to `/,/jobs,/job,/draft,/run,/research,/memory,/search,/skills,/ssh,/taken,/task,/briefs` (Overview, Jobs, Search (`frontend/src/pages/search.ts`, data from `/api/search/*`), Memory (`frontend/src/pages/memory.ts`, data from `GET /api/memory` and `GET /api/memory/e/<id>`; `/memory/e/<id>` is the Memory path for an entry that exists; the add, save and delete forms post to `/memory/add` and `/memory/e/<id>/save|delete` with fetch and show the `{error}` of a 400), Skills (`frontend/src/pages/skills.ts`, data from `GET /api/skills`), SSH, the Tasks pages and Briefs; `/task` stands for every `/task/<id>`, likewise `/job`, `/draft` and `/run` (for a job, draft or run that exists; see "Job pages") and `/research` (also at `/job/research`); the SSH page is `frontend/src/pages/ssh.ts`, data from `GET /api/ssh`, form posting to `POST /api/ssh`); every other page is still rendered by the Python inbox. A path listed there gets `frontend/dist/index.html`. Without a
-  build, these pages (and `/briefs/<id>`) answer 503 ("The frontend build is missing"), because their Python versions are gone; other listed
-  paths fall back to their Python page.
+  build, these pages (and `/briefs/<id>`) answer 503 ("The frontend build is missing"), because their Python versions are gone. Since H-028 X2 the Java inbox serves all of them (`core/UiController`); the Python server and its `PORTED_PAGES` switch no longer exist.
 - The Briefs page (`frontend/src/pages/briefs.ts`) reads `GET /api/briefs` and `GET /api/briefs/<id>`. Approve & build, Build and
   Park POST to `/briefs/<id>/build|park` as before; the script follows the redirect, and a failure is a 400 `{"error"}` that is
   shown above the list.
@@ -122,14 +121,16 @@ the page (the chat and kitt doors have their own checks):
   {"message": ...}}` of forge and the search API is unwrapped by the inbox. PUT, PATCH and DELETE are not implemented
   and answer 405 after the token check.
 
-Tests: `tests/test_inbox_session.py`. Outside `/api/`, errors and refused forms answer with a small HTML page (`page()` in `server.py`).
+Tests: `FrontDoorTest` and `CsrfTest` (Java), `tests/test_inbox_contract.py` (against a running Java inbox). Outside `/api/`, errors and refused forms answer with a small HTML page (`frontdoor/ErrorPage.java`).
 
 ## Beheer
 
-Alles zit in de dienst `homelab-inbox`; na een wijziging aan `bin/homelab-inbox`, `bin/homelab_inbox/`, `web/` of de config:
-`sudo bash /var/lib/homelab/repo/scripts/21-inbox.sh`. Logs van taken en runs staan in
-`/var/lib/homelab-inbox/logs/` (één bestand per taak of run). Testen zonder root: zie de docstring van
-`bin/homelab-inbox` (de gegevens van de pagina's staan in `overview.py`, de toegangscontrole en het CSRF-token in `access.py`, de HTTP-handler in `server.py`; de pagina's zelf zijn TypeScript in `frontend/`), plus `MONITOR_DIR`, `DEPLOY_STATE` en `BACKUP_STATUS` voor de gezondheid.
+Alles zit in de Java-dienst `homelab-inbox-backend` (sinds H-028; de Python-dienst `homelab-inbox` is verwijderd). Na een wijziging aan
+`backend/`, `frontend/` of de config: `sudo bash /var/lib/homelab/repo/scripts/27-backend.sh` (bouwt en installeert de jar met de UI) en
+voor de runners en accounts `scripts/21-inbox.sh`. Logs van taken en runs staan in `/var/lib/homelab-inbox/logs/` (één bestand per taak
+of run). Testen zonder root: `cd backend && ./mvnw verify`; de gegevens van de pagina's staan in `backend/.../read/` en `core/`, de
+toegangscontrole en het CSRF-token in `frontdoor/`; de pagina's zelf zijn TypeScript in `frontend/`. Voor de gezondheid: `MONITOR_DIR`,
+`DEPLOY_STATE` en `BACKUP_STATUS`.
 
 ## Ported pages (H-021)
 
@@ -138,7 +139,7 @@ lists the pages that the TypeScript frontend has taken over. For a GET on a list
 `frontend/dist/index.html`; its built assets are served under `/app/` from `frontend/dist` (override the folder with
 `FRONTEND_DIST`). URLs and notification links stay valid. If a listed path has no `frontend/dist/index.html`, a warning goes to the
 journal and the answer is a 503 (`/`, `/jobs`, `/job/<name>`, `/draft/<id>`, `/run/<id>`, `/research`, `/ssh`, `/taken`, `/task/<id>`), so run `scripts/21-inbox.sh` to build the frontend.
-Tests: `tests/test_inbox_ported_pages.py`.
+Tests: `UiControllerTest` (Java).
 
 Build on the box: `scripts/21-inbox.sh` (rerun line lists `frontend`) copies `frontend/` to a staging folder and runs
 `npm ci --ignore-scripts` and `npm run build` there as a throwaway user (`systemd-run`, `DynamicUser`, unit
@@ -149,14 +150,13 @@ from a failed build. The build needs network access to the npm registry.
 
 ## Structure and deploy (H-022 F12)
 
-- **Backend:** the Python server `bin/homelab-inbox` with the modules in `bin/homelab_inbox/`; the JSON API is described in
-  `backend/openapi.yaml`. `access.py` has the CSRF token and the Tailscale owner check, `overview.py` the data of every
-  page, `server.py` the routes. There is no HTML rendering left except the small error page.
-- **Frontend:** TypeScript in `frontend/`, built once (`npm run build`) into `frontend/dist`; the server serves
-  `index.html` for every page path and the assets under `/app/`. The stylesheet and fonts are `web/app.css` and
-  `web/fonts`, under `/static/`.
+- **Backend:** the Spring Boot backend `backend/` (the Python server was removed in H-028 X2); the JSON API is described in
+  `backend/openapi.yaml`. `frontdoor/` has the CSRF token and the Tailscale owner check, `read/` and `core/` the data of every
+  page and the routes. There is no HTML rendering except the small error page.
+- **Frontend:** TypeScript in `frontend/`, built once (`npm run build`, or `./mvnw -Pui package`) into `frontend/dist`; the backend serves
+  `index.html` for every page path and the assets under `/app/`. The stylesheet and fonts are in `backend/src/main/ui-web/`, under `/static/`.
 - **Deploy:** the inbox is part of this repo, so `scripts/21-inbox.sh` is the deploy: one build (frontend, as a throwaway
-  user), the unit `homelab-inbox` serving the built UI. Host and port come from the environment: `INBOX_HOST` (default
+  user), the unit `homelab-inbox-backend` serving the built UI. Host and port come from the environment: `INBOX_HOST` (default
   `::`, all interfaces; ufw and Tailscale limit who gets in) and `INBOX_PORT` (default `8105` from `config/inbox.conf`);
   `FRONTEND_DIST` overrides the build folder. No new `repos.conf` line, unit, `services.conf` link or port is needed:
   the homelab page already links itself.

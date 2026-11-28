@@ -413,18 +413,9 @@ class FrontDoorTest {
     }
 
     @Test
-    void thePolicyIsTheOneInServerPy() throws Exception {
-        // server.py is the source of truth until H-027; compare the strings, not a copy of them.
-        Path server = Path.of("..", "bin", "homelab_inbox", "server.py");
-        if (!Files.isRegularFile(server)) {
-            server = Path.of("bin", "homelab_inbox", "server.py");
-        }
-        String py = Files.readString(server);
-        int from = py.indexOf("\"Content-Security-Policy\", ") + "\"Content-Security-Policy\", ".length();
-        int to = py.indexOf(")", from);
-        String literal = Stream.of(py.substring(from, to).split("\n")).map(String::strip)
-                .map(l -> l.replaceAll("^\"|\"$", "")).collect(Collectors.joining());
-        assertThat(SecurityHeaders.CONTENT_SECURITY_POLICY).isEqualTo(literal);
+    void thePolicyIsTheOnePinnedHere() {
+        // The Python server (removed in H-028 X2) was the source of the policy; PYTHON_CSP pins its text.
+        assertThat(SecurityHeaders.CONTENT_SECURITY_POLICY).isEqualTo(PYTHON_CSP);
     }
 
     // -- the SSH tab --

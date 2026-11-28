@@ -9,8 +9,8 @@ logs and an approval bell for the box, in one app. It keeps no data of its own. 
 | Part | Where | What |
 |---|---|---|
 | Adapter + built app | repo `kitt`, `service` line in `config/repos.conf`, unit `deploy/kitt.service` (`homelab-app-kitt`) | `npm ci`, `npm run build`, `npm start`; listens on **127.0.0.1:8122** (`KITT_HOST`, `KITT_PORT`), never on a wildcard. Nothing to back up. |
-| Gate | `bin/homelab_inbox/gate.py`, `KITT_GATE_*` in `config/inbox.conf` | The tailnet listener: **100.85.70.34:8121** (`http://homelab:8121`). Forwards to the adapter. |
-| Door | `bin/homelab_inbox/kitt.py`, routes in `server.py` | What the adapter calls on the inbox (loopback, `KITT_BOX_URL`). |
+| Gate | `backend/.../door/KittGate.java`, `KITT_GATE_*` in `config/inbox.conf` | The tailnet listener: **100.85.70.34:8121** (`http://homelab:8121`). Forwards to the adapter. |
+| Door | `backend/.../door/KittDoor.java`, `KittDoorFilter.java` | What the adapter calls on the inbox (loopback, `KITT_BOX_URL`). |
 | Permissions | `kitt` in `config/clients.json` | What the app may do. |
 | Switch | the Kitt block on the homelab page | Off: the app shows itself as disconnected. |
 

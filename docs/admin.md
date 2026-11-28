@@ -52,7 +52,7 @@ A merge that changes an install script, or a file it installs, is also the appro
 script in `scripts/` names its account and inputs in a header line:
 
 ```
-# homelab-rerun: root bin/homelab-inbox bin/homelab-inbox-task ... web config/inbox.conf ...
+# homelab-rerun: root bin/homelab-inbox-task ... config/inbox.conf ...
 ```
 
 - **`root`** or **`claude`**: once the new main is in root's clone, `homelab-admin` runs the script as that account
@@ -72,7 +72,7 @@ script in `scripts/` names its account and inputs in a header line:
 | `18-projects.sh` | root | `bin/homelab-deploy`, `config/deploy.conf`, `deploy/` (new or changed units) |
 | `18-claude.sh` | claude | `claude/`, `config/claude.conf` |
 | `20-monitor.sh` | root | the `bin/` and `config/` files it installs |
-| `21-inbox.sh` | root | the `bin/`, `web/` and `config/` files it installs |
+| `21-inbox.sh` | root | the `bin/` and `config/` files it installs |
 | `27-backend.sh` | root | `backend/`, `systemd/homelab-inbox-backend.service`, `config/inbox.conf`; see `docs/inbox-backend.md` |
 | `28-inbox-db.sh` | root | none (only the script itself); see `docs/inbox-db.md` |
 | `05-09-base.sh`, `19-admin.sh`, `22-claude-chris.sh` | manual | |
@@ -88,7 +88,7 @@ file doesn't reach the box. `homelab-admin` runs scripts with `HOMELAB_RERUN=1`,
 recorded, if the script replaced its program file. A run that stops anyway counts as failed ("interrupted") and isn't
 retried in a loop.
 
-**Review accordingly:** after a merge, changes to `bin/`, `web/`, `deploy/`, `claude/` and `config/` are live within
+**Review accordingly:** after a merge, changes to `bin/`, `deploy/`, `claude/` and `config/` are live within
 a minute, just like `changes/`.
 
 ## Vangnet

@@ -10,3 +10,5 @@ frontend/dist/
 
 # Backend (backend/): Maven build output.
 backend/target/
+frontend/playwright-report/
+frontend/test-results/

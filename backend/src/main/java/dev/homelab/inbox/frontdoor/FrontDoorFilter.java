@@ -25,7 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  * Errors are {@code {"error": "..."}} on {@code /api/*} and a small HTML page elsewhere. Not active until H-027
  * ({@link FrontDoorEnabled}). {@code /api/chat/action} is the chat door's (loopback and bearer token, H-028 W4a) and skips the owner and CSRF
- * checks. The kitt door answers before this filter (`KittDoorFilter`, H-028 W4b); the gate on 8121 is W5.
+ * checks. {@code GET /api/backend/health} from a loopback address skips them too: the box's own scripts check it, and it
+ * answers a fixed body. The kitt door answers before this filter (`KittDoorFilter`, H-028 W4b); the gate on 8121 is W5.
  */
 @Component
 @FrontDoorEnabled
@@ -52,6 +53,12 @@ public class FrontDoorFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         SecurityHeaders.apply(response);
         String method = request.getMethod();
+        if (isLoopbackHealth(request)) {
+            // the box's own checks (apply.sh of the cut-over, scripts/21-inbox.sh, 27-backend.sh): a fixed body, nothing
+            // else is reachable from the box; on the tailnet address the owner check below still applies
+            chain.doFilter(request, response);
+            return;
+        }
         if (isChatDoor(request) || request.getAttribute(DOOR_PASSED) != null) {
             // its own checks: loopback, bearer token per client (ChatDoor, ChatEntriesFilter)
             chain.doFilter(request, response);
@@ -83,6 +90,15 @@ public class FrontDoorFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(request, response);
+    }
+
+    static boolean isLoopbackHealth(HttpServletRequest request) {
+        if (!request.getMethod().equals("GET") || !request.getRequestURI().equals("/api/backend/health")) {
+            return false;
+        }
+        String ip = request.getRemoteAddr();
+        ip = ip.startsWith("::ffff:") ? ip.substring("::ffff:".length()) : ip;
+        return ip.equals("::1") || ip.equals("0:0:0:0:0:0:0:1") || ip.matches("127(\\.[0-9]{1,3}){3}");
     }
 
     private static boolean isChatDoor(HttpServletRequest request) {

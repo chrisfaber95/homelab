@@ -62,4 +62,22 @@ class CsrfTest {
         // No Host and no Origin: both netlocs are empty, which Python counts as equal.
         assertThat(Csrf.originMatches("", "")).isTrue();
     }
+
+    /**
+     * Spring itself builds the bean, as in the real app with the front door on. The other tests replace it with
+     * {@code new Csrf(path)}, which hid that Spring could not choose a constructor (the cut-over's crash, 2026-11-28).
+     */
+    @Test
+    void springBuildsTheBeanFromTheSettings(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) {
+        try (var ctx = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            ctx.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                    "front-door", java.util.Map.of("inbox.front-door.enabled", "true")));
+            ctx.registerBean(dev.homelab.inbox.read.Settings.class, () -> new dev.homelab.inbox.read.Settings(
+                    home.resolve("conf"), java.util.Map.of("INBOX_RUNNER_HOME", home.toString())));
+            ctx.register(Csrf.class);
+            ctx.refresh();
+            assertThat(ctx.getBean(Csrf.class).token()).hasSize(64);
+            assertThat(home.resolve("csrf-secret")).exists();
+        }
+    }
 }

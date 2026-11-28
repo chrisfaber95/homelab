@@ -83,7 +83,9 @@ TSIP="$(tailscale ip -4 2>&1 | head -n1)" || true
   || { echo "tailscale has no tailnet IPv4 address ($TSIP)" >&2; exit 1; }
 # The jar must have the shared-port connector (8105 on loopback and on the tailnet address); an old jar would refuse to start.
 # And the final import mode (import-sqlite --mode final): the full import cannot run once Java owns the conversation (H-024 M4).
-python3 -I - "$JAR" <<'PY' || { echo "$JAR is missing or too old (no shared-port connector or no import-sqlite --mode final): rebuild it with scripts/27-backend.sh, then run this again by hand: sudo bash $0" >&2; exit 1; }
+# And the front door must start (2026-11-28: Csrf had no constructor Spring could use, and health on loopback was 403):
+# FrontDoorFilter.isLoopbackHealth is in the jar that has both fixes.
+python3 -I - "$JAR" <<'PY' || { echo "$JAR is missing or too old (no shared-port connector, no import-sqlite --mode final or no front-door start fix): rebuild it with scripts/27-backend.sh, then run this again by hand: sudo bash $0" >&2; exit 1; }
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 names = z.namelist()
@@ -95,6 +97,10 @@ connector = next(n for n in names if n.endswith("frontdoor/PublicConnector.class
 command = next((n for n in names if n.endswith("db/ImportSqliteCommand.class")), None)
 ok = b"only when server.address is a loopback address" in z.read(connector)
 ok = ok and command is not None and b"--mode must be full or final" in z.read(command)
+door = next((n for n in names if n.endswith("frontdoor/FrontDoorFilter.class")), None)
+ok = ok and door is not None and b"isLoopbackHealth" in z.read(door)
+csrf = next((n for n in names if n.endswith("frontdoor/Csrf.class")), None)
+ok = ok and csrf is not None and b"Lorg/springframework/beans/factory/annotation/Autowired;" in z.read(csrf)
 sys.exit(0 if ok else 1)
 PY
 # 8104 belongs to homelab-overview-web and stays so.
@@ -256,7 +262,8 @@ check_overview || { echo "port $OVERVIEW_PORT is no longer held by homelab-overv
 systemd-run --quiet --wait --pipe --collect -p User="$SERVICE_USER" -p Group="$SERVICE_USER" -p SupplementaryGroups=inbox-share \
   -p NoNewPrivileges=no -p RestrictSUIDSGID=no -p CapabilityBoundingSet="$CAPS" \
   -p RestrictAddressFamilies="AF_INET AF_INET6 AF_UNIX AF_NETLINK" -p ProtectKernelTunables=yes -p ProtectKernelModules=yes \
-  -p ProtectControlGroups=yes -p LockPersonality=yes -p RuntimeMaxSec=60 \
+  -p ProtectControlGroups=yes -p LockPersonality=yes -p ProtectClock=yes -p ProtectKernelLogs=yes -p ProtectHostname=yes \
+  -p RestrictRealtime=yes -p SystemCallArchitectures=native -p RuntimeMaxSec=60 \
   sudo -n -u inbox "$TASK_BIN" cleanup 0 >/dev/null \
   || { echo "sudo -u inbox homelab-inbox-task does not work inside the unit's sandbox: runner tasks would fail (see the capability list in $DROPIN)" >&2; exit 1; }
 
@@ -271,8 +278,12 @@ chmod 644 "$SCHEDULER_DROPIN"
 trap - EXIT
 systemctl daemon-reload
 systemctl restart "$BACKEND"
+for _ in $(seq 60); do
+  [[ -n $(listening "$PAGE_PORT") ]] && break
+  sleep 1
+done
 code=""
-for _ in $(seq 40); do
+for _ in $(seq 30); do
   code="$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PAGE_PORT/api/backend/health" || true)"; [[ $code == 200 ]] && break
   sleep 1
 done

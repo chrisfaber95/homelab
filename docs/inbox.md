@@ -275,6 +275,16 @@ jar has this mode. Because a change runs before the install scripts, the run rig
 once `scripts/27-backend.sh` has built the new jar, run it by hand once:
 `sudo bash /var/lib/homelab/repo/changes/0011-inbox-java-cutover/apply.sh`.
 
+That manual run (2026-11-28 19:55) got through the import and wrote the drop-in, but the backend could not start with the
+front door on: `Csrf` has two constructors and none was marked `@Autowired` ("No default constructor found"). Every test
+replaced that bean and the start-up test ran without a web server, so it had never been built by Spring. After seven
+restarts the check failed and the undo put the shadow backend back on 8130. With that fixed, a second problem would have
+followed: the owner check refuses the box itself, so `GET /api/backend/health` on loopback was 403 where `apply.sh`,
+`21-inbox.sh` and `27-backend.sh` expect 200. That one route from a loopback address now skips the owner check (fixed
+body; anything else from the box stays 403). `CutoverWiringTest` starts the whole application with the drop-in's settings
+and no test doubles but the command runner. The jar check in `apply.sh` requires this fix; run it by hand again once
+`27-backend.sh` has built the new jar.
+
 | After the switch | Value |
 |---|---|
 | 8105 | the Java backend (`homelab-inbox-backend`): `127.0.0.1:8105` for the doors (Discord bot, kitt adapter, `/api/chat/action`) and, through `INBOX_PUBLIC_PORT=8105`, the tailnet address only for the page. A second connector may share the port because the main address is loopback; `PublicPortGuard` tells them apart by address and keeps the doors refused on the tailnet address |

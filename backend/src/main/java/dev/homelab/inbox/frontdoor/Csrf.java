@@ -12,6 +12,7 @@ import java.security.SecureRandom;
 import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -25,6 +26,8 @@ public class Csrf {
 
     private final Path secretFile;
 
+    // Two constructors: Spring needs to be told which one is the bean's (without it the front door does not start).
+    @Autowired
     public Csrf(Settings settings) {
         this(settings.runnerHome().resolve("csrf-secret"));
     }

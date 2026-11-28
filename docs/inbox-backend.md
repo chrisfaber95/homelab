@@ -1,5 +1,10 @@
 # Inbox backend on the box (H-023, task B3)
 
+> **H-028 X2:** the Python inbox (`bin/homelab-inbox`, `bin/homelab_inbox/`, `web/`, the unit `homelab-inbox.service`, the Python
+> facade and the import scripts `conversation-import.sh`, `memory-import.sh`, `jobs-import.sh`) has been removed; the backend is the
+> inbox and owns 8105 and 8121. Paragraphs below that speak of "the Python inbox", its modules or those scripts describe how the
+> migration ran (H-023 to H-027) and are history. The stylesheet and fonts moved from `web/` to `backend/src/main/ui-web/`.
+
 The Spring Boot backend (`backend/`, task B1) runs on the box beside the old Python inbox, as the systemd service
 `homelab-inbox-backend`. It answers `GET /api/backend/health` and, since H-024 M1 and M2, the overview, live, log, skills and memory reads
 ([M1](#overview-live-and-log-reads-m1-h-024), [M2](#skills-and-memory-reads-m2-h-024)); and, since H-024 M3, the [forge and search proxies](#moved-routes-forge-and-search-proxies-h-024-m3); nothing else is switched over (plan: [`docs/architecture/inbox-split.md`](architecture/inbox-split.md)). The database it will use is described in
@@ -1032,13 +1037,13 @@ product repo. Nothing forwards to these routes yet; tests: `BriefControllerTest`
 | `/`, `/memory`, `/search`, `/skills`, `/ssh` | `frontend/dist/index.html`, or the 503 page "De frontend is niet gebouwd" without a build |
 | `/memory/e/{id}` | the same index, only for an entry that exists (else the 404 page) |
 | `/app/*` | a built asset of `frontend/dist` (Vite `base` is `/app/`), `Cache-Control: private, max-age=3600`; never outside `dist` |
-| `/static/{name}.(css\|js\|woff2)`, `/static/fonts/{name}.(css\|js\|woff2)` | the stylesheet and fonts of `web/`, `max-age=86400` |
+| `/static/{name}.(css\|js\|woff2)`, `/static/fonts/{name}.(css\|js\|woff2)` | the stylesheet and fonts of `backend/src/main/ui-web/`, `max-age=86400` |
 
 `/taken`, `/task/{id}`, `/jobs`, `/job/*`, `/draft/*`, `/run/*`, `/research` and `/briefs*` were already Java's
 (W2, W3) and use the same index. All pages sit behind the front door like every route.
 
 **One build.** `cd backend && ./mvnw -Pui package` runs `npm ci --ignore-scripts` and `npm run build` in `frontend/`
-and puts `frontend/dist` in the jar under `ui/dist/`; `web/` goes in under `ui/web/` in every build. Without `-Pui`
+and puts `frontend/dist` in the jar under `ui/dist/`; `backend/src/main/ui-web/` goes in under `ui/web/` in every build. Without `-Pui`
 (CI, `verify`, the tests) there is no npm step and no `ui/dist/`. At run time the directories are, in this order:
 `FRONTEND_DIST` / `WEB_DIR` (env), else `frontend/dist` / `web` next to the installed config directory
 (`/usr/local/lib/homelab/`, where `scripts/21-inbox.sh` installs them) when they have a build, else the copy inside the

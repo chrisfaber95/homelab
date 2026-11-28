@@ -1,31 +1,18 @@
 """Contract tests of the machine endpoints (H-020): what `backend/openapi.yaml` says about `/api/chat/*`, kitt's door
 (`/api/clients/kitt`, `/api/conversation`, `/api/logs*`, `/api/approvals*`, `/api/jobs*`, `/api/health`), `/api/forge*`,
 `/api/search/*`, `/api/live` and `/api/log/*`: status codes, response shape (checked against the schema of the spec when
-PyYAML is installed), content type and error bodies. A replacement of the Python server has to pass these too.
+PyYAML is installed), content type and error bodies.
 
 INBOX_CONTRACT_BASE_URL
-    Not set (the default): the tests start the in-process Python server (bin/homelab_inbox/server.py) on a free
-    loopback port with a temporary state directory, and arrange what they need around it: client tokens and
-    permissions, kitt's identity, fake forge/search/router upstreams, tasks and log lines.
-    Set (for example http://127.0.0.1:8105): no server is started and every request goes to that URL. Tests that
-    arrange state inside the Python process are skipped; the rest run against the server you point at. Optional for
-    that mode: INBOX_CONTRACT_CHAT_TOKEN, the bearer token of a chat client with the `read` permission, enables the
-    chat-door checks that need a valid token. Do not point it at a box whose conversation or tasks you care about:
-    the POST checks write there.
+    The Java inbox to test, for example http://127.0.0.1:8105 or the staging port. Not set: the tests that talk to a server
+    are skipped (the old Python server they used to start in-process was removed, H-028 X2). Tests that arrange state
+    inside a Python process are skipped; the rest run against the server you point at. Optional: INBOX_CONTRACT_CHAT_TOKEN,
+    the bearer token of a chat client with the `read` permission, enables the chat-door checks that need a valid token.
+    Do not point it at a box whose conversation or tasks you care about: the POST checks write there.
     INBOX_CONTRACT_FACADE_SECRET: the shared secret of the Java backend (H-023 B6), sent as X-Inbox-Facade on every
-    request. Set it, with INBOX_CONTRACT_BASE_URL at the Java backend (http://127.0.0.1:8130), to run class MovedReads:
-    the routes that moved to Java (H-024 M1: /api/overview, /api/live, /api/log/*; M2: /api/skills, /api/memory,
-    /api/memory/e/*) answer what the spec says. Those
-    tests read only and need no arranged state, so they run in both modes; the tests that arrange state skip.
+    request; set it when INBOX_CONTRACT_BASE_URL is the backend itself (http://127.0.0.1:8130).
 
-INBOX_CONTRACT_JAVA_URL (H-024 M3)
-    In-process mode, but the forge and search routes (`/api/forge*`, `/api/search/*`, `/api/log/f1`) are forwarded by the
-    Python server's facade to the Java backend at that URL, as `BACKEND_ROUTES` does in production, so the same cases
-    run against the Java implementation. Needs INBOX_CONTRACT_JAVA_SECRET (the backend's `BACKEND_SECRET`) and
-    INBOX_CONTRACT_UPSTREAM_PORT: the fake forge/search/router listens on that port, and the backend must be started
-    with FORGE_URL, SEARCH_URL and ROUTER_URL set to `http://127.0.0.1:<that port>` (see docs/inbox-backend.md).
-
-Run: python3 -m unittest discover -s tests   (or: INBOX_CONTRACT_BASE_URL=http://127.0.0.1:PORT python3 tests/test_inbox_contract.py)
+Run: INBOX_CONTRACT_BASE_URL=http://127.0.0.1:PORT python3 tests/test_inbox_contract.py
 """
 import http.client
 import json
@@ -57,20 +44,6 @@ CLIENTS = {"clients": {
 
 JAVA_URL = os.environ.get("INBOX_CONTRACT_JAVA_URL", "").rstrip("/")
 UPSTREAM_PORT = int(os.environ.get("INBOX_CONTRACT_UPSTREAM_PORT") or 0)
-if JAVA_URL and not EXTERNAL:  # before homelab_inbox is imported: the facade reads these once
-    os.environ.update(BACKEND_ROUTES="/api/forge,/api/search,/api/log/f1", BACKEND_URL=JAVA_URL,
-                      BACKEND_SECRET=os.environ["INBOX_CONTRACT_JAVA_SECRET"])
-if not EXTERNAL:
-    HOME, TOKENS = tempfile.mkdtemp(), tempfile.mkdtemp()
-    os.environ.update(INBOX_RUNNER_HOME=HOME, NTFY_FAKE="1", BACKEND_ROUTES=os.environ.get("BACKEND_ROUTES", ""), REPOS_CONF=str(ROOT / "config/repos.conf"),
-                      CHAT_TOKEN_DIR=TOKENS)
-    os.environ.setdefault("BACKEND_ROUTES", "")  # config/inbox.conf forwards the M1 routes to Java (H-024); these tests run the Python handlers
-    sys.path.insert(0, str(ROOT / "bin"))
-    from homelab_inbox import access, briefs, chat, config, conversation, forge, helpers, kitt, search, server, storage  # noqa: E402
-    sys.path.insert(0, str(ROOT / "tests"))
-    import conversation_fake  # noqa: E402
-    FAKE = conversation_fake.install(conversation)  # the Java store (H-024 M4) as an in-process stand-in
-
 try:
     import yaml
     SPEC = yaml.safe_load(SPEC_FILE.read_text())
@@ -173,86 +146,14 @@ class Contract(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if EXTERNAL:
-            u = urllib.parse.urlsplit(EXTERNAL)
-            cls.host, cls.port = u.hostname, u.port or 80
-            return
-        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        cls.host, cls.port = "127.0.0.1", cls.srv.server_address[1]
-        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
-        cls.open_upstream()
-
-    @classmethod
-    def open_upstream(cls):
-        cls.upstream = ThreadingHTTPServer(("127.0.0.1", UPSTREAM_PORT), Upstream)  # port 0: any free one
-        threading.Thread(target=cls.upstream.serve_forever, daemon=True).start()
-
-    @classmethod
-    def tearDownClass(cls):
-        for s in (cls.srv, cls.upstream):
-            if s:
-                s.shutdown()
-                s.server_close()
-
-    # -- arranging (in-process only) --
-    def setUp(self):
-        if EXTERNAL:
-            return
-        FAKE.reset()
-        with storage.db() as c:
-            for t in ("tasks", "kv", "job_runs"):
-                c.execute(f"DELETE FROM {t}")
-            c.execute("DROP TABLE IF EXISTS approvals")
-        for old in helpers.LOGS.glob("*.log"):  # ids restart at 1 after the DELETE: no lines of an earlier test
-            old.unlink()
-        self._env = {k: os.environ.get(k) for k in ("CLIENTS_JSON", "CHAT_TOKEN_DIR", "INBOX_ALLOW_ALL")}
-        os.environ.update(CLIENTS_JSON=json.dumps(CLIENTS), CHAT_TOKEN_DIR=TOKENS)
-        os.environ.pop("INBOX_ALLOW_ALL", None)  # the box itself is refused by the page check, as in production
-        for name in ("discord", "reader"):
-            (Path(TOKENS) / f"chat-{name}-token").write_text(f"tok-{name}\n")
-        for sw in ("discord", "discord_approvals", "kitt"):
-            conversation.set_switch(sw, True)
-        self.up = {"seen": [], "control": (200, {}), "forge": (200, {"running": True, "step": 2, "project": "demo",
-                   "activity": "Edit: a.py", "started_at": "2026-11-16T10:00:00+00:00", "paused": False}),
-                   "forge_log": (200, {"lines": ["2026-11-16T10:00:01+00:00 Bash: ls", "plain line"], "next": 2,
-                                       "running": False}),
-                   "filters": (200, {"projects": ["homelab"], "types": ["doc"]}),
-                   "results": (200, {"query": "x", "results": []}), "ask": (200, {"found": False}),
-                   "feedback": (200, {"ok": True})}
-        if self.upstream is None:  # a test of the Java mode closed it (dead_upstreams)
-            self.open_upstream()
-        self.upstream.state = self.up
-        base = f"http://127.0.0.1:{self.upstream.server_address[1]}"
-        self._saved = (forge.FORGE_URL, search.SEARCH_URL, search.ROUTER_URL, kitt.account_uid, kitt.peer_uid,
-                       access.Access.owner, briefs.brief_by_id, chat.brief_by_id, briefs.set_brief_status,
-                       briefs.add_new_repo, chat.notify, kitt.load_briefs, kitt.health, chat.clock, kitt.answer_question)
-        forge.FORGE_URL, search.SEARCH_URL, search.ROUTER_URL = base, base, base
-        forge.forget()
-        kitt.account_uid, kitt.peer_uid = lambda: 4242, lambda addr, port: 4242
-        access.Access.owner = OWNER
-        self.brief = {"id": BID, "title": "Kitt", "status": "draft", "repos": ["homelab"], "build": {}}
-        briefs.brief_by_id = chat.brief_by_id = lambda bid, max_age=60: self.brief if bid == BID else None
-        briefs.add_new_repo = lambda b: None
-        briefs.set_brief_status = lambda bid, status, why: self.brief.update(status=status)
-        chat.notify = lambda title, msg, click=None, store=True: None
-        kitt.load_briefs = lambda: [self.brief]
-        kitt.health = lambda: {"checks": {"gpu": {"status": "OK", "text": "fine"}, "disk": {"status": "BOGUS"}}}
-
-    def tearDown(self):
-        if EXTERNAL:
-            return
-        (forge.FORGE_URL, search.SEARCH_URL, search.ROUTER_URL, kitt.account_uid, kitt.peer_uid, access.Access.owner,
-         briefs.brief_by_id, chat.brief_by_id, briefs.set_brief_status, briefs.add_new_repo, chat.notify,
-         kitt.load_briefs, kitt.health, chat.clock, kitt.answer_question) = self._saved
-        for k, v in self._env.items():
-            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-        for sw in ("discord", "discord_approvals", "kitt"):
-            conversation.set_switch(sw, True)
-        forge.forget()
+        if not EXTERNAL:
+            raise unittest.SkipTest("set INBOX_CONTRACT_BASE_URL to the Java inbox to run the contract tests")
+        u = urllib.parse.urlsplit(EXTERNAL)
+        cls.host, cls.port = u.hostname, u.port or 80
 
     def local(self):
         if EXTERNAL:
-            self.skipTest("arranges state inside the Python process; not possible against INBOX_CONTRACT_BASE_URL")
+            self.skipTest("arranges state inside a Python process; the Java inbox is tested by the Java suite")
 
     def allow_page(self):
         """The page check lets everyone in (the same switch the other tests use); a real owner needs a tailnet."""

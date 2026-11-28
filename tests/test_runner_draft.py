@@ -68,39 +68,5 @@ class Draft(unittest.TestCase):
             self.assertNotIn(bad, text)
 
 
-class MakeDraftUsesRunner(unittest.TestCase):
-    def test_make_draft_reads_the_runner_result(self):
-        os.environ.setdefault("INBOX_RUNNER_HOME", tempfile.mkdtemp())
-        os.environ.setdefault("BACKEND_ROUTES", "")
-        sys.path.insert(0, str(ROOT / "bin"))
-        from homelab_inbox import jobs
-        updates = []
-        job = "name: x\n"
-        out = json.dumps({"is_error": False, "result": f"ok\n```job\n{job}```\n"})
-        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as home:
-            (Path(d) / "x.json").write_text(json.dumps({"name": "x", "action": "draft", "args": ["draft", "d5"], "env": {},
-                                                        "stderr": "", "stdout": out, "exit_code": 0}))
-            os.environ["RUNNER_FIXTURES"] = d
-            saved = (jobs.db, jobs.update_draft, jobs.TASK_CMD, jobs.HOME, jobs.repo_list, jobs.skill_list)
-
-            class C:
-                def __enter__(s): return s
-                def __exit__(s, *a): return False
-                def execute(s, *a): return s
-                def fetchone(s): return {"request": "doe iets", "base": None}
-            jobs.db = lambda: C()
-            jobs.update_draft = lambda i, **kw: updates.append(kw)
-            jobs.TASK_CMD = [str(FAKE)]
-            jobs.HOME = Path(home)
-            jobs.repo_list = lambda: []
-            jobs.skill_list = lambda: []
-            try:
-                jobs.make_draft(5)
-            finally:
-                jobs.db, jobs.update_draft, jobs.TASK_CMD, jobs.HOME, jobs.repo_list, jobs.skill_list = saved
-                del os.environ["RUNNER_FIXTURES"]
-        self.assertEqual(updates, [{"status": "ready", "text": job}])
-
-
 if __name__ == "__main__":
     unittest.main()

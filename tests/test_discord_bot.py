@@ -395,10 +395,6 @@ class Relay(BotTest):
 
 
 class Filter(unittest.TestCase):
-    def test_same_pattern_as_the_inbox(self):
-        from homelab_inbox import config
-        self.assertEqual(SECRET_RE.pattern, config.SECRET_RE.pattern)
-
     def test_token_never_in_a_log_line(self):
         import importlib.util
         if importlib.util.find_spec("discord") is None:

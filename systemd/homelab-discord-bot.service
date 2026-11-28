@@ -1,6 +1,6 @@
 [Unit]
 Description=homelab: Discord bot (H-016), a client of the inbox conversation; connects outward only, no listening port
-After=network-online.target homelab-inbox.service
+After=network-online.target homelab-inbox-backend.service
 Wants=network-online.target
 # Without the token the bot stays off: enter it once (docs/discord.md).
 ConditionPathExists=/etc/homelab/discord-bot-token

@@ -99,34 +99,5 @@ class Round(unittest.TestCase):
             self.assertNotIn(bad, text)
 
 
-class InboxUsesRunner(unittest.TestCase):
-    """rounds.stream_claude starts runner/round.py and reads its events (H-025 R1)."""
-
-    def test_stream_claude_reads_the_runner_events(self):
-        os.environ.setdefault("INBOX_RUNNER_HOME", tempfile.mkdtemp())
-        os.environ.setdefault("BACKEND_ROUTES", "")
-        sys.path.insert(0, str(ROOT / "bin"))
-        from homelab_inbox import rounds
-        updates = []
-        out = stream({"type": "system", "model": "m1"}, {"type": "assistant", "message": {"content": []}},
-                     {"type": "result", "is_error": False, "result": "ANTWOORD: ok"})
-        with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "x.json").write_text(json.dumps({"name": "x", "action": "run", "args": ["run", "9", SESSION, "new"],
-                                                        "env": {}, "stderr": "", "stdout": out, "exit_code": 0}))
-            os.environ["RUNNER_FIXTURES"] = d
-            saved = (rounds.get, rounds.update, rounds.TASK_CMD, rounds.research_run)
-            rounds.get = lambda i: {"id": i, "session": SESSION, "turns": 3}
-            rounds.update = lambda i, **kw: updates.append(kw)
-            rounds.TASK_CMD = [str(FAKE)]
-            rounds.research_run = lambda t: None
-            try:
-                result, turns, capped = rounds.stream_claude(9, "new")
-            finally:
-                rounds.get, rounds.update, rounds.TASK_CMD, rounds.research_run = saved
-                del os.environ["RUNNER_FIXTURES"]
-        self.assertEqual((result["result"], turns, capped), ("ANTWOORD: ok", 4, None))
-        self.assertIn({"model": "m1"}, updates)
-
-
 if __name__ == "__main__":
     unittest.main()

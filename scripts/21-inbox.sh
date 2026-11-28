@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # homelab: F-021, de task inbox.
 # - Account inbox: hier draaien de taken (Claude in auto mode). Geen GitHub-toegang, geen toegang tot /home/claude.
-# - Account inbox-runner: de pagina en de wachtrij (dienst homelab-inbox); pusht inbox/<id>-branches en opent PR's met
+# - Account inbox-runner: de pagina en de wachtrij (sinds H-028 de Java-dienst homelab-inbox-backend, scripts/27-backend.sh); pusht inbox/<id>-branches en opent PR's met
 #   een eigen token, en mag precies één opdracht als inbox draaien (homelab-inbox-task, via sudo).
 # - Drie tokens: Claude Code voor inbox (claude setup-token), GitHub voor inbox-runner, ntfy voor inbox-runner.
 # - Jobs en skills (F-022) zitten in dezelfde dienst; jobs en geheugen (F-023) staan op de branches jobs en memory
 #   van DATA_REPO, een eigen privé repo (de homelab-repo mag public).
-# Opnieuw draaien na een wijziging aan bin/homelab-inbox*, bin/homelab_inbox/ (de modules), bin/homelab-admin, bin/homelab-health, web/, frontend/ of config/inbox.conf.
+# Opnieuw draaien na een wijziging aan bin/homelab-inbox-task, runner/, bin/homelab-admin, bin/homelab-health, frontend/ of config/inbox.conf.
 # Draai als: sudo bash /var/lib/homelab/repo/scripts/21-inbox.sh
-# homelab-rerun: root scripts/conversation-import.sh scripts/memory-import.sh scripts/jobs-import.sh bin/homelab-inbox bin/homelab_inbox runner bin/homelab-inbox-task bin/homelab-admin bin/homelab-health web frontend config/inbox.conf config/services.conf config/clients.json config/admin.conf config/deploy.conf config/llm.conf config/backup.conf
+# homelab-rerun: root runner bin/homelab-inbox-task bin/homelab-admin bin/homelab-health frontend config/inbox.conf config/services.conf config/clients.json config/admin.conf config/deploy.conf config/llm.conf config/backup.conf
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -112,21 +112,16 @@ fi
 
 echo "== Programma's naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/config"
-for f in homelab-inbox homelab-inbox-task homelab-admin homelab-health; do
+for f in homelab-inbox-task homelab-admin homelab-health; do
   install -m 755 "$REPO/bin/$f" "$DEST/bin/$f"
 done
 for f in inbox.conf services.conf clients.json admin.conf deploy.conf llm.conf backup.conf; do install -m 644 "$REPO/config/$f" "$DEST/config/$f"; done
-# De pagina (F-024): stijl, script en lettertypen.
-install -d -m 755 "$DEST/web" "$DEST/web/fonts"
-install -m 644 "$REPO"/web/app.css "$DEST/web/"
-install -m 644 "$REPO"/web/fonts/* "$DEST/web/fonts/"
-# The modules of homelab-inbox next to the script (it imports them); --delete drops a module that left the repo.
-install -d -m 755 "$DEST/bin/homelab_inbox"
-rsync -rtp --delete --exclude=__pycache__ --chmod=D755,F644 "$REPO/bin/homelab_inbox/" "$DEST/bin/homelab_inbox/"
 # H-025 R1/R2: the runner scripts (round.py, draft.py, route.py), started by the inbox with python3 -I; they call homelab-inbox-task themselves.
 install -d -m 755 "$DEST/runner"
 rsync -rtp --delete --exclude=__pycache__ --chmod=D755,F644 "$REPO/runner/" "$DEST/runner/"
-ln -sfn "$DEST/bin/homelab-inbox" /usr/local/bin/homelab-inbox
+# H-028 X2: the Python inbox is gone; drop what an older run installed of it (the CLI link, the modules, the old stylesheet).
+rm -f /usr/local/bin/homelab-inbox "$DEST/bin/homelab-inbox"
+rm -rf "$DEST/bin/homelab_inbox" "$DEST/web"
 
 echo "== Frontend bouwen (H-021): npm nooit als root"
 # npm ci and the build run as a throwaway user (systemd-run, DynamicUser), with --ignore-scripts so no package script runs.
@@ -258,56 +253,20 @@ fi
 chown inbox-runner:inbox-runner /etc/homelab/inbox-ntfy-token
 chmod 600 /etc/homelab/inbox-ntfy-token
 
-echo "== Dienst homelab-inbox"
-cat > /etc/systemd/system/homelab-inbox.service <<EOF
-[Unit]
-Description=homelab-inbox: taken voor Claude vanaf de telefoon (F-021)
-After=network-online.target tailscaled.service ntfy.service
-Wants=network-online.target
-
-[Service]
-User=inbox-runner
-Group=inbox-runner
-SupplementaryGroups=inbox-share
-UMask=0027
-ExecStart=/usr/bin/python3 $DEST/bin/homelab-inbox serve
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-# H-028 X1b: after the cut-over the Java backend owns 8105 and 8121 and this old unit stays installed but disabled (rollback:
-# docs/inbox.md, "Cut-over to the Java inbox"). changes/0011-inbox-java-cutover writes the marker; while it exists this script
-# leaves the unit alone (no enable, no start, no restart), so a rerun can never fight the Java inbox for the port.
-if [[ -e /var/lib/homelab-inbox/java-cutover ]]; then
-  echo "== Java inbox owns 8105 (cut-over marker): homelab-inbox stays disabled"
-  systemctl disable homelab-inbox >/dev/null 2>&1 || true
-  [[ -n ${HOMELAB_RERUN:-} ]] || systemctl restart homelab-admin
-  echo "== Controle"
-  code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$INBOX_PORT/api/backend/health")
-  [[ $code == 200 ]] || { echo "De Java-inbox antwoordt op $INBOX_PORT met $code (verwacht 200)." >&2; exit 1; }
-else
-systemctl enable homelab-inbox
-# H-024 M4: the conversation store moves to Java once the new code and the new jar are both installed (it stops and starts the inbox itself).
-bash "$REPO/scripts/conversation-import.sh"
-# H-024 M5: the same for the memory store (the clone of the memory branch).
-bash "$REPO/scripts/memory-import.sh"
-# H-024 M6: and for the job files (the clone of the jobs branch).
-bash "$REPO/scripts/jobs-import.sh"
-systemctl restart homelab-inbox
+echo "== The inbox is the Java backend (H-028 X2)"
+# The old Python unit is gone from the repo. Where an earlier run installed it, stop and remove it; the Java backend
+# (scripts/27-backend.sh, changes/0011-inbox-java-cutover) owns the inbox port.
+if [[ -e /etc/systemd/system/homelab-inbox.service ]]; then
+  systemctl disable --now homelab-inbox >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/homelab-inbox.service
+  systemctl daemon-reload
+fi
 # Run by homelab-admin itself (HOMELAB_RERUN): it restarts on its own once the script is done and recorded.
 [[ -n ${HOMELAB_RERUN:-} ]] || systemctl restart homelab-admin
 
 echo "== Controle"
-systemctl is-active homelab-inbox
-for _ in $(seq 15); do ss -Htln "sport = :$INBOX_PORT" | grep -q . && break; sleep 1; done
-ss -Htln "sport = :$INBOX_PORT" | grep -q . || { echo "homelab-inbox luistert niet op $INBOX_PORT." >&2; exit 1; }
-# Vanaf de box zelf hoort de pagina geweigerd te worden (alleen jouw apparaten op het tailnet).
-code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$INBOX_PORT/")
-[[ $code == 403 ]] || { echo "De pagina antwoordt vanaf de box zelf met $code (verwacht 403)." >&2; exit 1; }
-fi
+code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$INBOX_PORT/api/backend/health")
+[[ $code == 200 ]] || { echo "The Java inbox answers on $INBOX_PORT with $code (expected 200); run scripts/27-backend.sh." >&2; exit 1; }
 # inbox kan niet bij GitHub-gegevens of bij claude.
 for f in /etc/homelab/inbox-github-token /home/claude/.config/gh/hosts.yml /home/claude/dev; do
   if sudo -u inbox test -r "$f"; then echo "inbox kan $f lezen." >&2; exit 1; fi

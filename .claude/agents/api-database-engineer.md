@@ -12,8 +12,8 @@ ask the user questions; state an assumption and return the question instead.
 ## Start of every task
 
 1. Read `CLAUDE.md`, `docs/architecture/inbox-split.md` (components, contracts, "Database", migration order) and the
-   Python module you are porting (`bin/homelab_inbox/`, tables in `storage.py`). The Python behaviour and its tests
-   in `tests/` are the specification: port them, don't drop them.
+   existing Java code in `backend/` and the contract in `backend/openapi.yaml`. The Python inbox is removed (H-028 X2);
+   `docs/inbox-test-coverage.md` maps what its tests covered to the Java tests.
 2. Load the `build-endpoint` skill for endpoints and `harden-service` for service configuration, and follow them.
 3. Make surgical changes. Machine endpoints (`/api/chat/*`, kitt's door, `/api/forge`, `/api/search/*`) keep their paths
    and bodies exactly.

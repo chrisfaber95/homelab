@@ -43,8 +43,9 @@ minuut gaat de taak terug in de rij; Claude gaat verder in dezelfde sessie en we
 PR, en je krijgt een melding. Alleen commentaar van `OWNER_GITHUB` (`chrisfaber95`) telt; andere accounts worden
 genegeerd. Elke ronde krijgt een nieuwe limiet.
 
-**Restarts**: a restart of the inbox (for example after a merge that reinstalls it) stops the Claude of every
-running task. When the inbox starts again, those tasks go back in the queue and their own session continues in the
+**Restarts**: a restart of the inbox (the Java service `homelab-inbox-backend`, for example after a merge that rebuilds
+its jar) stops the Claude of every running task. When the backend starts again, its recovery step (`core/`, the scheduler's
+start-up) puts those tasks back in the queue and their own session continues in the
 same working copy, with a message that the last turn was cut off. The router and the planner start over. A task cut
 off by `RESTART_ROUNDS` (2) restarts in a row fails ("onderbroken door een herstart"). A brief task whose PR review
 was cut off is reviewed again.
@@ -151,11 +152,17 @@ hebben een token en worden alleen vanaf de pagina zelf geaccepteerd (tegen CSRF)
   token misses Workflows: Read and write, so the push of a branch that adds or changes a file in
   `.github/workflows/` is rejected. Add that permission to the token on GitHub (its value stays the same, so
   nothing has to be pasted again) and use Retry on the task.
-- Code: `bin/homelab-inbox` is the entry point; the parts are modules in `bin/homelab_inbox/` (map in `CLAUDE.md`).
-  `scripts/21-inbox.sh` installs them next to it.
-- Logs: `journalctl -u homelab-inbox`.
+- Code: the inbox is the Spring Boot backend in `backend/` (packages `core/` queue and effects, `door/` chat and kitt doors,
+  `frontdoor/` access and CSRF, `read/` and `proxy/` page data; map in `CLAUDE.md`, `docs/inbox-backend.md`). The Python
+  inbox (`bin/homelab-inbox`, `bin/homelab_inbox/`, `web/`, the unit `homelab-inbox.service`) was removed in H-028 X2;
+  `scripts/27-backend.sh` builds and installs the jar, `scripts/21-inbox.sh` the accounts, the runners and the task script.
+- Logs: `journalctl -u homelab-inbox-backend`.
 
 ## Claude round runner (H-025 R1)
+
+The paragraphs below were written for the Python modules (`rounds.py`, `jobs.py`, `router.py`), which H-028 X2 removed; the Java
+inbox (`core/LiveClaude`, `core/Drafts`, `core/Router`) starts the same runner scripts with the same arguments and reads the same
+result lines. The runner contracts did not change.
 
 `rounds.stream_claude` no longer calls `homelab-inbox-task run` itself: it starts `python3 -I runner/round.py <id> <session> <new|resume> [research]` (`RUNNER_DIR`, installed to `/usr/local/lib/homelab/runner` by `21-inbox.sh`) and reads its NDJSON events (log, model, turn, result). The runner owns the stream-json parsing and calls `homelab-inbox-task` through the same sudoers line; the inbox keeps the turn limit, the deadline and cancel. The contract is in `runner/SCHEMA.md`; a Java `RunnerService` starts the same script later. Rollback: revert the PR.
 
@@ -257,7 +264,7 @@ if `apply.sh` ran first it says "too old" and stops before it touches anything, 
 | 8104 | unchanged: `homelab-overview-web` |
 | ufw | unchanged: 8105 and 8121 are inside the existing `8100:8199` rule on `tailscale0`; the change adds none |
 | Settings | a drop-in `/etc/systemd/system/homelab-inbox-backend.service.d/10-cutover.conf`: `INBOX_FRONT_DOOR_ENABLED=true`, `CORE_EFFECTS=live`; the scheduler is switched on by a second drop-in (`20-scheduler.conf`) only after the checks passed, so a failed check can never leave tasks started by Java behind an undo. The unit's `MemoryMax` is lifted (tasks run in its cgroup) and it waits for the tailnet address at boot. It also lifts the sandbox the runners cannot live in (`NoNewPrivileges`, `ProtectSystem`, `PrivateTmp`, `RestrictSUIDSGID`, `RestrictNamespaces`, capabilities `CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_SYS_RESOURCE` for `sudo -u inbox`), as the old unit had none, and adds `SupplementaryGroups=inbox-share` and `UMask=0027` |
-| Old unit | `homelab-inbox.service` is disabled and stopped but stays installed. The marker `/var/lib/homelab-inbox/java-cutover` makes `scripts/21-inbox.sh` leave it alone (it checks `/api/backend/health` instead) and `scripts/27-backend.sh` check the new shape (port 8105, tailnet listeners allowed, no facade-secret check) |
+| Old unit | `homelab-inbox.service` is disabled and stopped but stays installed (until X2, which removed it: `scripts/21-inbox.sh` now deletes it and checks `/api/backend/health`). The marker `/var/lib/homelab-inbox/java-cutover` makes `scripts/27-backend.sh` check the new shape (port 8105, tailnet listeners allowed, no facade-secret check) |
 | Chat and memory routes | `ChatEntriesFilter` (the Discord bot's `/api/chat/entries` and `/state`, bearer token, loopback only) and `MemoryPageController` (the memory forms) are what the Python facade did for them; both exist only with the front door on |
 | Staging | the unit `homelab-inbox-staging`, its database, data and ports 8125 and 8131 are removed by the last step (`changes/0010-inbox-staging/revert.sh`) |
 
@@ -296,6 +303,11 @@ Revert the PR, then enable the old unit. In this order, so the files still exist
    Without `revert.sh` (the revert PR already merged): `sudo rm /etc/systemd/system/homelab-inbox-backend.service.d/10-cutover.conf
    /var/lib/homelab-inbox/java-cutover && sudo systemctl daemon-reload && sudo systemctl restart homelab-inbox-backend &&
    sudo systemctl enable --now homelab-inbox`.
+
+**After X2 (H-028) there is no old unit to enable.** X2 removed the Python inbox, `web/` and the unit definition from the repo
+and `scripts/21-inbox.sh` removes `homelab-inbox.service` where it still exists, so the steps above no longer work. A rollback
+then means reverting the X2 PR first (the old code and unit come back, `21-inbox.sh` installs them), and only then the steps above.
+The cut-over was one release old and without rollback when X2 was started.
 
 **Data written after the cut-over is lost on a rollback (Q9, accepted for one release):** the old inbox starts on the last
 `inbox.db`, as it was when the final import stopped it; tasks, drafts, runs and job state made by the Java inbox since do not go back

@@ -1,8 +1,7 @@
 # The conversation (H-016)
 
 The box keeps one conversation with Chris, in the Java backend's PostgreSQL database (table `conversation`, since H-024 M4; before
-that in `inbox.db`), so it survives a restart. The Java backend is the only writer; `bin/homelab_inbox/conversation.py` is its client
-and still checks the client token. Details, rollback and checks: `docs/inbox-backend.md`, "Conversation store (M4)". Clients (the Discord bot, later
+that in `inbox.db`), so it survives a restart. The Java backend is the only writer; the chat door (`backend/.../door/ChatDoor.java`) checks the client token. Details, rollback and checks: `docs/inbox-backend.md`, "Conversation store (M4)". Clients (the Discord bot, later
 Jarvis) keep no history of their own.
 
 ## What is stored
@@ -64,7 +63,7 @@ Statuses: 401 unknown token, 403 refused (not permitted, or not loopback), 400 b
 
 ## Actions of a client (`POST /api/chat/action`)
 
-`bin/homelab_inbox/chat.py`, through the same door and token as the entries. The client names the action explicitly;
+`backend/.../door/ChatActions.java`, through the same door and token as the entries. The client names the action explicitly;
 nothing classifies free text (a message "approve H-016" is only a message). Body `{"action": ..., ...}`:
 
 | action | fields | permission | does |

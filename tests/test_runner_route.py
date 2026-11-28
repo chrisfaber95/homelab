@@ -77,29 +77,5 @@ class Route(unittest.TestCase):
         self.assertEqual(evs[-1]["text"], "ok")
 
 
-class RouterUsesRunner(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        os.environ["INBOX_RUNNER_HOME"] = self.tmp.name
-        from homelab_inbox import router
-        self.router = router
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_run_route_returns_the_runner_result(self):
-        from unittest import mock
-        with mock.patch.object(self.router, "TASK_CMD", [str(FAKE)]):
-            res = self.router.run_route(520)
-        self.assertEqual((res["text"], res["is_error"], res["exit_code"]), ("fake claude", False, 0))
-
-    def test_run_route_without_a_result_line_is_an_error(self):
-        from unittest import mock
-        with mock.patch.object(self.router, "RUNNER_DIR", Path(self.tmp.name)):
-            res = self.router.run_route(520)
-        self.assertTrue(res["is_error"])
-        self.assertTrue(res["stderr"])
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -184,7 +184,7 @@ reviews and merges them, and moves on, inside hard limits. `service` repo: `home
 - **Out of tokens**: forge pauses until the window resets and then carries on with the same brief, so a build that
   ran into the limit is not lost and not marked failed. Its page and the pause reason name the time it goes on.
 - **Start and Stop**: the **Forge** block on the homelab page (`http://homelab.tail4eb878.ts.net:8105`, next to
-  Services) calls forge's `POST /api/start` and `POST /api/stop` through the inbox (`bin/homelab_inbox/forge.py`,
+  Services) calls forge's `POST /api/start` and `POST /api/stop` through the inbox (`backend/.../proxy/ForgeController.java`,
   `FORGE_URL` in `config/inbox.conf`). Stop ends running work within 5 minutes with state saved. **After any service
   restart or reboot forge is stopped**, whatever it did before; press Start again.
 - **Account and files**: `scripts/25-forge.sh` creates the account `forge` (`HOME=/var/lib/forge`, the state and the
@@ -210,7 +210,7 @@ reviews and merges them, and moves on, inside hard limits. `service` repo: `home
 - **What the inbox expects of forge**: `python3 -m forge` from `src/`, `FORGE_BIND_HOST`, `FORGE_PORT` and
   `FORGE_STATE_DIR`, and the endpoints `GET /api/state` (`status` or `running`, plus `step`, `project`, `activity`,
   `started_at`, `paused`, `pause_reason`, `paused_until`), `GET /api/log?from=<sequence>` (`lines`, `next`,
-  `running`), `POST /api/start` and `POST /api/stop`. If a name changes, change `bin/homelab_inbox/forge.py` with it;
+  `running`), `POST /api/start` and `POST /api/stop`. If a name changes, change `ForgeController.java` with it;
   a missing field only empties its part of the row.
 - **After a rebuild**: run `scripts/18-projects.sh`; the account, config and unit come back, the code comes from the
   deploy, and a restore brings the state and logins back. Without a restore, do the logins again.

@@ -146,7 +146,7 @@ public class Settings {
         return dir("FRONTEND_DIST", "frontend/dist", "index.html", EmbeddedUi::dist);
     }
 
-    /** {@code WEB_DIR}: the stylesheet and fonts served under {@code /static/} (default {@code web/}, else the jar's copy). */
+    /** {@code WEB_DIR}: the stylesheet and fonts served under {@code /static/} (default {@code web/} if present, else the jar's copy of {@code ui-web/}). */
     public Path webDir() {
         return dir("WEB_DIR", "web", "app.css", EmbeddedUi::web);
     }

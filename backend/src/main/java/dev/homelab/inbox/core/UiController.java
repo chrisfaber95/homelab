@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  * The built UI (H-028 W5a), as {@code ported_index}, {@code dist_asset} and the {@code /static/} route of
  * {@code server.py}: {@code /}, {@code /memory}, {@code /memory/e/{id}}, {@code /search}, {@code /skills} and
  * {@code /ssh} answer {@code frontend/dist/index.html} (503 while the build is missing); {@code /app/*} are the built
- * assets and {@code /static/*} the stylesheet and fonts of {@code web/}. The other pages (tasks, jobs, drafts, runs,
+ * assets and {@code /static/*} the stylesheet and fonts of {@code backend/src/main/ui-web/}. The other pages (tasks, jobs, drafts, runs,
  * research, briefs) are in their own controllers and use the same {@link TaskController#index()}.
  */
 @RestController
@@ -60,7 +60,7 @@ public class UiController {
         return file(conf.frontendDist(), rest, "private, max-age=3600");
     }
 
-    /** The stylesheet, script and fonts of {@code web/}, only the plain names Python allows. */
+    /** The stylesheet, script and fonts of {@code backend/src/main/ui-web/}, only the plain names Python allows. */
     @GetMapping({"/static/{name:[A-Za-z0-9-]+\\.(?:css|js|woff2)}", "/static/fonts/{name:[A-Za-z0-9-]+\\.(?:css|js|woff2)}"})
     public ResponseEntity<byte[]> stat(HttpServletRequest request) {
         String rest = request.getRequestURI().substring("/static/".length());

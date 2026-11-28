@@ -86,16 +86,6 @@ class Fake(unittest.TestCase):
         self.assertEqual(p.returncode, 99)
         self.assertEqual(p.stdout, "")
 
-    def test_works_as_task_cmd_of_the_inbox(self):
-        code = ("import sys; sys.path.insert(0, %r); from homelab_inbox.helpers import task_cmd; "
-                "print(task_cmd('bundle', 504)); print(task_cmd('has', 596)); print(task_cmd('sync', 506))"
-                % str(ROOT / "bin"))
-        p = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
-                           env={**os.environ, "TASK_CMD": str(FAKE), "INBOX_RUNNER_HOME": "/nonexistent-runner-home",
-                                "NTFY_FAKE": "1", "REPOS_CONF": str(ROOT / "config/repos.conf")})
-        self.assertEqual(p.stdout.splitlines(), ["(0, 'abc1234 Add a thing')", "(1, '')", "(4, 'README.md')"], p.stderr)
-
-
 class ExitCodeTable(unittest.TestCase):
     def test_every_recorded_exit_code_is_in_the_table(self):
         table = schema_exit_codes()

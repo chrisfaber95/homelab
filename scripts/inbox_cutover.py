@@ -16,6 +16,10 @@ Safe to rerun: the import refuses a non-empty target, so a marker (cutover-impor
 sha256 of the snapshot that was imported. The same snapshot again skips the import and only compares and backs up; a
 changed inbox.db with an already filled target aborts (empty the tables by hand, see backend/README.md).
 
+With --unit-removed (H-028 X2 removed homelab-inbox before the switch was made): no unit is stopped or started, and a
+task left 'running' in inbox.db is not a refusal: no process can be running it any more. It is imported as it is, and the
+Java scheduler's recovery (core/Recovery.java) puts it back in the queue on its first start. Its ids are printed.
+
 Tables compared: those the Python inbox still writes (TABLES). `conversation`, `conversation_refusals`, `approvals` and
 the `switch:*` rows of `kv` belong to the Java store since H-024 M4 and move on their own, so their counts differ on purpose.
 """
@@ -162,9 +166,17 @@ class Cutover:
         a = self.a
         if not Path(a.inbox_db).is_file():
             raise Abort(f"{a.inbox_db} does not exist: nothing to cut over")
-        self.say("step 1: checking that no task is running")
-        self.guard("before stopping")
-        was_active = self.unit_active()
+        if a.unit_removed:
+            self.say(f"step 1: {a.unit} was removed, so nothing runs a task or writes inbox.db any more")
+            stale = running_tasks(a.inbox_db)
+            if stale:
+                self.say("  left 'running' when it was removed (Java's recovery queues them again): "
+                         + ", ".join(map(str, stale)))
+            self.guard = lambda when: None
+        else:
+            self.say("step 1: checking that no task is running")
+            self.guard("before stopping")
+        was_active = False if a.unit_removed else self.unit_active()
         self.say(f"step 2: stopping {a.unit}" + ("" if was_active else " (was not running)"))
         if was_active:
             done = run(["systemctl", "stop", a.unit])
@@ -199,7 +211,8 @@ class Cutover:
             if not ok and was_active:
                 run(["systemctl", "start", a.unit])
                 self.say(f"{a.unit} started again (old inbox stays in place)")
-        self.say(f"counts match. {a.unit} stays stopped for the switch; nothing else was changed.")
+        self.say("counts match. " + ("" if a.unit_removed else f"{a.unit} stays stopped for the switch; ")
+                 + "nothing else was changed.")
         self.say(f"final inbox.db copy: {final_db}")
         self.say(f"last pg_dump:        {final_dump}")
         self.say(f"Keep both for one release (X2 removes {self.dest}).")
@@ -210,6 +223,8 @@ def parse(argv):
     for name, default in (("inbox-db", INBOX_DB), ("jar", JAR), ("java", JAVA), ("backup-root", BACKUP_ROOT),
                           ("runner", RUNNER), ("pg-run", PG_RUN), ("unit", UNIT), ("database", DATABASE)):
         p.add_argument("--" + name, default=os.environ.get("CUTOVER_" + name.upper().replace("-", "_"), default))
+    p.add_argument("--unit-removed", action="store_true",
+                   help="the old unit no longer exists (H-028 X2): do not stop it, and import stale 'running' tasks")
     return p.parse_args(argv)
 
 

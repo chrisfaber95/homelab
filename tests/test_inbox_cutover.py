@@ -161,6 +161,27 @@ class Run(unittest.TestCase):
         self.assertIn("skipped", out)
         self.assertEqual(json.loads(self.db.with_name("cutover-import.json").read_text())["sha256"][:1].isalnum(), True)
 
+    def test_unit_removed_imports_a_stale_running_task_without_touching_a_unit(self):
+        make_db(self.db, running=(0,))
+        (self.fake / "active").unlink()
+        self.args.append("--unit-removed")
+        code, out = self.go()
+        self.assertEqual(code, 0, out)
+        self.assertIn("Java's recovery queues them again): 1", out)
+        self.assertIn("import-sqlite", self.calls())
+        self.assertFalse(any(l.startswith(("stop", "start", "is-active")) for l in self.calls().splitlines()))
+        self.assertTrue(list(self.backup.glob("inbox-cutover-*/inbox.dump")))
+
+    def test_unit_removed_count_mismatch_aborts_and_starts_nothing(self):
+        make_db(self.db)
+        (self.fake / "active").unlink()
+        (self.fake / "want_tasks").write_text("1\n")
+        self.args.append("--unit-removed")
+        code, out = self.go()
+        self.assertEqual(code, 1)
+        self.assertIn("tasks: sqlite=2 postgres=1", out)
+        self.assertFalse(any(l.startswith(("stop", "start")) for l in self.calls().splitlines()))
+
 
 if __name__ == "__main__":
     unittest.main()

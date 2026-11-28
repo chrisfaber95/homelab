@@ -155,10 +155,14 @@ while read -r svc mode; do
   report FAIL "exposure:$svc:network" "network_mode $mode: host networking would bypass the per-port bind address"
 done < <(jq -r '.services | to_entries[] | select((.value.network_mode // "") == "host" or (.value.privileged // false)) | "\(.key) \(.value.network_mode // "privileged")"' <<<"$cfg")
 
+# ss shows a JVM socket on an IPv4 address as IPv4-mapped IPv6 ([::ffff:127.0.0.1]:8130); such a socket accepts only that
+# IPv4 address, so read it as that address. A wildcard ([::], *, 0.0.0.0) is left as it is and still fails.
+listeners_of() { ss -Htln "sport = :$1" | awk '{print $4}' | sed -E 's/^\[::ffff:([0-9.]+)\]:/\1:/'; }
+
 if (( live )); then
   lan=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
   for port in "${ports[@]}"; do
-    listeners=$(ss -Htln "sport = :$port" | awk '{print $4}')
+    listeners=$(listeners_of "$port")
     if [[ -z $listeners ]]; then
       report FAIL "exposure:live:$port" "nothing listens on $port (is the service running?)"
       continue
@@ -180,7 +184,7 @@ if (( live )); then
 fi
 
 if (( live )) && [[ $kitt_port =~ ^[0-9]+$ ]]; then
-  adapter=$(ss -Htln "sport = :$kitt_port" | awk '{print $4}')
+  adapter=$(listeners_of "$kitt_port")
   if [[ -z $adapter ]]; then
     report FAIL "exposure:live:$kitt_port" "nothing listens on $kitt_port (is kitt running?)"
   elif [[ $(grep -v -x -F "127.0.0.1:$kitt_port" <<<"$adapter" || true) ]]; then
@@ -190,21 +194,30 @@ if (( live )) && [[ $kitt_port =~ ^[0-9]+$ ]]; then
   fi
 fi
 
-if (( live )) && [[ $backend_port =~ ^[0-9]+$ ]]; then
-  backend=$(ss -Htln "sport = :$backend_port" | awk '{print $4}')
+# After the cut-over (changes/0011, its drop-in) the backend is the inbox: 127.0.0.1:8105 for the doors and the tailnet
+# address on 8105 for the page; 8121 (the kitt gate) is checked with the other ports. Before it: 127.0.0.1:BACKEND_PORT only.
+cutover_dropin=/etc/systemd/system/homelab-inbox-backend.service.d/10-cutover.conf
+live_backend_port=$backend_port; backend_allowed=("127.0.0.1:$backend_port")
+if [[ -f $cutover_dropin ]]; then
+  live_backend_port=$(sed -n 's/^Environment=BACKEND_PORT=//p' "$cutover_dropin")
+  backend_allowed=("127.0.0.1:$live_backend_port" "$TS_IP:$live_backend_port")
+fi
+if (( live )) && [[ $live_backend_port =~ ^[0-9]+$ ]]; then
+  backend=$(listeners_of "$live_backend_port")
+  allowed=$(printf '%s\n' "${backend_allowed[@]}")
   if [[ -z $backend ]]; then
-    report FAIL "exposure:live:$backend_port" "nothing listens on $backend_port (is homelab-inbox-backend running?)"
-  elif [[ $(grep -v -x -F "127.0.0.1:$backend_port" <<<"$backend" || true) ]]; then
-    report FAIL "exposure:live:$backend_port" "the inbox backend listens on $(paste -sd' ' <<<"$backend"), expected only 127.0.0.1:$backend_port"
+    report FAIL "exposure:live:$live_backend_port" "nothing listens on $live_backend_port (is homelab-inbox-backend running?)"
+  elif [[ $(grep -v -x -F "$allowed" <<<"$backend" || true) ]]; then
+    report FAIL "exposure:live:$live_backend_port" "the inbox backend listens on $(paste -sd' ' <<<"$backend"), expected only $(paste -sd' ' <<<"$allowed")"
   else
-    report OK "exposure:live:$backend_port" "the inbox backend listens on 127.0.0.1:$backend_port only"
+    report OK "exposure:live:$live_backend_port" "the inbox backend listens on $(paste -sd' ' <<<"$backend") only"
   fi
 fi
 
 if (( live )) && [[ -n ${lan:-} && $lan != "$TS_IP" ]]; then
   command -v curl >/dev/null || report FAIL "exposure:live:curl" "curl is missing, cannot probe the LAN address"
   for port in "${svc_ports[@]}"; do
-    if [[ -z $(ss -Htln "sport = :$port" | awk '{print $4}') ]]; then
+    if [[ -z $(listeners_of "$port") ]]; then
       report FAIL "exposure:live:$port" "nothing listens on $port (is the service running?)"
       continue
     fi

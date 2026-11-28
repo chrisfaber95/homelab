@@ -138,8 +138,18 @@ chmod 600 "$SECRET_FILE"
 [[ -d /var/lib/homelab-inbox/memory-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/memory-repo
 [[ -d /var/lib/homelab-inbox/jobs-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/jobs-repo
 systemctl enable -q "$SERVICE"
-if [[ $changed -eq 1 ]] || ! systemctl is-active --quiet "$SERVICE"; then
+running_tasks() { (cd / && runuser -u postgres -- psql -d inbox -AtXc "select count(*) from tasks where status = 'running'"); }
+if ! systemctl is-active --quiet "$SERVICE"; then
   systemctl restart "$SERVICE"
+elif [[ $changed -eq 1 ]]; then
+  # After the cut-over the backend runs the tasks: a restart cuts a running one off (recovery queues it again, but only so
+  # often). Then the new jar or unit waits for the next restart, and this run says so. Not countable = do not restart.
+  n=0; [[ $CUTOVER -eq 0 ]] || n="$(running_tasks 2>/dev/null || echo unknown)"
+  if [[ $n == 0 ]]; then
+    systemctl restart "$SERVICE"
+  else
+    echo "WARNING: not restarting $SERVICE: $n task(s) running. The new jar/unit takes effect on the next restart (sudo systemctl restart $SERVICE once the queue is idle)." >&2
+  fi
 fi
 
 echo "== Check"
@@ -163,7 +173,9 @@ pid="$(systemctl show -p MainPID --value "$SERVICE")"
 [[ $(ps -o user= -p "$pid") == "$SERVICE_USER" ]] || { echo "$SERVICE does not run as $SERVICE_USER" >&2; exit 1; }
 # Every TCP listener of the process is on loopback, and the port we expect is one of them.
 listeners="$(ss -ltnpH)" || { echo "cannot list the listeners" >&2; exit 1; }
-mine="$(grep -E "pid=$pid," <<<"$listeners" | awk '{print $4}' || true)"
+# The JVM binds an IPv4 address as an IPv4-mapped IPv6 socket ([::ffff:127.0.0.1]:8130), which accepts only that IPv4
+# address: read it as the IPv4 address, so the checks below compare like with like.
+mine="$(grep -E "pid=$pid," <<<"$listeners" | awk '{print $4}' | sed -E 's/^\[::ffff:([0-9.]+)\]:/\1:/' || true)"
 [[ -n $mine ]] || { echo "the backend (pid $pid) listens on no TCP port" >&2; exit 1; }
 # After the cut-over the listeners are exactly these three: loopback 8105, the tailnet address on 8105 (the page) and on 8121 (the kitt gate).
 if [[ $CUTOVER -eq 1 ]]; then

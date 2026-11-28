@@ -5,6 +5,7 @@
 # the last inbox.db, as it was when apply.sh stopped it (Q9, accepted for one release). The final inbox.db and the pg_dump stay in
 # /var/backups/homelab/inbox-cutover-<date>/. Conversation, memory and job files are Java's since H-024 M4 to M6 and are not lost.
 # Refuses while a task is running in the Java inbox (stopping it would cut the task off), unless FORCE=1 is set.
+# After H-028 X2 there is no old unit to go back to: this file then stops at its first check and changes nothing.
 # Idempotent. Order for a real rollback (docs/inbox.md): run this file from root's clone, then merge the revert PR.
 #   sudo bash /var/lib/homelab/repo/changes/0011-inbox-java-cutover/revert.sh
 set -euo pipefail

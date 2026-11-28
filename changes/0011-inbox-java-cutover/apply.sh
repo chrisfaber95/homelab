@@ -23,7 +23,14 @@
 #
 # ufw is not touched: 8105 and 8121 are inside the existing rule 8100:8199 on tailscale0. 8104 is not touched.
 # Rerun: with the marker present it skips the import and only makes the drop-in and the checks again.
-# Rollback: revert.sh (docs/inbox.md). Data written after this switch is lost on a rollback (Q9): the last inbox.db and pg_dump are kept.
+# After X2 (2026-11-28): the first run stopped on the jar check and X2 then removed homelab-inbox, so 8105 was empty. With
+# the old unit gone this script still does the final import (inbox_cutover.py --unit-removed: no running-task refusal, as
+# nothing can run one; Java's recovery queues a stale 'running' task again) and the switch. A failed check then cannot put
+# the old inbox back: the undo leaves the backend as the shadow backend on 127.0.0.1:8130, as it was before this run.
+# The JVM binds IPv4 addresses as IPv4-mapped IPv6 sockets, so ss shows [::ffff:127.0.0.1]:8105: the listener check reads
+# them as the IPv4 address they only accept (mapped()).
+# Points 1 and 4 above (the running-task refusal, putting the old unit back) do not apply once X2 removed homelab-inbox.
+# Rollback: revert.sh (docs/inbox.md); after X2 it has nothing to go back to and stops without touching anything. Data written after this switch is lost on a rollback (Q9): the last inbox.db and pg_dump are kept.
 # Needs scripts/27-backend.sh to have installed a jar of this version (the shared-port connector); if the merge reaches the box
 # before the jar was rebuilt, this fails on the jar check, says so, and a rerun by hand after scripts/27-backend.sh does it:
 #   sudo bash /var/lib/homelab/repo/changes/0011-inbox-java-cutover/apply.sh
@@ -51,6 +58,8 @@ CUTOVER=$REPO/scripts/inbox_cutover.py
 [[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 as_service() { (cd / && runuser -u "$SERVICE_USER" -- "$@"); }
 listening() { ss -ltnH "sport = :$1"; }
+# [::ffff:a.b.c.d]:p -> a.b.c.d:p (an IPv4-mapped socket accepts only that IPv4 address); everything else unchanged.
+mapped() { sed -E 's/^\[::ffff:([0-9.]+)\]:/\1:/'; }
 
 # --- 0. Preconditions: fail before the box is touched
 id "$SERVICE_USER" >/dev/null 2>&1 || { echo "account $SERVICE_USER missing: run scripts/28-inbox-db.sh first" >&2; exit 1; }
@@ -58,7 +67,13 @@ systemctl is-active --quiet postgresql || { echo "PostgreSQL is not running" >&2
 [[ -f $LIVE/inbox.db ]] || { echo "$LIVE/inbox.db does not exist: nothing to cut over" >&2; exit 1; }
 [[ -f $CUTOVER ]] || { echo "$CUTOVER is missing" >&2; exit 1; }
 [[ -f /etc/systemd/system/$BACKEND.service ]] || { echo "unit $BACKEND is not installed: run scripts/27-backend.sh first" >&2; exit 1; }
-[[ -f /etc/systemd/system/$OLD.service ]] || { echo "unit $OLD is not installed: nothing to disable, and no rollback possible" >&2; exit 1; }
+OLD_GONE=0
+if [[ ! -f /etc/systemd/system/$OLD.service ]]; then
+  OLD_GONE=1
+  # Only X2 (scripts/21-inbox.sh) removes it; it must not be running from somewhere else either.
+  ! systemctl is-active --quiet "$OLD" || { echo "$OLD runs but its unit file is gone: stop here, look by hand" >&2; exit 1; }
+  echo "unit $OLD was removed (H-028 X2): no running-task check and no automatic undo to the old inbox"
+fi
 # The existing ufw rule must be there: 8105 and 8121 are inside it, and this change adds no rule.
 ufw status | grep -qE '^8100:8199/tcp on tailscale0 +ALLOW' \
   || { echo "ufw has no rule for 8100:8199 on the tailnet: this change adds none, so it stops here" >&2; exit 1; }
@@ -93,12 +108,21 @@ import sqlite3, sys
 c = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True, timeout=10)
 print(c.execute("select count(*) from tasks where status = \x27running\x27").fetchone()[0])' "$LIVE/inbox.db"
 }
-if [[ ! -e $MARKER ]]; then
+if [[ ! -e $MARKER && $OLD_GONE -eq 0 ]]; then
   [[ $(running) == 0 ]] || { echo "REFUSED: a task is running in the old inbox. Wait for it to finish (or cancel it), then run this again by hand: sudo bash $0" >&2; exit 1; }
 fi
 
 undo() {
   set +e
+  if [[ $OLD_GONE -eq 1 ]]; then
+    echo "== the switch failed: the backend goes back to the shadow backend on 127.0.0.1:8130 (the old inbox no longer exists)" >&2
+    rm -f "$DROPIN" "$SCHEDULER_DROPIN" "$MARKER"
+    rmdir "$DROPIN_DIR" 2>/dev/null
+    systemctl daemon-reload || echo "WARNING: daemon-reload failed" >&2
+    systemctl restart "$BACKEND" || echo "WARNING: could not restart $BACKEND" >&2
+    echo "ALERT: there is no inbox on $PAGE_PORT. The import is kept (cutover-import.json); fix the failed check and run this again." >&2
+    return
+  fi
   echo "== the switch failed: putting the old inbox back" >&2
   rm -f "$DROPIN" "$SCHEDULER_DROPIN" "$MARKER"
   rmdir "$DROPIN_DIR" 2>/dev/null
@@ -126,11 +150,13 @@ if [[ -e $MARKER ]]; then
   echo "the cut-over marker exists ($MARKER): the final import is not repeated"
 else
   echo "== final import (scripts/inbox_cutover.py)"
-  switched=1      # the import stops the old inbox: from here a failure puts it back
-  python3 "$CUTOVER"      # exit 1 on a running task or on different row counts; then the old inbox runs again and nothing is switched
+  unit_removed=(); [[ $OLD_GONE -eq 0 ]] || unit_removed=(--unit-removed)
+  [[ $OLD_GONE -eq 1 ]] || switched=1      # the import stops the old inbox: from here a failure puts it back
+  python3 "$CUTOVER" "${unit_removed[@]}"      # exit 1 on a running task or on different row counts; then the old inbox runs again and nothing is switched
 fi
 
 # --- 3. The switch
+switched=1
 systemctl disable "$OLD" >/dev/null 2>&1 || true
 systemctl stop "$OLD" 2>/dev/null || true
 if [[ $fresh -eq 1 ]]; then
@@ -207,7 +233,7 @@ done
 pid="$(systemctl show -p MainPID --value "$BACKEND")"
 [[ $pid =~ ^[1-9][0-9]*$ ]] || { echo "$BACKEND has no main process" >&2; exit 1; }
 [[ $(ps -o user= -p "$pid") == "$SERVICE_USER" ]] || { echo "$BACKEND does not run as $SERVICE_USER" >&2; exit 1; }
-mine="$(ss -ltnpH | grep -E "pid=$pid," | awk '{print $4}' | sort)"
+mine="$(ss -ltnpH | grep -E "pid=$pid," | awk '{print $4}' | mapped | sort)"
 want="$(printf '%s\n' "127.0.0.1:$PAGE_PORT" "$TSIP:$PAGE_PORT" "$TSIP:$GATE_PORT" | sort)"
 [[ $mine == "$want" ]] || { echo "the backend listens on:$(echo; echo "$mine") but must listen only on:$(echo; echo "$want")" >&2; exit 1; }
 code="$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://$TSIP:$PAGE_PORT/" || true)"
@@ -218,7 +244,7 @@ code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://$TSIP:$GATE_PORT/" |
 [[ $code != 000 ]] || { echo "the kitt gate on $TSIP:$GATE_PORT does not answer" >&2; exit 1; }
 check_overview || { echo "port $OVERVIEW_PORT is no longer held by homelab-overview-web" >&2; exit 1; }
 [[ "$(ufw status | sort)" == "$UFW_BEFORE" ]] || { echo "ufw changed during the cut-over" >&2; exit 1; }
-[[ -f /etc/systemd/system/$OLD.service ]] || { echo "the old unit is no longer installed" >&2; exit 1; }
+[[ $OLD_GONE -eq 1 || -f /etc/systemd/system/$OLD.service ]] || { echo "the old unit is no longer installed" >&2; exit 1; }
 ! systemctl is-enabled --quiet "$OLD" || { echo "$OLD is still enabled" >&2; exit 1; }
 ! systemctl is-active --quiet "$OLD" || { echo "$OLD is still running" >&2; exit 1; }
 # A runner task must be able to start from inside this sandbox: the same sudo line the backend uses, as inbox-runner, with the
@@ -254,5 +280,6 @@ if [[ -f /etc/systemd/system/$STAGING.service || -d /var/lib/homelab-inbox-stagi
   bash "$REPO/changes/0010-inbox-staging/revert.sh" \
     || echo "WARNING: removing the staging unit failed; the cut-over itself is done. Run changes/0010-inbox-staging/revert.sh by hand." >&2
 fi
-echo "the Java inbox is live: http://homelab.tail4eb878.ts.net:$PAGE_PORT/ and the kitt gate on :$GATE_PORT (effects live, scheduler on); $OLD is disabled but installed"
+if [[ $OLD_GONE -eq 1 ]]; then old_note="$OLD was already removed (X2)"; else old_note="$OLD is disabled but installed"; fi
+echo "the Java inbox is live: http://homelab.tail4eb878.ts.net:$PAGE_PORT/ and the kitt gate on :$GATE_PORT (effects live, scheduler on); $old_note"
 echo "kept for a rollback: the final inbox.db and the pg_dump in /var/backups/homelab/ (docs/inbox.md, 'Cut-over to the Java inbox')"

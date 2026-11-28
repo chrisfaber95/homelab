@@ -257,6 +257,14 @@ only runs again when `apply.sh` changes), so run it by hand: `sudo bash /var/lib
 The jar must be the new one (the shared-port connector): the merge also changes `backend/`, so `scripts/27-backend.sh` rebuilds it;
 if `apply.sh` ran first it says "too old" and stops before it touches anything, and a rerun by hand after the script does it.
 
+**What actually happened (2026-11-27/28).** The first run stopped on the jar check and was not run again by hand, and X2 then
+removed `homelab-inbox`: from 2026-11-28 19:17 nothing listened on 8105 (the backend was still the shadow backend on 8130).
+`apply.sh` was changed so it can still switch without the old unit: it runs `scripts/inbox_cutover.py --unit-removed` (no unit
+is stopped; a task left `running` in `inbox.db` is imported as it is and Java's recovery queues it again) and, if a check fails,
+undoes only the drop-ins, so the backend is back on 8130 and there is still no inbox until the next run. The listener checks
+here and in `scripts/27-backend.sh` read the JVM's IPv4-mapped sockets (`[::ffff:127.0.0.1]:8105`) as their IPv4 address;
+before that, `27-backend.sh` failed its check on every run since 2026-11-17 and `apply.sh` would have failed it too.
+
 | After the switch | Value |
 |---|---|
 | 8105 | the Java backend (`homelab-inbox-backend`): `127.0.0.1:8105` for the doors (Discord bot, kitt adapter, `/api/chat/action`) and, through `INBOX_PUBLIC_PORT=8105`, the tailnet address only for the page. A second connector may share the port because the main address is loopback; `PublicPortGuard` tells them apart by address and keeps the doors refused on the tailnet address |

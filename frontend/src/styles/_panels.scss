@@ -3,7 +3,7 @@
 /* Panelen: twee kolommen op een groot scherm, één op de telefoon */
 .grid { display: grid; gap: 18px; margin-top: 32px; }
 .grid > div { display: grid; gap: 18px; align-content: start; }
-@media (min-width: $bp-lg) { .grid { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); } }
+@media (min-width: $bp-lg) { .grid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } }
 /* One column: first what is running now, then the week, health and the services, the changes last. */
 @media (max-width: $bp-lg - 1px) {
   .grid > div { display: contents; }

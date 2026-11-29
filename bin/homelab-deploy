@@ -24,6 +24,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -34,6 +36,10 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 BUILD_TIMEOUT = 20 * 60
 RETRY_SECONDS = 30 * 60  # een mislukte build (bijvoorbeeld npm even onbereikbaar) daarna opnieuw proberen
 HOMELAB = "homelab"
+CI_TIMEOUT = 30 * 60  # a commit whose CI hasn't finished by then is skipped (a later commit is still deployed)
+SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# A run that ended like this is red; "success", "neutral" and "skipped" are fine.
+RED = {"failure", "cancelled", "timed_out", "startup_failure", "action_required", "stale"}
 
 
 def load_config():
@@ -111,28 +117,121 @@ def write_state(name, state):
 
 # --- Sync
 
-def sync_clone(name, repo):
-    """Zet de deploy-clone precies op origin/main en geef de commit terug."""
+def sync_clone(name, repo, sha):
+    """Zet de deploy-clone precies op `sha` (de commit die de CI-poort doorliet) en geef die commit terug."""
     clone, url = REPOS / name, remote_url(repo)
     if not (clone / ".git").is_dir():
         shutil.rmtree(clone, ignore_errors=True)
         REPOS.mkdir(parents=True, exist_ok=True)
         git("clone", "--quiet", "--branch", "main", "--single-branch", url, str(clone), timeout=600)
         log(name, "gekloond")
-    remote = git("ls-remote", url, "refs/heads/main").split()
-    if not remote:
-        raise StepError("de remote heeft geen branch main")
     local = git("rev-parse", "HEAD", cwd=clone).strip()
-    if local != remote[0]:
+    if local != sha:
         git("fetch", "--quiet", "origin", "main", cwd=clone, timeout=600)
-        git("reset", "--quiet", "--hard", "origin/main", cwd=clone)
-        log(name, f"{local[:7]} -> {remote[0][:7]}")
+        try:
+            git("cat-file", "-e", f"{sha}^{{commit}}", cwd=clone)
+        except StepError:
+            git("fetch", "--quiet", "origin", sha, cwd=clone, timeout=600)
+        git("reset", "--quiet", "--hard", sha, cwd=clone)
+        log(name, f"{local[:7]} -> {sha[:7]}")
     if git("status", "--porcelain", "--ignored", cwd=clone).strip():
         # Niemand wijzigt een deploy-clone; staat er toch iets, dan gaat het weg.
-        git("reset", "--quiet", "--hard", "origin/main", cwd=clone)
+        git("reset", "--quiet", "--hard", sha, cwd=clone)
         git("clean", "-ffdxq", cwd=clone)
         log(name, "lokale wijzigingen in de deploy-clone weggehaald")
     return git("rev-parse", "HEAD", cwd=clone).strip()
+
+
+# --- CI gate (H-030)
+
+def api_json(path):
+    """GET <GITHUB_API>/<path> with the read-only deploy token; the parsed JSON, or None on a 404."""
+    token = Path(CONF["TOKEN_FILE"]).read_text().strip()
+    req = urllib.request.Request(f"{CONF.get('GITHUB_API', 'https://api.github.com').rstrip('/')}/{path}", headers={
+        "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "homelab-deploy"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise StepError(f"GitHub API {path}: HTTP {e.code}")
+    except (OSError, ValueError) as e:
+        raise StepError(f"GitHub API {path}: {e}")
+
+
+def ci_gate(repo, at=None):
+    """Ask GitHub for the current main commit of `repo` and the Actions runs on it.
+
+    Returns {"sha", "status", "url", "detail"}; status is one of
+      ok       every run completed fine: deploy it
+      none     no workflow on main: deploy it, "no CI"
+      waiting  runs not finished (or none started yet), under 30 minutes since the commit
+      failed   a run failed or was cancelled: skip; url is that run
+      timeout  CI not finished 30 minutes after the commit: skip
+    Raises StepError when GitHub can't be asked; the caller then changes nothing.
+    """
+    if not SLUG_RE.match(repo):
+        raise StepError(f"{repo!r} is not a GitHub owner/repo: no CI gate possible")
+    at = at or datetime.now(timezone.utc)
+    branch = api_json(f"repos/{repo}/branches/main")
+    if not branch or not branch.get("commit", {}).get("sha"):
+        raise StepError("GitHub has no branch main")
+    sha = branch["commit"]["sha"]
+    out = {"sha": sha, "status": "ok", "url": None, "detail": ""}
+    files = api_json(f"repos/{repo}/contents/.github/workflows?ref={sha}")
+    workflows = [f for f in files or [] if isinstance(f, dict) and f.get("name", "").endswith((".yml", ".yaml"))]
+    if not workflows:
+        return {**out, "status": "none", "detail": "no CI"}
+    data = api_json(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100") or {}
+    runs = [r for r in data.get("workflow_runs", []) if r.get("head_sha") == sha and r.get("head_branch") == "main"]
+    red = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") in RED]
+    if red:
+        r = red[0]
+        return {**out, "status": "failed", "url": r.get("html_url"),
+                "detail": f"{r.get('name')}: {r.get('conclusion')}"}
+    open_runs = [r for r in runs if r.get("status") != "completed"]
+    if open_runs or not runs:
+        committed = datetime.fromisoformat(branch["commit"]["commit"]["committer"]["date"].replace("Z", "+00:00"))
+        url = (open_runs or [{}])[0].get("html_url")
+        if (at - committed).total_seconds() > CI_TIMEOUT:
+            return {**out, "status": "timeout", "url": url, "detail": "CI not finished 30 minutes after the commit"}
+        return {**out, "status": "waiting", "url": url,
+                "detail": f"{len(open_runs)} run(s) busy" if open_runs else "no run started yet"}
+    return {**out, "detail": f"{len(runs)} run(s) passed"}
+
+
+def notify(title, message):
+    """A push message through ntfy; True when it was sent. Never raises."""
+    if os.environ.get("NTFY_FAKE") == "1":
+        print(f"MELDING: {title} | {message}", flush=True)
+        return True
+    try:
+        token = Path(CONF.get("NTFY_TOKEN_FILE", "/etc/homelab/deploy-ntfy-token")).read_text().strip()
+        body = {"topic": CONF.get("NTFY_TOPIC", "homelab"), "title": title, "message": message, "priority": 4, "tags": ["warning"]}
+        req = urllib.request.Request(f"http://127.0.0.1:{CONF.get('NTFY_PORT', '8102')}/", data=json.dumps(body).encode(),
+                                     method="POST", headers={"Authorization": f"Bearer {token}",
+                                                             "Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=10).close()
+        return True
+    except (OSError, KeyError, urllib.error.URLError) as e:
+        log("ntfy", f"message not sent ({e}): {title}")
+        return False
+
+
+def apply_gate(name, state, gate, trigger):
+    """Record what the gate found in `state`; True when state["synced_sha"] may move to the gate's commit."""
+    state["ci"] = {"sha": gate["sha"], "status": gate["status"], "url": gate["url"], "detail": gate["detail"],
+                   "at": now()}
+    state["last_check"] = {"at": now(), "sha": gate["sha"], "trigger": trigger}
+    if gate["status"] == "failed" and state.get("notified_sha") != gate["sha"]:
+        if notify(f"CI failed: {name}", f"{name} {gate['sha'][:7]} not deployed ({gate['detail']}). "
+                                        f"{gate['url'] or ''}".strip()):
+            state["notified_sha"] = gate["sha"]  # kept in the state file, so a restart doesn't notify again
+    if gate["status"] not in ("ok", "none"):
+        log(name, f"{gate['sha'][:7]} not deployed: {gate['status']} ({gate['detail']})")
+    return gate["status"] in ("ok", "none")
 
 
 def load_list():
@@ -372,18 +471,46 @@ def compose_running(name):
     return not bad, "; ".join(bad) or f"{len(rows)} container(s) draaien"
 
 
-def cycle():
-    """Eén ronde: alles syncen, dan hoogstens één deploy (zodat syncs niet lang op een build wachten)."""
-    states = {}
+def check_repo(name, repo, state, trigger):
+    """Ask GitHub for main and its CI; move the deploy-clone (and synced_sha) only to a commit that passed."""
     try:
-        sha = sync_clone(HOMELAB, CONF["HOMELAB_REPO"])
-        entries = load_list()
-    except (StepError, OSError) as e:
-        log(HOMELAB, f"sync mislukt: {e}")
-        if not (REPOS / HOMELAB / "config" / "repos.conf").exists():
-            return False
-        entries, sha = load_list(), None
-    for name, repo, kind in entries:
+        gate = ci_gate(repo)
+        if apply_gate(name, state, gate, trigger):
+            state["synced_sha"] = sync_clone(name, repo, gate["sha"])
+        state["synced_at"], state["sync_error"] = now(), None
+    except StepError as e:
+        state["sync_error"] = str(e)
+        log(name, f"sync mislukt: {e}")
+
+
+def hint_dir():
+    return STATE / "_hints"
+
+
+def take_hints():
+    """Consume the hint files: {repo name: when the hint arrived (iso)}. A file carries only a name."""
+    hints = {}
+    try:
+        files = list(hint_dir().iterdir())
+    except OSError:
+        return hints
+    for f in files:
+        try:
+            hints[f.name] = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+            f.unlink()
+        except OSError:
+            pass
+    return hints
+
+
+def cycle(only=None, hints=None):
+    """Eén ronde: de repo's controleren (alleen die in `only`, of alle), dan hoogstens één deploy (zodat syncs
+    niet lang op een build wachten). `hints` zegt welke repo's door een hint komen: {naam: tijd}."""
+    states, hints = {}, hints or {}
+    trigger = lambda n: "hint" if n in hints else "poll"  # noqa: E731
+    wanted = lambda n: only is None or n in only  # noqa: E731
+
+    def prepare(name, repo, kind):
         state = read_state(name) | {"name": name, "repo": repo, "kind": kind}
         if kind != "sync" and state.get("deployed_sha") and not (RELEASES / name / "current").exists():
             # Was a `sync` repo before (or its releases are gone): "deployed" only meant synced, nothing was ever
@@ -391,12 +518,28 @@ def cycle():
             log(name, "no release on disk: forgetting the synced-only deploy, so this commit gets built")
             for key in ("deployed_sha", "deployed_subject", "previous_sha", "last_deploy"):
                 state.pop(key, None)
-        try:
-            state["synced_sha"] = sha if name == HOMELAB and sha else sync_clone(name, repo)
-            state["synced_at"], state["sync_error"] = now(), None
-        except StepError as e:
-            state["sync_error"] = str(e)
-            log(name, f"sync mislukt: {e}")
+        if name in hints:
+            state["last_hint_at"] = hints[name]
+        return state
+
+    homelab = prepare(HOMELAB, CONF["HOMELAB_REPO"], "sync")
+    if wanted(HOMELAB):
+        check_repo(HOMELAB, CONF["HOMELAB_REPO"], homelab, trigger(HOMELAB))
+    if not (REPOS / HOMELAB / "config" / "repos.conf").exists():
+        write_state(HOMELAB, homelab)
+        return False
+    try:
+        entries = load_list()
+    except OSError as e:
+        log(HOMELAB, f"repos.conf niet te lezen: {e}")
+        return False
+    for name, repo, kind in entries:
+        if name == HOMELAB:
+            state = homelab | {"repo": repo, "kind": kind}  # checked above, before the list was read
+        else:
+            state = prepare(name, repo, kind)
+            if wanted(name):
+                check_repo(name, repo, state, trigger(name))
         if kind == "compose":
             state["running"], state["running_detail"] = compose_running(name)
             state["running_at"] = now()
@@ -425,19 +568,51 @@ def cycle():
     return False
 
 
+def wait_for_hint(seconds):
+    """Sleep up to `seconds`, or until a hint file shows up."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if hint_dir().is_dir() and any(hint_dir().iterdir()):
+            return
+        time.sleep(1)
+
+
 def cmd_run(once):
     DEPLOY_ROOT.mkdir(parents=True, exist_ok=True)
+    hint_dir().mkdir(parents=True, exist_ok=True)
+    hint_dir().chmod(0o1733)  # anyone local may drop a repo name in; only deploy can read or remove it
     if not once:
         cycle()
         if (REPOS / HOMELAB / "config" / "repos.conf").exists():
             ensure_running(load_list())
+    only, hints = None, {}
     while True:
-        busy = cycle()
+        busy = cycle(only, hints)
         write_state("_loop", {"at": now(), "poll_seconds": int(CONF["POLL_SECONDS"])})
         if once:
             return
-        if not busy:
-            time.sleep(int(CONF["POLL_SECONDS"]))
+        if busy:
+            only, hints = set(), {}  # the other repos were just checked: deploy the next one without asking GitHub again
+            continue
+        wait_for_hint(int(CONF["POLL_SECONDS"]))
+        hints = take_hints()
+        only = set(hints) if hints else None
+
+
+def cmd_hint(name):
+    """Ask the loop to check one repo now. Carries only the name; the loop asks GitHub for everything else."""
+    try:
+        known = name in {n for n, _, _ in load_list()}
+    except OSError as e:
+        print(f"homelab-deploy: repo list not readable: {e}", file=sys.stderr)
+        return 1
+    if not known:
+        print(f"homelab-deploy: {name!r} is not in config/repos.conf: nothing changed", file=sys.stderr)
+        return 1
+    hint_dir().mkdir(parents=True, exist_ok=True)
+    (hint_dir() / name).touch()
+    print(f"hint for {name} recorded")
+    return 0
 
 
 # --- Status
@@ -449,6 +624,22 @@ def age(iso):
     return f"{s} s geleden" if s < 120 else f"{s // 60} min geleden" if s < 7200 else f"{s // 3600} u geleden"
 
 
+def ci_line(s):
+    """One line for the latest main commit: waiting for CI, skipped (with the run), deployed, or no CI."""
+    ci = s["ci"]
+    short = ci["sha"][:7]
+    if ci["status"] in ("ok", "none"):
+        label = "no CI" if ci["status"] == "none" else "CI green"
+        if s.get("deployed_sha") == ci["sha"]:
+            return f"{short} deployed ({label})"
+        return f"{short} {label}, not deployed yet"
+    if ci["status"] == "waiting":
+        return f"{short} waiting for CI ({ci['detail']}); {(s.get('deployed_sha') or '-')[:7]} keeps running"
+    why = "CI failed" if ci["status"] == "failed" else "CI timed out"
+    return (f"{short} skipped, {why}: {ci['detail']} {ci.get('url') or ''}; "
+            f"{(s.get('deployed_sha') or '-')[:7]} keeps running").replace("  ", " ")
+
+
 def cmd_status():
     bad = False
     loop = read_state("_loop")
@@ -457,7 +648,7 @@ def cmd_status():
         bad = True
     else:
         stale = (datetime.now(timezone.utc) - datetime.fromisoformat(loop["at"])).total_seconds() > \
-            max(180, 5 * loop.get("poll_seconds", 20))
+            max(180, 5 * loop.get("poll_seconds", 600))
         print(f"Sync-lus: laatste ronde {age(loop['at'])}" + ("  << LOOPT NIET (systemctl status homelab-deploy)" if stale else ""))
         bad |= stale
     print(f"\n{'repo':20} {'soort':8} {'draait':9} {'laatste sync':16} laatste deploy")
@@ -475,6 +666,12 @@ def cmd_status():
         print(f"{f.stem:20} {s.get('kind', '?'):8} {deployed:9} {synced:16} {result}")
         if s.get("deployed_subject"):
             print(f"{'':20} {'':8} {s['deployed_subject'][:70]}")
+        if s.get("ci"):
+            print(f"{'':20} CI: {ci_line(s)}")
+        if s.get("last_check"):
+            hint = f", last hint {age(s['last_hint_at'])}" if s.get("last_hint_at") else ""
+            print(f"{'':20} last check {age(s['last_check']['at'])} found {s['last_check']['sha'][:7]} "
+                  f"({s['last_check']['trigger']}){hint}")
         if s.get("sync_error"):
             print(f"{'':20} sync: {s['sync_error']}")
             bad = True
@@ -490,9 +687,13 @@ def main():
     sub.add_parser("status", help="per repo: commit, laatste sync en deploy")
     r = sub.add_parser("run", help="de sync-lus (de dienst homelab-deploy)")
     r.add_argument("--once", action="store_true", help="één ronde en stoppen")
+    h = sub.add_parser("hint", help="vraag om meteen een controle van één repo (alleen de naam)")
+    h.add_argument("repo")
     args = p.parse_args()
     if args.cmd == "run":
         cmd_run(args.once)
+    elif args.cmd == "hint":
+        sys.exit(cmd_hint(args.repo))
     else:
         sys.exit(cmd_status())
 

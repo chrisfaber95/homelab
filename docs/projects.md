@@ -1,10 +1,14 @@
 # Projecten op de box (F-018)
 
-De box houdt een lijst repo's bij. Een push naar `main` staat binnen ~20 s in de deploy-clone, en een repo die een
-dienst is wordt daarna gebouwd en herstart. De box maakt alleen uitgaande verbindingen.
+The box keeps a list of repos. A commit on `main` is deployed only once its CI is green on GitHub (H-030, "CI gate"
+below); the box asks GitHub itself, every 10 minutes or after a hint. A repo that is a service is then built and
+restarted. The box makes outgoing connections only.
 
 ```
-GitHub main ──(elke 20 s: git ls-remote, read-only token)──> /srv/homelab/repos/<naam>      deploy-clone = origin/main
+GitHub main + Actions runs ──(every 10 min or on a hint: API, read-only token)──> CI gate
+                                    │ green (or no workflow)
+                                    ▼
+                                    /srv/homelab/repos/<name>      deploy clone = that commit
                                                                    │ git archive
                                                                    ▼
                                                      /srv/homelab/releases/<naam>/<commit>  bouwen (npm / compose build)
@@ -63,8 +67,24 @@ het script opnieuw.
 
 ## Sync en deploy
 
-- Het account `deploy` draait `homelab-deploy run` als dienst `homelab-deploy`. Elke ronde: `git ls-remote` per repo;
-  is `main` veranderd, dan `fetch` en `reset --hard origin/main`. Alleen `main` wordt gesynct.
+- The account `deploy` runs `homelab-deploy run` as the service `homelab-deploy`. Every round (`POLL_SECONDS` in
+  `config/deploy.conf`, 600 = 10 minutes; this replaces the 20 s poll with `git ls-remote`) every repo goes through
+  the CI gate. If the commit passes, the clone is fetched and reset to exactly that commit. Only `main` is synced.
+- **CI gate** (H-030). For each repo the box asks the GitHub API (read-only token) which commit `main` is and which
+  GitHub Actions runs that commit has; a commit, branch or CI result never comes from anywhere else. All runs
+  succeeded: deploy. A run failed or was cancelled, or CI hasn't finished 30 minutes after the commit: that commit is
+  skipped and the previous version keeps running (red CI sends one ntfy message naming the repo and the run, never
+  twice for the same commit; that is kept in the state file, so it survives a restart). While CI is still running the
+  commit waits for the next check. A later commit that passes is deployed even if an earlier one was skipped. A repo
+  with no workflow in `.github/workflows/` on that commit is deployed as before and its status says "no CI". A
+  workflow that only runs on `pull_request` counts as CI that never starts: let it run on `push` to `main` too (this
+  repo's `ci.yml` does).
+- **Hint**: `homelab-deploy hint <repo>` asks for an immediate check of that one repo (a file in `state/_hints/`
+  holding only the name; any local user may drop one, only the loop reads it). A name that is not in
+  `config/repos.conf` changes nothing (exit 1). A hint never carries a commit or CI result: the box asks GitHub for
+  everything itself. A webhook receiver (a later task of H-030) calls it; the 10-minute poll catches a lost hint. Per
+  repo the state file holds `last_hint_at` and `last_check` (`at`, `sha`, `trigger` = `hint` or `poll`), so a health
+  check can tell whether a new commit was announced or only found by the poll.
 - Een gewijzigde commit van een `compose`- of `service`-repo wordt een release: `git archive` naar
   `/srv/homelab/releases/<naam>/<commit>`, daar bouwen, en dan `current` naar die release laten wijzen.
 - **Build mislukt**: er verandert niets, de vorige versie draait door. Na 30 minuten probeert de box het één keer per
@@ -83,9 +103,10 @@ het script opnieuw.
 homelab-deploy status
 ```
 
-Per repo: de commit die draait (met de commit-boodschap), wanneer de laatste sync was, en het resultaat van de
-laatste deploy, met de foutmelding als die mislukte. Exit 1 als een sync of deploy faalt of de sync-lus stil ligt
-(voor de health alerts van F-020). Logs: `journalctl -u homelab-deploy`, `journalctl -u homelab-app-<naam>`.
+Per repo: the commit that runs (with its message), when the last sync was, and the result of the last deploy, with
+the error if it failed. Below that the CI line for the newest `main` commit: *waiting for CI*, *skipped, CI failed*
+(with the link to the run), *deployed*, or *no CI*, and when the last check was (`poll` or `hint`). Exit 1 if a sync or
+deploy fails or the sync loop is silent (for the F-020 health alerts). Logs: `journalctl -u homelab-deploy`, `journalctl -u homelab-app-<naam>`.
 
 ## Deploy-clones en dev-clones
 
@@ -111,11 +132,14 @@ Er is geen apart rollback-commando: wat draait is altijd een commit op `main`, o
 ## Toegang
 
 - De diensten zijn alleen via het tailnet bereikbaar: ufw laat 8100-8199 alleen via `tailscale0` door.
-- Het token van `deploy` (`/etc/homelab/github-deploy-token`, alleen leesbaar voor `deploy`) is een fine-grained
-  token met **Contents: Read-only** op alle repo's. Het script controleert dat GitHub er een push mee weigert.
-  Verloopt het, dan toont `homelab-deploy status` bij elke repo een sync-fout: maak een nieuw token, zet het in het
-  bestand (`sudo install -m 600 -o deploy -g deploy /dev/stdin /etc/homelab/github-deploy-token`, plakken,
-  Ctrl+D) en herstart `homelab-deploy`.
+- The token of `deploy` (`/etc/homelab/github-deploy-token`, readable only by `deploy`) is a read-only fine-grained
+  token on all repos with these permissions: **Contents: Read-only** (clone, and read the workflow files),
+  **Actions: Read-only** (the runs of a commit, for the CI gate) and **Metadata: Read-only** (always on). Nothing
+  more; the script checks that GitHub refuses a push with it. Without Actions: read the runs call gets a 403 and the
+  box deploys nothing (a sync error in the status). If it expires, `homelab-deploy status` shows a sync error for every repo: make
+  a new token, put it in the file (`sudo install -m 600 -o deploy -g deploy /dev/stdin
+  /etc/homelab/github-deploy-token`, paste, Ctrl+D) and restart `homelab-deploy`.
+- The red-CI ntfy message uses `/etc/homelab/deploy-ntfy-token` (`changes/0012-deploy-ntfy-token`).
 
 ## claude-dashboard
 

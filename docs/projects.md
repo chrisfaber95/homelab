@@ -2,7 +2,26 @@
 
 The box keeps a list of repos. A commit on `main` is deployed only once its CI is green on GitHub (H-030, "CI gate"
 below); the box asks GitHub itself, every 10 minutes or after a hint. A repo that is a service is then built and
-restarted. The box makes outgoing connections only.
+restarted. The box makes outgoing connections only, apart from the one webhook path (next section).
+
+## The flow: webhook, CI gate, slow poll (H-030)
+
+1. **Webhook = a hint.** GitHub posts `push` and `workflow_run` events to `https://<node>.ts.net/github-webhook`. That
+   path is the **one written exception to "nothing reachable from the internet"**: Tailscale Funnel
+   (`changes/0014-webhook-funnel`) forwards exactly that path to the receiver (`bin/homelab-webhook`, `127.0.0.1:8140`,
+   own account, `docs/webhook.md`). Any other path or port on the Funnel address gets no answer from the inbox, the
+   homelab page or any app; those stay tailnet-only. The receiver checks `X-Hub-Signature-256` (HMAC-SHA256 with the
+   secret in `/etc/homelab/webhook-secret`, written once by `changes/0013-webhook-secret`, 0600, owner
+   `homelab-webhook`, in no repo, log or status output), a size limit and the event type, and takes only the repo
+   name from the payload.
+2. **The hint** makes `homelab-deploy` check that repo at once (`homelab-deploy hint <repo>`).
+3. **The CI gate** asks GitHub itself for the commit on `main` and its Actions runs; only green is deployed (below).
+4. **Safety net**: a poll of every repo every 10 minutes (`POLL_SECONDS` in `config/deploy.conf`) with the same gate,
+   so a lost webhook only delays a deploy. This replaces the 20-second `git ls-remote` poll.
+
+**F-018's open question, answered (H-030):** F-018 left "near-instant needs a push channel" open. The push channel is
+this GitHub webhook through the one Funnel path; it only says *when to look*, never *what to deploy*. Chris chose it
+(2026-11-28) over a CI job that joins the tailnet, an outbound relay or a CI-gated poll alone.
 
 ```
 GitHub main + Actions runs ──(every 10 min or on a hint: API, read-only token)──> CI gate
@@ -139,6 +158,12 @@ Er is geen apart rollback-commando: wat draait is altijd een commit op `main`, o
   box deploys nothing (a sync error in the status). If it expires, `homelab-deploy status` shows a sync error for every repo: make
   a new token, put it in the file (`sudo install -m 600 -o deploy -g deploy /dev/stdin
   /etc/homelab/github-deploy-token`, paste, Ctrl+D) and restart `homelab-deploy`.
+- **Internet exception (H-030):** the only thing reachable from the internet is `/github-webhook` through Tailscale
+  Funnel on 443 (`changes/0014-webhook-funnel`; Funnel must be allowed for this one node in the tailnet policy,
+  `nodeAttrs` `funnel`). The change refuses if anything else is served on 443 or funneled, and checks afterwards
+  that the funnel config is exactly that one handler. Check by hand: `tailscale serve status --json` has one
+  `AllowFunnel` key (`:443`) with one handler `/github-webhook`; `homelab-exposure` on the box reports it. Off: run
+  `changes/0014-webhook-funnel/revert.sh`.
 - The red-CI ntfy message uses `/etc/homelab/deploy-ntfy-token` (`changes/0012-deploy-ntfy-token`).
 
 ## claude-dashboard

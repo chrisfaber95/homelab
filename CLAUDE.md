@@ -33,7 +33,10 @@ part load automatically from `.claude/rules/` when you work on that part.
   that they worked.
 - Everything on the box must be rebuildable from this repo: every change is in `CHECKLIST.md`, in a script, in
   `changes/` or in `config/machine.conf`. A change you don't record no longer exists after a rebuild.
-- Nothing reachable from the internet. From the LAN only SSH; services only via Tailscale.
+- Nothing reachable from the internet. From the LAN only SSH; services only via Tailscale. **One written exception
+  (H-030):** the GitHub webhook path, `https://<node>.ts.net/github-webhook`, through Tailscale Funnel
+  (`changes/0014-webhook-funnel`), forwarding to the receiver on `127.0.0.1:8140` (`docs/webhook.md`). Nothing else:
+  no other path, port or service goes through Funnel; the inbox, the homelab page and every app stay tailnet-only.
 - ufw also filters the tailnet (Tailscale runs with `--netfilter-mode=nodivert`); a new service gets its own
   `ufw allow in on tailscale0 to any port <p>` rule. Docker ports bypass ufw: bind them to `127.0.0.1` or to the
   Tailscale address. Run the `exposure-checker` agent for a new port or service.

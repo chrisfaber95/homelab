@@ -229,4 +229,27 @@ if (( live )) && [[ -n ${lan:-} && $lan != "$TS_IP" ]]; then
     fi
   done
 fi
+# --- H-030 webhook: the one written exception. Static: the receiver binds loopback and the funnel change names one path.
+#     Live: Funnel is off, or on for exactly one :443 key with exactly one handler, /github-webhook. ---
+if grep -q '^HOST = "127.0.0.1"' "$REPO/bin/homelab-webhook" \
+   && [[ -z $(grep -lE '^[^#]*tailscale funnel --' "$REPO"/changes/*/*.sh "$REPO"/scripts/*.sh | grep -v '/changes/0014-webhook-funnel/') ]] \
+   && grep -q -- '--set-path="\$PATH_"' "$REPO/changes/0014-webhook-funnel/apply.sh"; then
+  report OK "exposure:webhook:static" "the receiver binds 127.0.0.1 and only changes/0014-webhook-funnel turns Funnel on, for one path"
+else
+  report FAIL "exposure:webhook:static" "bin/homelab-webhook must bind 127.0.0.1 and only changes/0014-webhook-funnel may use tailscale funnel, with --set-path"
+fi
+if (( live )) && command -v tailscale >/dev/null; then
+  if ts=$(tailscale serve status --json 2>/dev/null); then
+    if jq -e '[(.AllowFunnel // {}) | to_entries[] | select(.value)] | length == 0' >/dev/null <<<"$ts"; then
+      report OK "exposure:live:funnel" "Funnel is off (the webhook path is not reachable from the internet yet)"
+    elif jq -e '([(.AllowFunnel // {}) | to_entries[] | select(.value) | .key]) as $f
+                | ($f | length) == 1 and ($f[0] | endswith(":443")) and (.Web[$f[0]].Handlers | keys) == ["/github-webhook"]' >/dev/null <<<"$ts"; then
+      report OK "exposure:live:funnel" "Funnel is on for exactly one path, /github-webhook"
+    else
+      report FAIL "exposure:live:funnel" "Funnel exposes more than /github-webhook: $(jq -c '.AllowFunnel' <<<"$ts")"
+    fi
+  else
+    report FAIL "exposure:live:funnel" "cannot read 'tailscale serve status'"
+  fi
+fi
 exit "$failed"

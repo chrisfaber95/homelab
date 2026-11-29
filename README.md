@@ -29,7 +29,7 @@ een wijziging misgaat.
 │  homelab-admin (root) ◄── elke 30 s fetch van main ◄──────────────────────┤           │
 │   voert changes/*/apply.sh uit, met vangnet voor firewall en netwerk      │           │
 │                                                                           │           │
-│  homelab-deploy (account deploy) ◄── elke 20 s, read-only token ◄─────────┘           │
+│  homelab-deploy (account deploy) ◄── na groene CI, read-only token ◄──────┘           │
 │   bouwt en herstart projecten (systemd of rootless Docker)                            │
 │                                                                                       │
 │  Ollama + llm-helper (OpenAI-compatibele API)   homelab-monitor + homelab-backup      │
@@ -45,7 +45,7 @@ een wijziging misgaat.
 | --- | --- | --- |
 | Basis | Ubuntu Server op LVM, SSH alleen met sleutel, ufw, Tailscale, NVIDIA-driver | [`CHECKLIST.md`](CHECKLIST.md) |
 | Lokale LLM | Ollama met `llama3.1:8b` en een kleine helper (`summarize`, `extract` als JSON) met een OpenAI-compatibele API en gebruikslog | [`docs/llm.md`](docs/llm.md) |
-| Deploys | pull-based GitOps: een push naar `main` van een project staat binnen ~20 s live, met release-mappen en terugvallen op de vorige versie | [`docs/projects.md`](docs/projects.md) |
+| Deploys | pull-based GitOps: een merge naar `main` van een project staat live kort nadat de CI groen is (GitHub-webhook, vangnet: poll elke 10 min), met release-mappen en terugvallen op de vorige versie | [`docs/projects.md`](docs/projects.md) |
 | Machinewijzigingen | een root-dienst met een vaste lijst directe acties; al het andere als `apply.sh` in een PR, met automatisch terugdraaien bij een lockout | [`docs/admin.md`](docs/admin.md) |
 | Bewaking en backups | health checks elke 2 minuten, meldingen bij storing en herstel, een overzichtspagina en dagelijkse backups van de staat die niet in git staat | [`docs/monitor.md`](docs/monitor.md) |
 | Task inbox | vanaf de telefoon een taak voor Claude; het resultaat is een PR, een antwoord of een vraag terug | [`docs/inbox.md`](docs/inbox.md) |
@@ -54,7 +54,8 @@ een wijziging misgaat.
 
 ## Veiligheidsontwerp
 
-- **Niets bereikbaar vanaf internet.** Vanaf het LAN alleen SSH; alle diensten alleen via Tailscale. ufw filtert
+- **Niets bereikbaar vanaf internet, op één beschreven uitzondering na:** het pad voor GitHub-webhooks via Tailscale Funnel
+  (H-030, `docs/webhook.md`), met een geheim en een handtekeningcheck; verder niets. Vanaf het LAN alleen SSH; alle diensten alleen via Tailscale. ufw filtert
   ook het tailnet, en Docker-poorten zijn aan `127.0.0.1` of het Tailscale-adres gebonden (Docker omzeilt ufw).
 - **Gescheiden accounts.** De agent heeft geen sudo. Deploys draaien als `deploy`, taken uit de inbox als `inbox`,
   zonder GitHub-token en zonder toegang tot de rest van de box. Alleen de dienst die de PR opent heeft een token.

@@ -6,7 +6,13 @@ model: inherit
 ---
 
 Homelab network rules (`~/homelab/CLAUDE.md`, `docs/admin.md`, `docs/projects.md`):
-- Nothing reachable from the internet. From the LAN (`192.168.1.0/24`) only SSH on 22.
+- Nothing reachable from the internet, with **one written exception (H-030)**: the GitHub webhook path
+  `/github-webhook` through Tailscale Funnel on 443 (`changes/0014-webhook-funnel`), forwarding to the receiver
+  (`bin/homelab-webhook`) on `127.0.0.1:8140`. Anything else through Funnel, another path or port on the Funnel address, a
+  Funnel handler on `/`, any `tailscale funnel` outside that change, a receiver bound to a non-loopback address, or a
+  webhook secret that is not `/etc/homelab/webhook-secret` (0600, owned by `homelab-webhook`) is a finding.
+  Check with `tailscale serve status --json` (`AllowFunnel` must be exactly one `:443` key with one handler).
+- From the LAN (`192.168.1.0/24`) only SSH on 22.
 - Services only via Tailscale (`tailscale0`, `100.85.70.34`). ufw also filters the tailnet
   (`--netfilter-mode=nodivert`): every service has its own `ufw allow in on tailscale0 to any port <p>`, through
   `homelab-admin port` and `config/machine.conf`, or through a change.

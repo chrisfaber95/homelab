@@ -52,6 +52,7 @@ def make_server(port, secret, repos_conf, hint=None, deploy_bin=DEFAULTS["WEBHOO
     class Handler(BaseHTTPRequestHandler):
         server_version = "homelab-webhook"
         sys_version = ""
+        timeout = 10  # per connection: an internet client that stalls cannot hold a thread
 
         def reply(self, code, text=""):
             body = (text + "\n").encode() if text else b""
@@ -63,7 +64,8 @@ def make_server(port, secret, repos_conf, hint=None, deploy_bin=DEFAULTS["WEBHOO
             self.close_connection = True
 
         def log_message(self, fmt, *args):  # never the path, headers or body
-            sys.stderr.write(f"webhook: {self.command} -> {args[1] if len(args) > 1 else '-'}\n")
+            code = args[1] if len(args) > 1 and self.command else "-"  # a malformed request would echo its text
+            sys.stderr.write(f"webhook: {self.command} -> {code}\n")
 
         def do_POST(self):
             if self.path != PATH:

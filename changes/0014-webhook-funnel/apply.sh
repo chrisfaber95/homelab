@@ -21,8 +21,8 @@ SECRET=/etc/homelab/webhook-secret
 
 systemctl is-active --quiet homelab-webhook.service \
   || { echo "homelab-webhook is not running: run scripts/29-webhook.sh and changes/0013-webhook-secret first." >&2; exit 1; }
-[[ -s $SECRET && $(stat -c %a "$SECRET") == 600 ]] \
-  || { echo "$SECRET is missing or not 0600: run changes/0013-webhook-secret first." >&2; exit 1; }
+[[ -s $SECRET && $(stat -c '%a %U' "$SECRET") == "600 homelab-webhook" ]] \
+  || { echo "$SECRET is missing, not 0600 or not owned by homelab-webhook: run changes/0013-webhook-secret first." >&2; exit 1; }
 
 # What the funnel config is allowed to contain: only the key host:443 with only the one handler.
 only_ours() {

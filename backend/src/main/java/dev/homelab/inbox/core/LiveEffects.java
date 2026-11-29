@@ -257,7 +257,7 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
         }
         if (bundled.code() != 0) {
             String o = bundled.out();
-            throw new IllegalStateException("bundle mislukt: " + (o.length() > 300 ? o.substring(o.length() - 300) : o));
+            throw new IllegalStateException("bundle failed: " + (o.length() > 300 ? o.substring(o.length() - 300) : o));
         }
         Path bundle = taskHome().resolve("out").resolve(taskId + ".bundle");
         String ref = "refs/heads/inbox/" + taskId;
@@ -272,7 +272,7 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
                 refs.add(heads[i]);
             }
             if (!refs.equals(List.of(ref))) {
-                throw new IllegalStateException("de bundle bevat iets anders dan " + ref + ": " + refs);
+                throw new IllegalStateException("the bundle holds something other than " + ref + ": " + refs);
             }
             git.git(dir, "fetch", "--quiet", "--force", bundle.toString(), ref + ":refs/inbox/" + taskId);
             // Only to inbox/<id>, never to main: the destination is fixed here.
@@ -311,7 +311,7 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
 
     @Override
     public Outcome stream(long taskId, String mode) {
-        Task t = store.get(taskId).orElseThrow(() -> new IllegalStateException("taak " + taskId + " bestaat niet"));
+        Task t = store.get(taskId).orElseThrow(() -> new IllegalStateException("task " + taskId + " doesn't exist"));
         Optional<Effects.ResearchRun> research = runOf(t);
         // research_limits: a quick research run has its own small limits, deep the limits of an inbox task
         boolean quick = research.isPresent() && "quick".equals(research.get().mode());
@@ -368,7 +368,7 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
                                     store.update(taskId, TaskStore.fields("turns", turns[0]));
                                 }
                                 if (turns[0] - baseTurns >= maxTurns && capped[0] == null) {
-                                    capped[0] = maxTurns + " beurten";
+                                    capped[0] = maxTurns + " turns";
                                     stopper.run();
                                 }
                             }
@@ -380,20 +380,20 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
             watchdog.interrupt();
         }
         if (cancellations.requested(taskId)) {
-            capped[0] = "geannuleerd";
+            capped[0] = "cancelled";
         } else if (done.timedOut()) {
-            capped[0] = minutes + " minuten";
+            capped[0] = minutes + " minutes";
         }
         store.update(taskId, TaskStore.fields("turns", turns[0]));
         String err = done.stderr().length() > 300 ? done.stderr().substring(done.stderr().length() - 300) : done.stderr();
         JsonNode raw = result[0] == null || result[0].isMissingNode() || result[0].isNull() ? null : result[0];
         if (raw == null && capped[0] == null) {
-            throw new IllegalStateException("Claude stopte zonder resultaat: " + err);
+            throw new IllegalStateException("Claude stopped without a result: " + err);
         }
         String text = raw == null ? "" : raw.path("result").asString("");
         if (capped[0] == null && turns[0] == baseTurns && (raw.path("is_error").asBoolean(false) || text.isBlank())) {
-            line(taskId, "error", ("ronde zonder beurten: " + cut(text, 200) + " " + err).strip());
-            throw new IllegalStateException(("Claude deed niets (0 beurten): " + cut(text, 200) + " " + err).strip());
+            line(taskId, "error", ("round without turns: " + cut(text, 200) + " " + err).strip());
+            throw new IllegalStateException(("Claude did nothing (0 turns): " + cut(text, 200) + " " + err).strip());
         }
         return new Outcome(raw == null ? null : text, raw == null ? 0 : raw.path("permission_denials").size(), capped[0]);
     }
@@ -468,7 +468,7 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
         body.put("tags", List.of("robot"));
         if (click != null && !click.isEmpty()) {
             body.put("click", click);
-            body.put("actions", List.of(Map.of("action", "view", "label", "Openen", "url", click)));
+            body.put("actions", List.of(Map.of("action", "view", "label", "Open", "url", click)));
         }
         String ntfyToken = token(Path.of(conf.env("NTFY_TOKEN_FILE") == null ? "/etc/homelab/inbox-ntfy-token"
                 : conf.env("NTFY_TOKEN_FILE")));

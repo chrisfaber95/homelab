@@ -82,8 +82,8 @@ public class ResearchController {
         Matcher m = AGENT.matcher(request.getQueryString() == null ? request.getRequestURI() : "");
         Optional<Long> draft = m.matches() ? catalogue.switchOn(m.group(1), jobs.load().keySet()) : Optional.empty();
         if (draft.isEmpty()) {
-            return TaskController.html(404, dev.homelab.inbox.frontdoor.ErrorPage.html("niet gevonden",
-                    "<p>Onbekende of kapotte agent.</p>"));
+            return TaskController.html(404, dev.homelab.inbox.frontdoor.ErrorPage.html("not found",
+                    "<p>Unknown or broken agent.</p>"));
         }
         return TaskController.redirect("/draft/" + draft.get());
     }

@@ -43,7 +43,7 @@ public class Recovery {
             int restarts = t.num("restarts");
             if (restarts >= settings.restartRounds()) {
                 store.update(t.id(), TaskStore.fields("status", "failed", "ended", store.now(),
-                        "note", "onderbroken door een herstart"));
+                        "note", "interrupted by a restart"));
                 continue;
             }
             boolean startsOver = CoreSettings.AUTO.equals(t.repo()) || CoreSettings.BRIEF.equals(t.repo());

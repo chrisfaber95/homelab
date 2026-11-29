@@ -10,7 +10,7 @@ import java.util.function.IntConsumer;
  * limit is counted from the turns the task already had. The caller starts the real process; this class only decides.
  * <ul>
  *   <li>Every 5th turn (total) is stored on the task.</li>
- *   <li>At {@code maxTurns} turns in this round the round is stopped, once; the reason is "N beurten".</li>
+ *   <li>At {@code maxTurns} turns in this round the round is stopped, once; the reason is "N turns".</li>
  *   <li>Past the deadline, or when the task is cancelled, the watchdog stops it. A cancel is not a time-out.</li>
  *   <li>The final reason: cancelled wins over time-out, which wins over the turn limit.</li>
  * </ul>
@@ -44,7 +44,7 @@ public class RoundLimits {
             storeTurns.accept(turns);
         }
         if (turns - baseTurns >= maxTurns && capped == null) {
-            capped = maxTurns + " beurten";
+            capped = maxTurns + " turns";
             stop.run();
         }
     }
@@ -63,13 +63,13 @@ public class RoundLimits {
         return turns;
     }
 
-    /** Why the round was stopped: "geannuleerd", "N minuten", "N beurten", or null when it ended by itself. */
+    /** Why the round was stopped: "cancelled", "N minutes", "N turns", or null when it ended by itself. */
     public String capped(boolean cancelled) {
         if (cancelled) {
-            return "geannuleerd";
+            return "cancelled";
         }
         if (timedOut) {
-            return minutes + " minuten";
+            return minutes + " minutes";
         }
         return capped;
     }
@@ -86,11 +86,11 @@ public class RoundLimits {
     public void checkEnded(String result, boolean isError, String stderr, boolean cancelled) {
         String capped = capped(cancelled);
         if (result == null && capped == null) {
-            throw new IllegalStateException("Claude stopte zonder resultaat: " + stderr);
+            throw new IllegalStateException("Claude stopped without a result: " + stderr);
         }
         if (capped == null && turns == baseTurns && (isError || result == null || result.isBlank())) {
             String said = result == null ? "" : result.substring(0, Math.min(200, result.length()));
-            throw new IllegalStateException(("Claude deed niets (0 beurten): " + said + " " + stderr).strip());
+            throw new IllegalStateException(("Claude did nothing (0 turns): " + said + " " + stderr).strip());
         }
     }
 }

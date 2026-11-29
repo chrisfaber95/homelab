@@ -33,7 +33,7 @@ public final class Cron {
     public Cron(String expr) {
         String[] parts = expr.strip().isEmpty() ? new String[0] : expr.strip().split("\\s+");
         if (parts.length != 5) {
-            throw new Invalid("een schema heeft 5 velden: minuut uur dag maand weekdag");
+            throw new Invalid("a schedule has 5 fields: minute hour day month weekday");
         }
         List<Set<Integer>> built = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
@@ -70,10 +70,10 @@ public final class Cron {
                     b = step != 1 ? hi : a;
                 }
             } catch (NumberFormatException e) {
-                throw new Invalid("'" + item + "' is geen geldig schemaveld");
+                throw new Invalid("'" + item + "' is not a valid schedule field");
             }
             if (!(lo <= a && a <= b && b <= hi) || step < 1) {
-                throw new Invalid("'" + item + "' valt buiten " + lo + "-" + hi);
+                throw new Invalid("'" + item + "' is outside " + lo + "-" + hi);
             }
             for (int v = a; v <= b; v += step) {
                 out.add(v);
@@ -108,6 +108,6 @@ public final class Cron {
             }
             day = day.plusDays(1);
         }
-        throw new NoSuchElementException("dit schema valt nooit");
+        throw new NoSuchElementException("this schedule never fires");
     }
 }

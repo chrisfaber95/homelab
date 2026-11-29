@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
  */
 class FollowupChainTest {
 
-    private static final String CANCELLED = "niet gestart: de voorgaande taak #74 was geweigerd";
+    private static final String CANCELLED = "not started: the previous task #74 was refused";
 
     private ConnectionSource db;
     private TaskStore store;
@@ -56,6 +56,16 @@ class FollowupChainTest {
         assertThat(statuses(74, 75, 76)).containsExactly("merged", "queued", "queued");
         assertThat(task(70).has("ended")).isFalse();
         assertThat(task(75).has("note") || task(75).has("ended")).isFalse();
+    }
+
+    /** new (2026-11-29): a follow-up cancelled with the Dutch note of before is still revived */
+    @Test
+    void aFollowupWithTheDutchNoteOfBeforeIsStillRevived() {
+        store.update(75, TaskStore.fields("note", FollowupChain.FOLLOWUP_NOTE_NL + " #74 was geweigerd"));
+        store.update(76, TaskStore.fields("note", FollowupChain.FOLLOWUP_NOTE_NL + " #74 was geweigerd"));
+        store.update(74, TaskStore.fields("status", "merged"));
+        assertThat(chain(false).reviveFollowups(task(74), true)).isEqualTo(2);
+        assertThat(statuses(74, 75, 76)).containsExactly("merged", "queued", "queued");
     }
 
     private void checkBlocking(String state, boolean merged) {
@@ -196,9 +206,9 @@ class FollowupChainTest {
         chain(true).settleRouted();
         Task p = task(70);
         assertThat(p.has("ended")).isTrue();
-        assertThat(p.str("summary")).isEqualTo("- homelab (#74): geweigerd, PR #68 u - taak\n"
-                + "- homelab (#75): gemerged - klaar\n- homelab (#76): mislukt - boem");
-        assertThat(fakes.calls()).contains("notify Inbox 70: klaar", "remember 70");
+        assertThat(p.str("summary")).isEqualTo("- homelab (#74): refused, PR #68 u - task\n"
+                + "- homelab (#75): merged - klaar\n- homelab (#76): failed - boem");
+        assertThat(fakes.calls()).contains("notify Inbox 70: done", "remember 70");
     }
 
     /** a child that is still queued, running or waiting keeps the message open; so does a brief PR not yet reviewed */

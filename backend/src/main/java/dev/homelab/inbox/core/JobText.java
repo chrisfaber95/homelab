@@ -29,8 +29,8 @@ public final class JobText {
     private static final DateTimeFormatter ISO_SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx");
 
     /** How the page names a job kind in a prompt ({@code JOB_KINDS}). */
-    static final Map<String, String> KIND_NL = Map.of("box-report", "boxrapport", "repo-chore", "repo-klus",
-            "digest", "digest", "script", "script", "repo-watch", "repo-waker", "research", "onderzoek");
+    static final Map<String, String> KIND_NL = Map.of("box-report", "box report", "repo-chore", "repo chore",
+            "digest", "digest", "script", "script", "repo-watch", "repo watch", "research", "research");
 
     /** How a Claude run looks in the job history, derived from its task ({@code TASK_TO_RUN}). */
     static final Map<String, String> TASK_TO_RUN = Map.ofEntries(Map.entry("queued", "queued"),

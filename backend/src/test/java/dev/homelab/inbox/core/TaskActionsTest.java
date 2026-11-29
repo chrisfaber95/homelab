@@ -54,7 +54,7 @@ class TaskActionsTest {
         assertThat(t.status()).isEqualTo("queued");
         assertThat(t.str("pending_input")).contains("the second one").contains("MEMORY: preference");
         assertThat(t.has("answer")).isFalse();
-        assertThat(t.str("mem_source")).isEqualTo("jouw antwoord in inbox 1");
+        assertThat(t.str("mem_source")).isEqualTo("your answer in inbox 1");
         assertThat(t.str("mem_link")).isEqualTo("http://homelab:8105/task/1");
         assertThat(fakes.calls()).containsExactly("note message task:1");
     }
@@ -112,12 +112,12 @@ class TaskActionsTest {
     /** test_capped_round_keeps_its_working_copy_for_continue (the retry half: Continue keeps the copy, no reprepare) */
     @Test
     void continueOfACappedTaskKeepsItsWorkingCopy() throws Exception {
-        CoreFixture.insert(db, 1, "homelab", "capped", "rounds", "1", "note", "gestopt bij 80 beurten");
+        CoreFixture.insert(db, 1, "homelab", "capped", "rounds", "1", "note", "stopped at 80 turns");
         actions(false).retry(task(1), "");
         Task t = task(1);
         assertThat(List.of(t.status(), String.valueOf(t.num("reprepare")))).containsExactly("queued", "0");
         assertThat(t.str("pending_input")).contains("asked to continue it. Your working copy is as you left it")
-                .contains("gestopt bij 80 beurten");
+                .contains("stopped at 80 turns");
         assertThat(fakes.calls()).doesNotContain("cleanup 1");
     }
 

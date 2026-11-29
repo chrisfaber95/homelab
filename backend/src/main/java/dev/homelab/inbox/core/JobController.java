@@ -95,7 +95,7 @@ public class JobController {
             return TaskController.notFoundPage();
         }
         String text = text(request);
-        String who = "bevestigd op de pagina vanaf " + TaskController.who(request);
+        String who = "confirmed on the page from " + TaskController.who(request);
         try {
             if (action.equals("change") && !text.isEmpty()) {
                 return TaskController.redirect("/draft/" + drafts.start(requestText(text), name));
@@ -104,11 +104,11 @@ public class JobController {
                 engine.dispatch(job, engine.now(), true);
             } else if ((action.equals("pause") || action.equals("resume")) && job.ok()) {
                 boolean pause = action.equals("pause");
-                writer.pause(name, pause, "jobs: " + name + " " + (pause ? "gepauzeerd" : "hervat") + " (" + who + ")");
+                writer.pause(name, pause, "jobs: " + name + " " + (pause ? "paused" : "resumed") + " (" + who + ")");
             } else if (action.equals("save") && !text.isEmpty()) {
-                writer.save(name, text, "jobs: " + name + " bewerkt (" + who + ")");
+                writer.save(name, text, "jobs: " + name + " edited (" + who + ")");
             } else if (action.equals("delete")) {
-                writer.save(name, null, "jobs: " + name + " verwijderd (" + who + ")");
+                writer.save(name, null, "jobs: " + name + " deleted (" + who + ")");
                 return TaskController.redirect("/jobs");
             }
         } catch (RuntimeException e) {

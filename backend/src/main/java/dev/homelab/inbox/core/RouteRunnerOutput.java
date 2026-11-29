@@ -32,12 +32,12 @@ public final class RouteRunnerOutput {
             }
         }
         String err = strip(stderr);
-        return new RouteAnswer("", true, err.isEmpty() ? "de route-runner gaf geen resultaat" : err);
+        return new RouteAnswer("", true, err.isEmpty() ? "the route runner gave no result" : err);
     }
 
     /** The answer when the runner took longer than the deadline. */
     public static RouteAnswer timedOut(int seconds) {
-        return new RouteAnswer("", true, "de router duurde langer dan " + seconds + " s");
+        return new RouteAnswer("", true, "the router took longer than " + seconds + " s");
     }
 
     private static String strip(String s) {

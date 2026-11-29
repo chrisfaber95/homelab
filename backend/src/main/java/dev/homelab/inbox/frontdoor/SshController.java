@@ -112,7 +112,7 @@ public class SshController {
         JsonNode r = admin.ask(ask);
         if (!r.path("ok").asBoolean(false)) {
             return reply(400, Map.of("error", r.hasNonNull("text") && !r.get("text").asString("").isEmpty()
-                    ? r.get("text").asString() : "mislukt"));
+                    ? r.get("text").asString() : "failed"));
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("fingerprint", r.get("fingerprint"));

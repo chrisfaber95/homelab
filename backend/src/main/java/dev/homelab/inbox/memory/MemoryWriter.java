@@ -115,13 +115,13 @@ public class MemoryWriter {
     /** {@code server.check_mem_text} */
     static void checkText(String text) {
         if (text.isEmpty()) {
-            throw new Refused(400, "de tekst is leeg");
+            throw new Refused(400, "the text is empty");
         }
         if (length(text) > PAGE_MAX) {
-            throw new Refused(400, "hooguit 4000 tekens");
+            throw new Refused(400, "at most 4000 characters");
         }
         if (secret(text)) {
-            throw new Refused(400, "dit lijkt een token, wachtwoord of sleutel te bevatten; dat komt nooit in het geheugen");
+            throw new Refused(400, "this looks like it holds a token, password or key; that never goes into memory");
         }
     }
 
@@ -148,20 +148,30 @@ public class MemoryWriter {
         abouts.addAll(List.of("algemeen", "box"));
         if (!(kind.equals("voorkeuren") || kind.equals("feiten")) || !abouts.contains(about)
                 || !MemoryReader.ID.matcher(mid).matches()) {
-            throw new Refused(400, "kies voorkeur of feit, een onderwerp uit de lijst en een naam met kleine "
-                    + "letters, cijfers en streepjes");
+            throw new Refused(400, "choose preference or fact, a topic from the list and a name with lowercase "
+                    + "letters, digits and dashes");
         }
         if (reader.find(mid).isPresent()) {
-            throw new Refused(400, mid + " bestaat al; bewerk dat item");
+            throw new Refused(400, mid + " already exists; edit that item");
         }
         checkText(text);
-        save(Map.of(mid, entryText(about, "door jou toegevoegd", "", text, now(), Map.of())),
-                "geheugen: " + mid + " nieuw (" + who + ")", author);
+        save(Map.of(mid, entryText(about, "added by you", "", text, now(), Map.of())),
+                "memory: " + mid + " new (" + who + ")", author);
         return "/memory/e/" + mid;
     }
 
     private Map<String, Object> existing(String id) {
-        return reader.find(id).orElseThrow(() -> new Refused(404, "Niet gevonden."));
+        return reader.find(id).orElseThrow(() -> new Refused(404, "Not found."));
+    }
+
+    /**
+     * The source of an entry after you edit it: "..., edited by you", once. The Dutch forms are those of entries saved
+     * before 2026-11-29; they are kept as they are.
+     */
+    static String editedSource(String old) {
+        boolean already = old.endsWith("edited by you") || old.equals("added by you") || old.endsWith("bewerkt door jou")
+                || old.equals("door jou toegevoegd");
+        return already ? old : (old.isEmpty() ? "-" : old) + ", edited by you";
     }
 
     /** POST /memory/e/&lt;id&gt;/save: returns the page to go to. */
@@ -170,14 +180,13 @@ public class MemoryWriter {
         String text = pageText(form);
         checkText(text);
         String old = (String) entry.get("source");
-        String source = old.endsWith("bewerkt door jou") || old.equals("door jou toegevoegd") ? old
-                : (old.isEmpty() ? "-" : old) + ", bewerkt door jou";
+        String source = editedSource(old);
         String added = (String) entry.get("added");
         Map<String, String> extra = new LinkedHashMap<>();
         extra.put("status", (String) entry.get("status"));
         extra.put("pr", (String) entry.get("pr"));
         save(Map.of(id, entryText((String) entry.get("about"), source, (String) entry.get("link"), text,
-                added.isEmpty() ? now() : added, extra)), "geheugen: " + id + " bewerkt (" + who + ")", author);
+                added.isEmpty() ? now() : added, extra)), "memory: " + id + " edited (" + who + ")", author);
         return "/memory/e/" + id;
     }
 
@@ -186,7 +195,7 @@ public class MemoryWriter {
         existing(id);
         Map<String, String> erase = new LinkedHashMap<>();
         erase.put(id, null);
-        save(erase, "geheugen: " + id + " gewist (" + who + ")", author);
+        save(erase, "memory: " + id + " deleted (" + who + ")", author);
         return "/memory";
     }
 
@@ -201,20 +210,20 @@ public class MemoryWriter {
             String folder = b.kind().equals("voorkeur") ? "voorkeuren" : "feiten";
             String id = folder + "/" + b.about() + "/" + b.name();
             if (!repos.contains(b.about()) && !b.about().equals(b.kind().equals("voorkeur") ? "algemeen" : "box")) {
-                notes.add(b.name() + ": onbekend onderwerp " + b.about());
+                notes.add(b.name() + ": unknown topic " + b.about());
             } else if (b.body().isEmpty() || length(b.body()) > MEM_MAX) {
-                notes.add(b.name() + ": leeg of langer dan " + MEM_MAX + " tekens");
+                notes.add(b.name() + ": empty or longer than " + MEM_MAX + " characters");
             } else if (secret(b.body())) {
-                notes.add(b.name() + ": niet bewaard, het lijkt een geheim te bevatten");
+                notes.add(b.name() + ": not saved, it looks like it holds a secret");
             } else {
                 String added = reader.find(id).map(m -> (String) m.get("added")).orElseGet(MemoryWriter::now);
                 changes.put(id, entryText(b.about(), source, link, b.body(), added, Map.of()));
             }
         }
         if (!changes.isEmpty()) {
-            save(changes, "geheugen: " + String.join(", ", changes.keySet()) + " (Claude, " + labelLower + "; bron: " + source + ")",
+            save(changes, "memory: " + String.join(", ", changes.keySet()) + " (Claude, " + labelLower + "; source: " + source + ")",
                     new Author(CLAUDE[0], CLAUDE[1]));
-            notes.add(0, changes.size() + " item(s) in het geheugen bewaard");
+            notes.add(0, changes.size() + " item(s) saved to memory");
         }
         return notes;
     }
@@ -238,7 +247,7 @@ public class MemoryWriter {
         extra.put("pr", t.prUrl());
         extra.put("job", t.job());
         save(Map.of(id, entryText(t.repo(), t.label(), t.link(), body, added, extra)),
-                "geheugen: geschiedenis " + t.labelLower() + " (" + t.statusNl() + ")",
+                "memory: history " + t.labelLower() + " (" + t.statusNl() + ")",
                 new Author("homelab-inbox", "homelab-inbox@homelab"));
         return true;
     }

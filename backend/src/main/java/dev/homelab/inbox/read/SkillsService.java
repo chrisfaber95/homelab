@@ -23,8 +23,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class SkillsService {
 
-    private static final String INTRO = "Gemergde skills op main; elke taak en Claude-job kan ze gebruiken. "
-            + "Nieuwe en betere komen alleen via een PR die jij merget.";
+    private static final String INTRO = "Merged skills on main; every task and Claude job can use them. "
+            + "New and better ones only come through a PR that you merge.";
     private static final Pattern DESCRIPTION =
             Pattern.compile("^description:\\s*(.+)$", Pattern.MULTILINE | Pattern.UNIX_LINES | Pattern.UNICODE_CHARACTER_CLASS);
 
@@ -99,8 +99,8 @@ public class SkillsService {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("intro", INTRO);
-        out.put("empty", "Nog geen skills.");
-        out.put("proposals_empty", "Nog geen voorstellen.");
+        out.put("empty", "No skills yet.");
+        out.put("proposals_empty", "No proposals yet.");
         out.put("skills", skills);
         out.put("proposals", proposals);
         return out;

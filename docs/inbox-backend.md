@@ -74,7 +74,7 @@ Same paths, request fields, response bodies and error texts as before (errors fl
 `Forge is not reachable ...`, `The search service is unreachable: ...`, 404 `{"error": "Not found."}` for other paths under
 these prefixes). Known small differences: the Content-Type is written `application/json;charset=utf-8` (no space; Tomcat),
 the text after `unreachable:` is Java's exception text, and a Start/Stop does not drop the Python 2-second cache of
-the "Nu bezig" row; the Java reads drop their own cache after a press. Discord and kitt do not use these routes
+the "Running now" row; the Java reads drop their own cache after a press. Discord and kitt do not use these routes
 (they call the Python modules in process or their own doors).
 
 - **Upstreams.** `FORGE_URL`, `SEARCH_URL`, `ROUTER_URL` come from the installed `config/inbox.conf` through

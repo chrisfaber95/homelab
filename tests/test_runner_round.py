@@ -55,7 +55,7 @@ class Round(unittest.TestCase):
         self.assertEqual([e["turns"] for e in evs if e["event"] == "turn"], [1, 2])
         logs = [(e["kind"], e["text"]) for e in evs if e["event"] == "log"]
         self.assertIn(("tool", "Bash: ls"), logs)
-        self.assertIn(("result", "a (+1 regels)"), logs)
+        self.assertIn(("result", "a (+1 lines)"), logs)
         self.assertEqual(evs[-1]["outcome"], "done")
         self.assertEqual(evs[-1]["turns"], 2)
 

@@ -660,7 +660,7 @@ class BriefsTest {
         assertThat(task(id).status()).isEqualTo("failed");
         assertThat(task(id).str("note")).isEqualTo("the planner gave no plan block");
         assertThat(task(id).has("ended")).isTrue();
-        assertThat(fx.notifications).containsExactly("Inbox 7 mislukt|the planner gave no plan block|" + BASE + "/task/7|true");
+        assertThat(fx.notifications).containsExactly("Inbox 7 failed|the planner gave no plan block|" + BASE + "/task/7|true");
 
         fx.notifications.clear();
         long b = 8;

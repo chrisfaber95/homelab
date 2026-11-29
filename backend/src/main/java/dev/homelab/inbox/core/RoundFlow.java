@@ -64,7 +64,7 @@ public class RoundFlow {
         }
         if (!list.containsKey(t.repo())) {
             store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(),
-                    "note", "repo staat niet (meer) in de lijst"));
+                    "note", "the repo isn't (or is no longer) in the list"));
             return;
         }
         String cache;
@@ -80,7 +80,7 @@ public class RoundFlow {
                 Result r = commands.prepare(taskId, t.repo());
                 if (r.code() != 0) {
                     String out = r.out();
-                    throw new IllegalStateException("werkkopie maken mislukt: "
+                    throw new IllegalStateException("making the working copy failed: "
                             + out.substring(Math.max(0, out.length() - 300)));
                 }
             }
@@ -107,7 +107,7 @@ public class RoundFlow {
             store.update(taskId, TaskStore.fields("status", "running", "started",
                     t.has("started") ? t.str("started") : store.now(), "rounds", t.num("rounds") + 1,
                     "pending_input", null, "reprepare", 0));
-            taskLog.line("t" + taskId, "info", "ronde " + (t.num("rounds") + 1) + " gestart"
+            taskLog.line("t" + taskId, "info", "round " + (t.num("rounds") + 1) + " started"
                     + (first ? "" : ": " + RoundFinisher.firstLine(prompt)));
             outcome = sessions.stream(taskId, mode);
         } catch (RuntimeException e) {
@@ -118,7 +118,7 @@ public class RoundFlow {
             if (!t.has("pr_number")) {
                 copies.cleanup(taskId);
             }
-            notifier.notify(TaskActions.label(t) + " mislukt", why, pageBase + "/task/" + taskId);
+            notifier.notify(TaskActions.label(t) + " failed", why, pageBase + "/task/" + taskId);
             memory.afterRound(taskId, List.of());
             return;
         }

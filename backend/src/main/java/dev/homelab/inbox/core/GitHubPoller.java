@@ -314,7 +314,7 @@ public class GitHubPoller {
                 if (github.owner().equals(text(c.path("user"), "login")) && when.compareTo(since) > 0 && !body.isEmpty()
                         && !body.contains("<!-- homelab-inbox")) {
                     String line = text(c, "line") != null ? text(c, "line") : text(c, "original_line");
-                    String where = text(c, "path") != null ? " (bij " + text(c, "path") + ":" + line + ")" : "";
+                    String where = text(c, "path") != null ? " (at " + text(c, "path") + ":" + line + ")" : "";
                     String link = text(c, "html_url") != null ? text(c, "html_url") : t.str("pr_url");
                     comments.add(new Comment(when, body + where, link));
                 }
@@ -330,7 +330,7 @@ public class GitHubPoller {
                     .append(TaskActions.LEARN_HINT);
             store.update(t.id(), TaskStore.fields("status", "queued", "pending_input", b.toString(),
                     "last_comment_at", comments.get(comments.size() - 1).when(), "ended", null,
-                    "mem_source", "jouw PR-commentaar op PR #" + number + " (" + label(t).toLowerCase() + ")",
+                    "mem_source", "your PR comment on PR #" + number + " (" + label(t).toLowerCase() + ")",
                     "mem_link", comments.get(0).link(), "review_ok", null));
             log.info("task {}: {} review comment(s), back in the queue", t.id(), comments.size());
         } else if (isPr && pr.path("mergeable").isBoolean() && !pr.get("mergeable").asBoolean()) {

@@ -238,7 +238,7 @@ class JobControllerTest {
         try (Connection c = db.open(); var st = c.prepareStatement(
                 "INSERT INTO drafts(created, request, base, status, text) VALUES (?,?,?,?,?) RETURNING id")) {
             st.setString(1, "2026-11-26T09:00:00+00:00");
-            st.setString(2, "een boxrapport");
+            st.setString(2, "een box report");
             st.setString(3, base);
             st.setString(4, status);
             st.setString(5, text);
@@ -290,7 +290,7 @@ class JobControllerTest {
 
     void assertNotFoundPage(Reply r, String what) {
         assertThat(r.status()).as(what).isEqualTo(404);
-        assertThat(r.body()).as(what).contains("Niet gevonden.");
+        assertThat(r.body()).as(what).contains("Not found.");
     }
 
     // ---- GET /api/jobs-page
@@ -358,10 +358,10 @@ class JobControllerTest {
 
     @Test
     void aDescriptionStartsADraftAndRedirectsToIt() throws Exception {
-        Reply r = post("/jobs/draft", form("text", "  een boxrapport \r\n elke dag  "));
+        Reply r = post("/jobs/draft", form("text", "  een box report \r\n elke dag  "));
         assertThat(r.status()).isEqualTo(303);
         long id = Long.parseLong(r.header("Location").substring("/draft/".length()));
-        assertThat(scalar("SELECT request FROM drafts WHERE id=?", id)).isEqualTo("een boxrapport \n elke dag");
+        assertThat(scalar("SELECT request FROM drafts WHERE id=?", id)).isEqualTo("een box report \n elke dag");
         assertThat(scalar("SELECT base FROM drafts WHERE id=?", id)).isNull();
         // In shadow Claude does not run: the draft ends as failed, with a reason.
         long until = System.currentTimeMillis() + 5000;
@@ -410,8 +410,8 @@ class JobControllerTest {
         assertRedirect(post("/job/pulse/pause", ""), "/job/pulse");
         assertRedirect(post("/job/pulse/resume", ""), "/job/pulse");
         assertThat(SAVED).hasSize(2);
-        assertThat(SAVED.get(0)).startsWith("pause pulse|jobs: pulse gepauzeerd (bevestigd op de pagina vanaf ");
-        assertThat(SAVED.get(1)).startsWith("resume pulse|jobs: pulse hervat (bevestigd op de pagina vanaf ");
+        assertThat(SAVED.get(0)).startsWith("pause pulse|jobs: pulse paused (confirmed on the page from ");
+        assertThat(SAVED.get(1)).startsWith("resume pulse|jobs: pulse resumed (confirmed on the page from ");
     }
 
     @Test
@@ -427,7 +427,7 @@ class JobControllerTest {
         String edited = VALID.replace("Vat het samen.", "Vat het kort samen.");
         assertRedirect(post("/job/pulse/save", form("text", edited.replace("\n", "\r\n") + "\r\n")), "/job/pulse");
         assertThat(SAVED).hasSize(1);
-        assertThat(SAVED.get(0)).startsWith("save pulse|" + edited + "|jobs: pulse bewerkt (bevestigd op de pagina vanaf ");
+        assertThat(SAVED.get(0)).startsWith("save pulse|" + edited + "|jobs: pulse edited (confirmed on the page from ");
     }
 
     @Test
@@ -440,18 +440,18 @@ class JobControllerTest {
     void deletingRemovesTheJobAndRedirectsToJobs() throws Exception {
         assertRedirect(post("/job/pulse/delete", ""), "/jobs");
         assertThat(SAVED).hasSize(1);
-        assertThat(SAVED.get(0)).startsWith("save pulse|-|jobs: pulse verwijderd (bevestigd op de pagina vanaf ");
+        assertThat(SAVED.get(0)).startsWith("save pulse|-|jobs: pulse deleted (confirmed on the page from ");
     }
 
     @Test
     void aRefusedWriteIs400WithTheReason() throws Exception {
-        saveFails = new dev.homelab.inbox.jobs.JobsWriter.Refused(400, "de naam mag alleen kleine letters, cijfers en streepjes hebben");
+        saveFails = new dev.homelab.inbox.jobs.JobsWriter.Refused(400, "the name may only have lowercase letters, digits and dashes");
         for (String path : List.of("/job/pulse/save", "/job/pulse/pause", "/job/pulse/delete")) {
             Reply r = post(path, form("text", VALID));
             assertThat(r.status()).as(path).isEqualTo(400);
             assertThat(r.header("Content-Type")).as(path).isEqualTo(JSON_UTF8);
             assertThat(json.readTree(r.body()).get("error").asString()).as(path)
-                    .isEqualTo("de naam mag alleen kleine letters, cijfers en streepjes hebben");
+                    .isEqualTo("the name may only have lowercase letters, digits and dashes");
         }
     }
 
@@ -542,14 +542,14 @@ class JobControllerTest {
         assertThat(r.status()).as(r.body()).isEqualTo(303);
         String id = r.header("Location").substring("/draft/".length());
         assertThat(scalar("SELECT status FROM drafts WHERE id = ?", Long.parseLong(id))).isEqualTo("ready");
-        assertThat(scalar("SELECT request FROM drafts WHERE id = ?", Long.parseLong(id))).isEqualTo("Agent aanzetten: pulse-agent");
+        assertThat(scalar("SELECT request FROM drafts WHERE id = ?", Long.parseLong(id))).isEqualTo("Switch on agent: pulse-agent");
         assertThat(scalar("SELECT text FROM drafts WHERE id = ?", Long.parseLong(id))).contains("name: pulse-agent");
         assertThat(SAVED).isEmpty(); // nothing is saved until the draft is confirmed
         assertThat(scalar("SELECT count(*) FROM job_runs")).isEqualTo("0");
         for (String path : List.of("/agents/nope/on", "/agents/kapot/on", "/agents/pulse-agent/off", "/agents/pulse-agent/on?x=1")) {
             Reply bad = post(path, "");
             assertThat(bad.status()).as(path).isEqualTo(404);
-            assertThat(bad.body()).as(path).contains("Onbekende of kapotte agent.");
+            assertThat(bad.body()).as(path).contains("Unknown or broken agent.");
         }
         assertThat(scalar("SELECT count(*) FROM drafts")).isEqualTo("1");
     }
@@ -574,10 +574,10 @@ class JobControllerTest {
         for (String path : paths) {
             Reply none = send("POST", path, "question=x", true, false);
             assertThat(none.status()).as(path).isEqualTo(403);
-            assertThat(none.body()).as(path).contains("Verlopen formulier; ververs de pagina.");
+            assertThat(none.body()).as(path).contains("Expired form; reload the page.");
             Reply origin = send("POST", path, "question=x", false, true);
             assertThat(origin.status()).as(path + " origin").isEqualTo(403);
-            assertThat(origin.body()).as(path).contains("Verkeerde herkomst.");
+            assertThat(origin.body()).as(path).contains("Wrong origin.");
         }
         assertThat(scalar("SELECT count(*) FROM job_runs")).isEqualTo("0");
         assertThat(scalar("SELECT count(*) FROM kv WHERE key LIKE 'switch:%'")).isEqualTo("0");
@@ -593,11 +593,11 @@ class JobControllerTest {
         for (String path : paths) {
             Reply none = send("POST", path, "text=x", true, false);
             assertThat(none.status()).as(path).isEqualTo(403);
-            assertThat(none.body()).as(path).contains("Verlopen formulier; ververs de pagina.");
+            assertThat(none.body()).as(path).contains("Expired form; reload the page.");
             assertThat(send("POST", path, "csrf=0000&text=x", true, false).status()).as(path + " wrong token").isEqualTo(403);
             Reply origin = send("POST", path, "text=x", false, true);
             assertThat(origin.status()).as(path + " origin").isEqualTo(403);
-            assertThat(origin.body()).as(path).contains("Verkeerde herkomst.");
+            assertThat(origin.body()).as(path).contains("Wrong origin.");
         }
         assertThat(scalar("SELECT count(*) FROM drafts")).isEqualTo("0");
         assertThat(scalar("SELECT count(*) FROM job_runs")).isEqualTo("0");

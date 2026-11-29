@@ -84,7 +84,7 @@ public class TailnetAccess {
             return new Decision(true, "test");
         }
         if (own.contains(ip) || owner == null) {
-            return new Decision(false, "niet vanaf de box zelf");
+            return new Decision(false, "not from the box itself");
         }
         Hit hit = cache.get(ip);
         if (hit == null || hit.until() < clock.getAsLong()) {

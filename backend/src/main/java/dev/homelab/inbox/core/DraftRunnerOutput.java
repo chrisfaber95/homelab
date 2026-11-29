@@ -42,7 +42,7 @@ public final class DraftRunnerOutput {
         }
         Matcher m = JOB_BLOCK.matcher(result.path("text").asString(""));
         if (!m.find()) {
-            throw new IllegalStateException("Claude gaf geen job-bestand terug");
+            throw new IllegalStateException("Claude gave no job file back");
         }
         return m.group(1).strip() + "\n";
     }

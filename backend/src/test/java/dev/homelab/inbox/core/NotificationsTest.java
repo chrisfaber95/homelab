@@ -65,9 +65,9 @@ class NotificationsTest {
     @Test
     void ntfyStillSendsWhenTheConversationFails() {
         conversationFails = true;
-        notifications.notify("Inbox 6 mislukt", "boom", "http://x/6");
+        notifications.notify("Inbox 6 failed", "boom", "http://x/6");
         assertThat(pushes).hasSize(1);
-        assertThat(pushes.get(0)[0]).isEqualTo("Inbox 6 mislukt");
+        assertThat(pushes.get(0)[0]).isEqualTo("Inbox 6 failed");
     }
 
     /** helpers.notify: a push that cannot be sent is logged, never thrown at the caller; the conversation has it */

@@ -39,7 +39,7 @@ class RoundLimitsTest {
         assertThat(stored).containsExactly(5, 10);
     }
 
-    /** rounds.stream_claude: stop at MAX_TURNS turns of this round, once, reason "N beurten" */
+    /** rounds.stream_claude: stop at MAX_TURNS turns of this round, once, reason "N turns" */
     @Test
     void theRoundStopsOnceAtTheTurnLimit() {
         RoundLimits l = limits(10, 5, 30);
@@ -50,7 +50,7 @@ class RoundLimitsTest {
         l.onTurn(5);
         l.onTurn(6);
         assertThat(stops).isEqualTo(1);
-        assertThat(l.capped(false)).isEqualTo("5 beurten");
+        assertThat(l.capped(false)).isEqualTo("5 turns");
     }
 
     /** rounds.watch: stop after the deadline; the reason is the minutes */
@@ -60,7 +60,7 @@ class RoundLimitsTest {
         assertThat(l.watch(START.plusSeconds(30 * 60), false)).isFalse();
         assertThat(l.watch(START.plusSeconds(30 * 60 + 1), false)).isTrue();
         assertThat(stops).isEqualTo(1);
-        assertThat(l.capped(false)).isEqualTo("30 minuten");
+        assertThat(l.capped(false)).isEqualTo("30 minutes");
     }
 
     /** rounds.watch + stream_claude: a cancel stops it too, and wins over a time-out and over the turn limit */
@@ -68,10 +68,10 @@ class RoundLimitsTest {
     void aCancelIsNotATimeoutAndWinsOverTheOtherReasons() {
         RoundLimits l = limits(0, 1, 30);
         l.onTurn(1);
-        assertThat(l.capped(false)).isEqualTo("1 beurten");
+        assertThat(l.capped(false)).isEqualTo("1 turns");
         assertThat(l.watch(START.plusSeconds(31 * 60), true)).isTrue();
-        assertThat(l.capped(true)).isEqualTo("geannuleerd");
-        assertThat(l.capped(false)).isEqualTo("1 beurten"); // not marked as timed out
+        assertThat(l.capped(true)).isEqualTo("cancelled");
+        assertThat(l.capped(false)).isEqualTo("1 turns"); // not marked as timed out
     }
 
     /** rounds.stream_claude: a time-out overrides an earlier turn-limit reason */
@@ -80,7 +80,7 @@ class RoundLimitsTest {
         RoundLimits l = limits(0, 1, 30);
         l.onTurn(1);
         l.watch(START.plusSeconds(31 * 60), false);
-        assertThat(l.capped(false)).isEqualTo("30 minuten");
+        assertThat(l.capped(false)).isEqualTo("30 minutes");
     }
 
     /** test_inbox_dead_session.EmptyRound.test_error_result_without_turns_raises */
@@ -88,7 +88,7 @@ class RoundLimitsTest {
     void anErrorResultWithoutTurnsFailsTheRoundSayingWhatClaudeSaid() {
         RoundLimits l = limits(2, 80, 30);
         assertThatThrownBy(() -> l.checkEnded("No conversation found with session ID", true, "", false))
-                .isInstanceOf(IllegalStateException.class).hasMessageMatching("(?s).*0 beurten.*No conversation.*");
+                .isInstanceOf(IllegalStateException.class).hasMessageMatching("(?s).*0 turns.*No conversation.*");
     }
 
     /** test_inbox_dead_session.EmptyRound.test_empty_result_without_turns_raises */
@@ -107,6 +107,6 @@ class RoundLimitsTest {
         RoundLimits capped = limits(0, 80, 30);
         capped.checkEnded(null, false, "", true); // cancelled
         assertThatThrownBy(() -> limits(0, 80, 30).checkEnded(null, false, "boom", false))
-                .hasMessage("Claude stopte zonder resultaat: boom");
+                .hasMessage("Claude stopped without a result: boom");
     }
 }

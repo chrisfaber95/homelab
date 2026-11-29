@@ -71,14 +71,14 @@ public class FrontDoorFilter extends OncePerRequestFilter {
         }
         TailnetAccess.Decision who = access.allowed(request.getRemoteAddr());
         if (!who.allowed()) {
-            refuse(response, api, 403, "<p>Alleen vanaf je eigen apparaten op het tailnet.</p>",
+            refuse(response, api, 403, "<p>Only from your own devices on the tailnet.</p>",
                     "Only from your own devices on the tailnet.");
             return;
         }
         request.setAttribute(WHO, who.who());
         if (!method.equals("GET")) {
             if (badContentLength(request)) {
-                refuse(response, api, 400, "<p>Slechte aanvraag.</p>", "Bad Content-Length.");
+                refuse(response, api, 400, "<p>Bad request.</p>", "Bad Content-Length.");
                 return;
             }
             if (!csrfOk(request, response, api)) {
@@ -117,12 +117,12 @@ public class FrontDoorFilter extends OncePerRequestFilter {
 
     private boolean csrfOk(HttpServletRequest request, HttpServletResponse response, boolean api) throws IOException {
         if (!Csrf.originMatches(request.getHeader("Origin"), request.getHeader("Host"))) {
-            refuse(response, api, 403, "<p>Verkeerde herkomst.</p>", "Wrong origin.");
+            refuse(response, api, 403, "<p>Wrong origin.</p>", "Wrong origin.");
             return false;
         }
         String sent = api ? request.getHeader("X-CSRF-Token") : request.getParameter("csrf");
         if (!csrf.matches(sent)) {
-            refuse(response, api, 403, "<p>Verlopen formulier; ververs de pagina.</p>",
+            refuse(response, api, 403, "<p>Expired form; reload the page.</p>",
                     "Missing or wrong X-CSRF-Token; fetch it from GET /api/session.");
             return false;
         }
@@ -133,7 +133,7 @@ public class FrontDoorFilter extends OncePerRequestFilter {
         if (api) {
             reply(response, status, Map.of("error", error));
         } else {
-            write(response, status, "text/html; charset=utf-8", ErrorPage.html("geweigerd", html));
+            write(response, status, "text/html; charset=utf-8", ErrorPage.html("refused", html));
         }
     }
 
@@ -142,7 +142,7 @@ public class FrontDoorFilter extends OncePerRequestFilter {
     }
 
     private void plain(HttpServletResponse response, int status, String text) throws IOException {
-        write(response, status, "text/html; charset=utf-8", ErrorPage.html("fout", "<p>" + ErrorPage.escape(text) + "</p>"));
+        write(response, status, "text/html; charset=utf-8", ErrorPage.html("error", "<p>" + ErrorPage.escape(text) + "</p>"));
     }
 
     private static void write(HttpServletResponse response, int status, String contentType, String body) throws IOException {

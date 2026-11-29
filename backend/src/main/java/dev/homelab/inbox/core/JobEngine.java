@@ -134,7 +134,7 @@ public class JobEngine {
         } catch (RuntimeException e) {
             log.line("system", "error", "job " + job.name() + ": " + e.getMessage());
             runs.updateRun(runId, TaskStore.fields("status", "failed", "ended", tasks.now(), "note", cut(e.getMessage(), 500)));
-            notifier.notify("Job " + job.name() + " mislukt", String.valueOf(e.getMessage()), jobUrl(job.name()));
+            notifier.notify("Job " + job.name() + " failed", String.valueOf(e.getMessage()), jobUrl(job.name()));
         }
     }
 
@@ -159,12 +159,12 @@ public class JobEngine {
                     runs.deleteRun(runId);
                 } else {
                     runs.updateRun(runId, TaskStore.fields("status", "held", "note",
-                            "daglimiet van " + cap + " Claude-runs bereikt; draait morgen"));
+                            "daily limit of " + cap + " Claude runs reached; runs tomorrow"));
                 }
                 if (!runs.kvGet("cap_notified").equals(Optional.of(todayStart()))) {
                     runs.kvSet("cap_notified", todayStart());
-                    notifier.notify("Jobs: daglimiet Claude bereikt", cap + " Claude-runs vandaag; verdere Claude-jobs "
-                            + "wachten tot morgen. Lokale jobs en je eigen taken lopen gewoon.", pageBase + "/jobs");
+                    notifier.notify("Jobs: daily Claude limit reached", cap + " Claude runs today; further Claude jobs "
+                            + "wait until tomorrow. Local jobs and your own tasks run as usual.", pageBase + "/jobs");
                 }
                 return;
             }
@@ -194,7 +194,7 @@ public class JobEngine {
             Job job = jobs.get().get((String) r.get("job"));
             if (job == null || !job.ok() || job.paused()) {
                 runs.updateRun(id, TaskStore.fields("status", "cancelled", "ended", tasks.now(), "note",
-                        "job weg, gepauzeerd of met een fout"));
+                        "job gone, paused or with an error"));
                 continue;
             }
             runJob(id, job);
@@ -263,7 +263,7 @@ public class JobEngine {
             return false;
         }
         if (JobText.isNothing(text)) {
-            log.line("r" + runId, "info", "niets te melden: niets bezorgd");
+            log.line("r" + runId, "info", "nothing to report: nothing delivered");
             return false;
         }
         try {
@@ -275,7 +275,7 @@ public class JobEngine {
             }
             return true;
         } catch (RuntimeException e) {
-            log.line("system", "error", "job " + job.name() + ": bezorgen mislukt: " + e.getMessage());
+            log.line("system", "error", "job " + job.name() + ": delivery failed: " + e.getMessage());
             return false;
         }
     }
@@ -287,25 +287,25 @@ public class JobEngine {
         runs.updateRun(runId, TaskStore.fields("status", "running", "started", tasks.now()));
         String key = "r" + runId;
         try {
-            log.line(key, "info", JobText.KIND_NL.get(job.kind()) + ": tekst verzamelen");
+            log.line(key, "info", JobText.KIND_NL.get(job.kind()) + ": gathering text");
             String text = gather(job, runId);
             boolean script = job.kind().equals("script");
-            log.line(key, script ? "out" : "info", script ? tail(text, 4000) : text.length() + " tekens verzameld");
+            log.line(key, script ? "out" : "info", script ? tail(text, 4000) : text.length() + " characters gathered");
             if (cancelledRuns.requested(runId)) {
                 throw new InterruptedException();
             }
             if (text.length() > settings.localMaxChars()) {
-                text = text.substring(0, settings.localMaxChars()) + "\n[afgekapt]";
-                log.line(key, "info", "afgekapt op " + settings.localMaxChars() + " tekens");
+                text = text.substring(0, settings.localMaxChars()) + "\n[cut off]";
+                log.line(key, "info", "cut off at " + settings.localMaxChars() + " characters");
             }
-            log.line(key, "tool", "lokaal model: samenvatten");
+            log.line(key, "tool", "local model: summarising");
             long started = System.nanoTime();
             String summary = io.summarize(job.name(), job.instruction(), text);
             if (cancelledRuns.requested(runId)) {
                 throw new InterruptedException();
             }
             log.line(key, "claude", summary);
-            log.line(key, "info", "klaar in " + Math.round((System.nanoTime() - started) / 1e9) + " s");
+            log.line(key, "info", "done in " + Math.round((System.nanoTime() - started) / 1e9) + " s");
             runs.updateRun(runId, TaskStore.fields("status", "ok", "ended", tasks.now(), "summary", summary));
             deliverResult(job, runId, summary, pageBase + "/run/" + runId);
         } catch (InterruptedException e) {
@@ -317,7 +317,7 @@ public class JobEngine {
                 log.line(key, "error", String.valueOf(e.getMessage()));
                 runs.updateRun(runId, TaskStore.fields("status", "failed", "ended", tasks.now(), "note",
                         cut(e.getMessage(), 500)));
-                notifier.notify("Job " + job.name() + " mislukt", String.valueOf(e.getMessage()), jobUrl(job.name()));
+                notifier.notify("Job " + job.name() + " failed", String.valueOf(e.getMessage()), jobUrl(job.name()));
             }
         } finally {
             cancelledRuns.clear(runId);
@@ -337,9 +337,9 @@ public class JobEngine {
     }
 
     private void cancelled(String key, long runId) {
-        log.line(key, "info", "geannuleerd");
+        log.line(key, "info", "cancelled");
         runs.updateRun(runId, TaskStore.fields("status", "cancelled", "ended", tasks.now(), "note",
-                "geannuleerd op de pagina"));
+                "cancelled on the page"));
     }
 
     private static String tail(String s, int n) {
@@ -358,7 +358,7 @@ public class JobEngine {
                     int per = settings.localMaxChars() / job.sources().size();
                     List<String> parts = job.sources().stream().map(s -> head(fetchSource(s), per)).toList();
                     if (parts.stream().allMatch(p -> p.contains(SourceReader.FETCH_FAILED))) {
-                        throw new IllegalStateException("geen enkele bron kon worden opgehaald");
+                        throw new IllegalStateException("not a single source could be fetched");
                     }
                     return String.join("\n\n", parts);
                 }
@@ -368,7 +368,7 @@ public class JobEngine {
                     List<String> parts = job.sources().stream()
                             .map(s -> SourceReader.watchRepo(io, s.substring("github:".length()), since)).toList();
                     if (parts.stream().allMatch(p -> p.contains(SourceReader.FETCH_FAILED))) {
-                        throw new IllegalStateException("geen enkele repo kon worden opgehaald");
+                        throw new IllegalStateException("not a single repo could be fetched");
                     }
                     return String.join("\n\n", parts);
                 }
@@ -381,7 +381,7 @@ public class JobEngine {
                             + r.output();
                 }
                 default:
-                    throw new IllegalStateException("een " + job.kind() + " draait niet lokaal");
+                    throw new IllegalStateException("a " + job.kind() + " doesn't run locally");
             }
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e.getMessage(), e);

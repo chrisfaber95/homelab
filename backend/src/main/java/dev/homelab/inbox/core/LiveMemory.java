@@ -132,7 +132,7 @@ final class LiveMemory implements MemorySteps, TaskHistory {
             }
         } catch (RuntimeException e) {
             log.warn("taak {}: geheugen bewaren: {}", taskId, e.toString());
-            String why = "geheugen bewaren mislukt: " + e.getMessage();
+            String why = "saving to memory failed: " + e.getMessage();
             notes = new ArrayList<>(List.of(why.length() > 200 ? why.substring(0, 200) : why));
         }
         try {

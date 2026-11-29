@@ -95,7 +95,7 @@ class JobsWriterTest {
 
     @Test
     void nothingIsWrittenBeforeTheImportAndTheImportBringsTheClonePlusMarker() throws Exception {
-        assertThatThrownBy(() -> writer.save("nieuw", GOOD, "jobs: nieuw nieuw (w)"))
+        assertThatThrownBy(() -> writer.save("nieuw", GOOD, "jobs: nieuw new (w)"))
                 .hasMessageContaining("not imported");
         assertThat(onRemote("jobs/nieuw.md")).isNull();
         assertThat(run(JobsCommand.IMPORT)).as(lastErr.toString()).isZero();
@@ -111,21 +111,21 @@ class JobsWriterTest {
     @Test
     void saveEditPauseResumeAndDeleteCommitAsTheClonesUserWithTheMessageOfTheCaller() throws Exception {
         run(JobsCommand.IMPORT);
-        assertThat(writer.save("nieuw", GOOD + "\n\n", "jobs: nieuw nieuw (bevestigd op de pagina vanaf x)")).isTrue();
+        assertThat(writer.save("nieuw", GOOD + "\n\n", "jobs: nieuw new (confirmed on the page from x)")).isTrue();
         assertThat(onRemote("jobs/nieuw.md")).isEqualTo(GOOD.strip() + "\n");
         assertThat(onRemote("README.md")).startsWith("# jobs");
-        assertThat(lastCommit()).isEqualTo("homelab-inbox <homelab-inbox@homelab>\njobs: nieuw nieuw (bevestigd op de pagina vanaf x)");
+        assertThat(lastCommit()).isEqualTo("homelab-inbox <homelab-inbox@homelab>\njobs: nieuw new (confirmed on the page from x)");
         String edited = GOOD.replace("Report what failed.", "Report more.");
-        assertThat(writer.save("nieuw", edited, "jobs: nieuw bewerkt (w)")).isTrue();
+        assertThat(writer.save("nieuw", edited, "jobs: nieuw edited (w)")).isTrue();
         assertThat(onRemote("jobs/nieuw.md")).contains("Report more.");
-        assertThat(writer.pause("nieuw", true, "jobs: nieuw gepauzeerd (w)")).isTrue();
+        assertThat(writer.pause("nieuw", true, "jobs: nieuw paused (w)")).isTrue();
         assertThat(onRemote("jobs/nieuw.md")).isEqualTo("---\nwhen: daily\nschedule: \"0 7 * * *\"\nkind: box-report\nmodel: local\n"
                 + "paused: true\n---\nReport more.\n");
         assertThat(jobs.load().get("nieuw").paused()).isTrue();
         assertThat(writer.pause("nieuw", true, "again")).isFalse(); // nothing changes: no commit
-        assertThat(writer.pause("nieuw", false, "jobs: nieuw hervat (w)")).isTrue();
+        assertThat(writer.pause("nieuw", false, "jobs: nieuw resumed (w)")).isTrue();
         assertThat(onRemote("jobs/nieuw.md")).isEqualTo(edited.strip() + "\n");
-        assertThat(writer.save("nieuw", null, "jobs: nieuw verwijderd (w)")).isTrue();
+        assertThat(writer.save("nieuw", null, "jobs: nieuw deleted (w)")).isTrue();
         assertThat(onRemote("jobs/nieuw.md")).isNull();
         assertThat(onRemote("jobs/oud.md")).isEqualTo(GOOD); // the seeded job is untouched
         assertThat(writer.save("nieuw", null, "again")).isFalse();
@@ -135,14 +135,14 @@ class JobsWriterTest {
     void theRulesAreThoseOfTheJobFileAndTheNameIsAPlainName() {
         run(JobsCommand.IMPORT);
         assertThatThrownBy(() -> writer.save("../etc/x", GOOD, "m")).isInstanceOf(Refused.class)
-                .hasMessage("de naam mag alleen kleine letters, cijfers en streepjes hebben");
+                .hasMessage("the name may only have lowercase letters, digits and dashes");
         assertThatThrownBy(() -> writer.save("Nieuw", GOOD, "m")).isInstanceOf(Refused.class);
-        assertThatThrownBy(() -> writer.save("x", "geen kop", "m")).hasMessage("het bestand begint niet met een kop tussen --- en ---");
-        assertThatThrownBy(() -> writer.save("x", GOOD.replace("local", "gpt"), "m")).hasMessage("model moet local of claude zijn");
+        assertThatThrownBy(() -> writer.save("x", "geen kop", "m")).hasMessage("the file doesn't start with a header between --- and ---");
+        assertThatThrownBy(() -> writer.save("x", GOOD.replace("local", "gpt"), "m")).hasMessage("model must be local or claude");
         assertThatThrownBy(() -> writer.save("x", GOOD.replace("kind: box-report", "kind: digest"), "m"))
-                .hasMessageContaining("een digest heeft sources nodig");
+                .hasMessageContaining("a digest needs sources");
         assertThatThrownBy(() -> writer.save("x", GOOD.replace("model: local", "model: local\nrepo: nergens"), "m"))
-                .hasMessageContaining("repo nergens staat niet in de lijst");
+                .hasMessageContaining("repo nergens is not in the list");
         assertThatThrownBy(() -> writer.save("x", GOOD, " ")).hasMessage("a commit message is required");
         assertThatThrownBy(() -> writer.pause("nergens", true, "m")).isInstanceOfSatisfying(Refused.class,
                 e -> assertThat(e.status()).isEqualTo(404));
@@ -169,7 +169,7 @@ class JobsWriterTest {
     @Test
     void exportRefusesWhileTheCloneHoldsWhatGitHubLacksAndThenReleasesTheMarker() throws Exception {
         run(JobsCommand.IMPORT);
-        writer.save("nieuw", GOOD, "jobs: nieuw nieuw (w)");
+        writer.save("nieuw", GOOD, "jobs: nieuw new (w)");
         assertThat(run(JobsCommand.EXPORT)).isZero(); // everything Java wrote is on GitHub
         assertThat(lastOut.toString()).contains("export ok: job files=2");
         assertThat(repo.owned()).isFalse();
@@ -186,7 +186,7 @@ class JobsWriterTest {
         sh(remote, "git", "update-ref", "-d", "refs/heads/jobs");
         assertThat(run(JobsCommand.IMPORT)).as(lastErr.toString()).isZero();
         assertThat(jobs.load()).isEmpty();
-        assertThat(writer.save("eerste", GOOD, "jobs: eerste nieuw (w)")).isTrue();
+        assertThat(writer.save("eerste", GOOD, "jobs: eerste new (w)")).isTrue();
         assertThat(onRemote("jobs/eerste.md")).isEqualTo(GOOD);
     }
 
@@ -199,7 +199,7 @@ class JobsWriterTest {
         sh(hand, "git", "add", "-A");
         sh(hand, "git", "-c", "user.name=hand", "-c", "user.email=h@h", "commit", "--quiet", "-m", "hand");
         sh(hand, "git", "push", "--quiet", "origin", "jobs");
-        writer.save("daarna", GOOD, "jobs: daarna nieuw (w)");
+        writer.save("daarna", GOOD, "jobs: daarna new (w)");
         assertThat(onRemote("jobs/hand.md")).isEqualTo(GOOD);
         assertThat(onRemote("jobs/daarna.md")).isEqualTo(GOOD);
     }

@@ -15,13 +15,13 @@ function skillRow(s: Skill): HTMLElement {
   const jobs: Child[] = s.jobs.flatMap((j, i) => [i ? ", " : null, link(`/job/${j}`, j)]);
   return el("div", { class: "row" },
     el("div", { class: "row-title" }, el("b", { text: s.name }), el("span", { text: s.description })),
-    meta(el("span", {}, "jobs: ", ...(jobs.length ? jobs : ["geen"]))));
+    meta(el("span", {}, "jobs: ", ...(jobs.length ? jobs : ["none"]))));
 }
 
 function proposalRow(p: Proposal): HTMLElement {
   return el("div", { class: "row" },
     el("div", { class: "row-title" }, el("b", { text: p.name }), link(p.pr_url, "PR")),
-    meta(el("span", {}, "uit ", p.task_id === null ? "taak" : link(`/task/${p.task_id}`, `taak #${p.task_id}`)), p.created));
+    meta(el("span", {}, "from ", p.task_id === null ? "task" : link(`/task/${p.task_id}`, `task #${p.task_id}`)), p.created));
 }
 
 export async function renderSkills(main: HTMLElement): Promise<void> {
@@ -30,6 +30,6 @@ export async function renderSkills(main: HTMLElement): Promise<void> {
     el("h1", { text: "Skills" }),
     el("p", { class: "muted", text: d.intro }),
     ...(d.skills.length ? d.skills.map(skillRow) : [empty(d.empty)]),
-    el("h2", { text: "Voorstellen" }),
+    el("h2", { text: "Proposals" }),
     ...(d.proposals.length ? d.proposals.map(proposalRow) : [empty(d.proposals_empty)]));
 }

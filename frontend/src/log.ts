@@ -1,7 +1,7 @@
 import { el } from "./dom";
 
 const clock = (iso: string): string =>
-  new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 const POLL_LOG = 2000; // ms; the log runs at most ~2 s behind
 
@@ -38,14 +38,14 @@ export class LogView {
             el("time", { datetime: line.at, text: clock(line.at) }), line.text));
         }
         if (!data.lines.length && !this.next && !this.empty) {
-          this.empty = el("div", { class: "log-end", text: "Nog geen regels." });
+          this.empty = el("div", { class: "log-end", text: "No lines yet." });
           this.box.append(this.empty);
         }
         if (data.lines.length && this.empty) { this.empty.remove(); this.empty = null; }
         this.next = data.next;
         if (atBottom) this.box.scrollTop = this.box.scrollHeight;
         if (data.done) {
-          this.box.append(el("div", { class: "log-end", text: "Klaar." }));
+          this.box.append(el("div", { class: "log-end", text: "Done." }));
           return;
         }
       }

@@ -241,7 +241,7 @@ paths:
                       properties:
                         name: {type: string}
                         description: {type: string}
-                        jobs: {type: array, items: {type: string}, description: "names of the jobs that use it; empty shows 'geen'"}
+                        jobs: {type: array, items: {type: string}, description: "names of the jobs that use it; empty shows 'none'"}
                   proposals:
                     type: array
                     items:
@@ -297,7 +297,7 @@ paths:
       description: |
         Calls the homelab-admin socket with `{"cmd": "sshkey", "label": name, "key": key, "by": <device>}`. On success
         the fingerprint, the confirm deadline and the request id come back; the key is only added after the owner
-        confirms on the phone. A refusal is a 400 with the message of the admin answer (or 'mislukt').
+        confirms on the phone. A refusal is a 400 with the message of the admin answer (or 'failed').
       parameters: [{$ref: "#/components/parameters/Origin"}, {$ref: "#/components/parameters/CsrfHeader"}]
       requestBody:
         required: true
@@ -370,7 +370,7 @@ paths:
     x-code: ["/api/live"]
     get:
       tags: [machine]
-      summary: What runs now ("Nu bezig") and the activity sentence
+      summary: What runs now ("Running now") and the activity sentence
       x-access: page
       x-machine: true
       description: Polled by the page every few seconds. Content type is plain `application/json` (no charset).
@@ -387,7 +387,7 @@ paths:
                     type: array
                     items: {$ref: "#/components/schemas/LiveItem"}
                   queued: {type: integer, description: "queued tasks among the 100 newest"}
-                  activity: {type: string, description: "e.g. 'Niets bezig. Volgende job: x, ...'"}
+                  activity: {type: string, description: "e.g. 'Nothing running. Next job: x, ...'"}
         "403": {$ref: "#/components/responses/ApiForbidden"}
   /api/briefs:
     x-code: ["/api/briefs"]
@@ -733,9 +733,9 @@ paths:
       requestBody: {$ref: "#/components/requestBodies/TextForm"}
       responses:
         "303": {$ref: "#/components/responses/Redirect"}
-        "400": {description: "`{\"error\": ...}` (de tekst is leeg / hooguit 4000 tekens / lijkt een token ...)", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "400": {description: "`{\"error\": ...}` (the text is empty / at most 4000 characters / looks like it holds a token ...)", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/PageForbiddenCsrf"}
-        "404": {description: "`{\"error\": \"Niet gevonden.\"}`", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "404": {description: "`{\"error\": \"Not found.\"}`", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
   /memory/add:
     x-code: ["/memory/add"]
     post:
@@ -1582,7 +1582,7 @@ components:
       in: header
       required: true
       schema: {type: string}
-      description: "Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too)."
+      description: "Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too)."
     CsrfHeader:
       name: X-CSRF-Token
       in: header
@@ -1638,13 +1638,13 @@ components:
       headers:
         Location: {schema: {type: string}}
     PageForbidden:
-      description: "Caller is not the tailnet owner or comes from the box itself: HTML page 'geweigerd' ('Alleen vanaf je eigen apparaten op het tailnet.')."
+      description: "Caller is not the tailnet owner or comes from the box itself: HTML page 'refused' ('Only from your own devices on the tailnet.')."
       content:
         text/html; charset=utf-8: {schema: {type: string}}
     PageForbiddenCsrf:
       description: |
-        403 HTML page 'geweigerd': not the owner (as above), 'Verkeerde herkomst.' (Origin does not match Host) or
-        'Verlopen formulier; ververs de pagina.' (CSRF token wrong).
+        403 HTML page 'refused': not the owner (as above), 'Wrong origin.' (Origin does not match Host) or
+        'Expired form; reload the page.' (CSRF token wrong).
       content:
         text/html; charset=utf-8: {schema: {type: string}}
     ApiForbidden:
@@ -1662,7 +1662,7 @@ components:
       content:
         application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}
     PageNotFound:
-      description: "HTML page 'niet gevonden' ('Niet gevonden.')."
+      description: "HTML page 'not found' ('Not found.')."
       content:
         text/html; charset=utf-8: {schema: {type: string}}
     ForgeUnreachable:
@@ -1821,7 +1821,7 @@ components:
         on: {type: boolean, description: "a job of this name exists"}
         what: {type: string, description: "first paragraph of the instruction, at most 300 characters"}
         when: {type: string}
-        model: {type: string, enum: [lokaal, Claude]}
+        model: {type: string, enum: [local, Claude]}
         deliver: {type: string, enum: [page, ntfy, conversation]}
         fill: {type: string, nullable: true, description: "what to fill in when switching on"}
     JobSummary:
@@ -1832,9 +1832,9 @@ components:
         name: {type: string}
         error: {type: string, nullable: true}
         kind: {type: string, description: "Dutch kind label"}
-        model: {type: string, enum: [lokaal, Claude]}
+        model: {type: string, enum: [local, Claude]}
         when: {type: string}
-        next: {type: string, description: "'gepauzeerd' or e.g. 'morgen 07:00'"}
+        next: {type: string, description: "'paused' or e.g. 'tomorrow 07:00'"}
         paused: {type: boolean}
         last: {type: string, nullable: true, description: "Dutch status of the latest run, null without runs"}
     JobRunSummary:
@@ -1848,7 +1848,7 @@ components:
         status: {type: string}
         status_label: {type: string}
         url: {type: string, description: "/task/<id> or /run/<id>"}
-        model: {type: string, enum: [lokaal, Claude]}
+        model: {type: string, enum: [local, Claude]}
         manual: {type: boolean, description: "started with 'Nu draaien'"}
         pr: {type: string, nullable: true}
         summary: {type: string, description: "first line, empty when none"}
@@ -1934,7 +1934,7 @@ components:
           type: object
           required: [sentence, class, at, timezone, activity]
           properties:
-            sentence: {type: string, description: "e.g. 'Alles in orde.'"}
+            sentence: {type: string, description: "e.g. 'All fine.'"}
             class: {type: string, enum: [ok, attention, bad]}
             at: {type: string, description: "ISO time of this answer, in the inbox time zone"}
             timezone: {type: string, description: "the inbox time zone (JOB_TIMEZONE), e.g. Europe/Amsterdam; 'vandaag' and 'morgen' are days in it"}

@@ -48,7 +48,7 @@ class MemoryReaderTest {
         assertThat(Text.local("2026-11-03T09:00:00", AMS)).isEqualTo("03-11 10:00"); // no offset: UTC
         assertThat(Text.local("2026-11-02", AMS)).isEqualTo("02-11 01:00");
         assertThat(Text.local("", AMS)).isEqualTo("-");
-        assertThat(Text.local("gisteren", AMS)).isEqualTo("gisteren");
+        assertThat(Text.local("yesterday", AMS)).isEqualTo("yesterday");
     }
 
     @Test

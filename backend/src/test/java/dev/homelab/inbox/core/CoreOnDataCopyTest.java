@@ -47,7 +47,7 @@ class CoreOnDataCopyTest {
         CoreFixture.insert(db, 8, "auto", "routed");
         CoreFixture.insert(db, 9, "homelab", "refused", "parent", "8", "ended", old);
         CoreFixture.insert(db, 10, "homelab", "cancelled", "parent", "8", "after_task", "9", "ended", old, "note",
-                "niet gestart: de voorgaande taak #9 was geweigerd");
+                "not started: the previous task #9 was refused");
         CoreFixture.insert(db, 11, "homelab", "pr_open", "pr_number", "12", "conflicts", "1");
         JobRuns runs = new JobRuns(db);
         runs.setLastDue("daily", "2026-11-10T10:00:00+00:00");

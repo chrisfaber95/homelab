@@ -12,7 +12,7 @@ export async function submitForm(path: string, fields: Record<string, string>, e
       body: new URLSearchParams({ csrf: await csrfToken(), ...fields }),
     });
   } catch (ex) {
-    error.replaceChildren(`mislukt: ${(ex as Error).message}`);
+    error.replaceChildren(`failed: ${(ex as Error).message}`);
     return;
   }
   if (next && (res.type === "opaqueredirect" || res.status === 303)) {
@@ -24,5 +24,5 @@ export async function submitForm(path: string, fields: Record<string, string>, e
     return;
   }
   const data = await res.json().catch(() => ({}));
-  error.replaceChildren((data as { error?: string }).error || `mislukt (HTTP ${res.status})`);
+  error.replaceChildren((data as { error?: string }).error || `failed (HTTP ${res.status})`);
 }

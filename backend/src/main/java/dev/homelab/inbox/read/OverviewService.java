@@ -46,10 +46,10 @@ public class OverviewService {
     private static final double TL_NOW = 70.0; // the last 24 hours get 30% of the width
     private static final Duration STALE_CHECK = Duration.ofMinutes(10); // the monitor runs every 2 minutes
 
-    private static final Map<String, String> RUN_NL = Map.of("queued", "in de rij", "running", "bezig", "ok", "ok",
-            "failed", "mislukt", "held", "wacht op limiet", "question", "vraag", "pr", "PR", "capped",
-            "gestopt bij limiet", "cancelled", "geannuleerd");
-    private static final Map<String, String> WHO = Map.of("t", "Claude", "r", "Het lokale model", "f", "Forge");
+    private static final Map<String, String> RUN_NL = Map.of("queued", "queued", "running", "running", "ok", "ok",
+            "failed", "failed", "held", "waiting for the limit", "question", "question", "pr", "PR", "capped",
+            "stopped at a limit", "cancelled", "cancelled");
+    private static final Map<String, String> WHO = Map.of("t", "Claude", "r", "The local model", "f", "Forge");
     private static final Map<String, String> TASK_TO_RUN = Map.ofEntries(Map.entry("queued", "queued"),
             Map.entry("running", "running"), Map.entry("waiting", "question"), Map.entry("pr_open", "pr"),
             Map.entry("merged", "pr"), Map.entry("closed", "pr"), Map.entry("answered", "ok"),
@@ -127,7 +127,7 @@ public class OverviewService {
         for (Map<String, Object> r : db.query("SELECT * FROM job_runs WHERE status='running' ORDER BY id")) {
             String kind = InboxDb.str(r, "kind");
             items.add(map("key", "r" + r.get("id"), "title", "Job " + r.get("job"), "what", Jobs.KINDS.getOrDefault(kind, kind),
-                    "repo", "box", "model", "lokaal model (" + settings.conf("LLM_MODEL", "?") + ")",
+                    "repo", "box", "model", "local model (" + settings.conf("LLM_MODEL", "?") + ")",
                     "url", "/run/" + r.get("id"), "cancel", "/run/" + r.get("id") + "/cancel",
                     "started", first(InboxDb.str(r, "started"), InboxDb.str(r, "created"), null)));
         }
@@ -156,23 +156,23 @@ public class OverviewService {
         List<Map<String, Object>> items = live.items();
         String nowPart;
         if (items.isEmpty()) {
-            nowPart = "Niets bezig.";
+            nowPart = "Nothing running.";
         } else if (items.size() == 1 && items.get(0).get("key").toString().startsWith("f")) {
             Map<String, Object> it = items.get(0);
-            String where = Text.truthy(it.get("repo")) ? " aan " + it.get("repo") : "";
-            nowPart = "Forge bouwt" + where + ": " + it.get("what") + ".";
+            String where = Text.truthy(it.get("repo")) ? " on " + it.get("repo") : "";
+            nowPart = "Forge is building" + where + ": " + it.get("what") + ".";
         } else if (items.size() == 1) {
             Map<String, Object> it = items.get(0);
             String who = WHO.getOrDefault(it.get("key").toString().substring(0, 1), "Claude");
-            nowPart = who + " werkt aan " + Text.lowerFirst(it.get("title").toString()) + ".";
+            nowPart = who + " is working on " + Text.lowerFirst(it.get("title").toString()) + ".";
         } else {
-            nowPart = "Bezig: " + Text.joinNl(items.stream().map(i -> Text.lowerFirst(i.get("title").toString())).toList()) + ".";
+            nowPart = "Running: " + Text.joinNl(items.stream().map(i -> Text.lowerFirst(i.get("title").toString())).toList()) + ".";
         }
         if (live.queued() > 0) {
-            nowPart += " " + live.queued() + " in de rij.";
+            nowPart += " " + live.queued() + " queued.";
         }
         Optional<Map.Entry<Instant, String>> next = nextJob(jobFiles);
-        return nowPart + next.map(n -> " Volgende job: " + n.getValue() + ", "
+        return nowPart + next.map(n -> " Next job: " + n.getValue() + ", "
                 + Text.dayTime(n.getKey(), settings.tz(), clock.instant()) + ".").orElse("");
     }
 
@@ -238,22 +238,22 @@ public class OverviewService {
         List<String> warn = h.checks().entrySet().stream().filter(e -> "WARN".equals(asMap(e.getValue()).get("status")))
                 .map(Map.Entry::getKey).sorted().toList();
         if (h.checks().isEmpty()) {
-            return new String[] {"Er is nog geen gezondheidscheck gedraaid.", "attention"};
+            return new String[] {"No health check has run yet.", "attention"};
         }
         if (!fail.isEmpty()) {
-            return new String[] {fail.size() == 1 ? "Eén check faalt: " + fail.get(0) + "."
-                    : fail.size() + " checks falen: " + Text.joinNl(fail) + ".", "bad"};
+            return new String[] {fail.size() == 1 ? "One check fails: " + fail.get(0) + "."
+                    : fail.size() + " checks fail: " + Text.joinNl(fail) + ".", "bad"};
         }
         Instant now = clock.instant();
         if (h.last() != null && !h.last().isEmpty() && Duration.between(Text.ts(h.last()), now).compareTo(STALE_CHECK) > 0) {
-            return new String[] {"De bewaking heeft sinds " + Text.dayTime(Text.ts(h.last()), settings.tz(), now)
-                    + " niet gecontroleerd.", "attention"};
+            return new String[] {"The monitor hasn't checked since " + Text.dayTime(Text.ts(h.last()), settings.tz(), now)
+                    + ".", "attention"};
         }
         if (!warn.isEmpty()) {
-            return new String[] {warn.size() == 1 ? "Eén check vraagt aandacht: " + warn.get(0) + "."
-                    : warn.size() + " checks vragen aandacht: " + Text.joinNl(warn) + ".", "attention"};
+            return new String[] {warn.size() == 1 ? "One check needs attention: " + warn.get(0) + "."
+                    : warn.size() + " checks need attention: " + Text.joinNl(warn) + ".", "attention"};
         }
-        return new String[] {"Alles in orde.", "ok"};
+        return new String[] {"All fine.", "ok"};
     }
 
     private static String changeText(Map<String, Object> c) {
@@ -331,7 +331,7 @@ public class OverviewService {
                         break;
                     }
                     marks.add(map("x", tlX(t, now), "status", "plan", "link", "/job/" + name,
-                            "label", "gepland " + Text.dayTime(t, tz, now)));
+                            "label", "planned " + Text.dayTime(t, tz, now)));
                 }
             }
             String state = job == null ? "deleted" : !job.ok() ? "error" : job.paused() ? "paused" : "active";

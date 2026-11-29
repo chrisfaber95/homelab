@@ -23,7 +23,7 @@ final class Share {
                 Files.setPosixFilePermissions(dir.resolve(f), PosixFilePermissions.fromString("rw-r-----"));
             }
         } catch (IOException e) {
-            throw new IllegalStateException("prompt schrijven mislukt: " + e.getMessage(), e);
+            throw new IllegalStateException("writing the prompt failed: " + e.getMessage(), e);
         }
     }
 

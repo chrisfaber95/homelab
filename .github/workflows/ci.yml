@@ -2,6 +2,9 @@
 name: ci
 on:
   pull_request:
+  # homelab-deploy deploys a commit on main only after its CI is green (H-030): CI must run on main too.
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:

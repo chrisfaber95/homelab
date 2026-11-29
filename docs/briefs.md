@@ -70,13 +70,16 @@ kit is in the repo and a new build doesn't add it twice.
   `PLAN_MAX_TASKS` tasks, each with its own acceptance criteria and optionally `after`. A brief that needs more
   sets `max_tasks: N` in its frontmatter (`max_tasks: 0`: no limit), as the inbox migration briefs do. Criteria only you can check
   (hardware, a browser check) are listed on the build as "Needs you". If the brief is unclear, it asks one question
-  on the page, like any inbox task.
+  on the page, like any inbox task. Tasks don't overlap: no two change the same file unless one comes `after` the
+  other, and a change's docs go in the task that makes it (after H-029, where one task also did the docs task's work).
 - **CI first**: each repo's profile says whether its main has a GitHub Actions workflow. A repo without one (a new
   project always) gets CI in its first task, usually the scaffold: a workflow that runs lint, typecheck, tests and
   build on every pull request, with that as one of the task's criteria. The repo's other tasks come `after` it, so
   their PRs are checked by CI and 🧪 criteria don't have to wait for you. That first task is reviewed like any other.
-- Each task is a normal inbox task: same queue, limits, auto mode and PR. It gets the full brief as context; its PR
-  shows only the task and criteria (the product repo is private, the target repo may be public).
+- Each task is a normal inbox task: same queue, limits, auto mode and PR. It gets the full brief as context only, plus
+  a list of the build's other tasks (repo and first sentence) and the instruction to leave their work to them and say
+  so if it can't do without it. Its PR shows only the task and criteria (the product repo is private, the target repo
+  may be public).
 - A task with `after` starts only when its predecessor's PR is **merged**, so it builds on that code. If the
   predecessor fails, is refused or its PR is closed, the task doesn't start, until you merge that PR anyway or mark
   the predecessor as fine (`docs/inbox.md`).
@@ -98,6 +101,9 @@ large scaffold PR is still reviewed on its code.
 - After that, or when everything passes, you get the notification with the verdict. The verdict is also on the task
   page. Your own PR comments send the task back as always; the reviewer checks every new push again but sends it back
   automatically only once.
+- The reviewer also lists changes outside the task (serving none of its criteria, e.g. another task's work) under
+  "⚠️ Outside this task" in its comment and in the verdict. That is a note, not a ❌: it never sends the task back and
+  doesn't stop a "build without me" merge.
 - The reviewer's comments carry `<!-- homelab-inbox review -->` and never trigger a round themselves.
 
 ## Build without me

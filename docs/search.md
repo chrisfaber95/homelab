@@ -247,7 +247,7 @@ looks up the caller (`search`), tier and backend of that request and stores them
 called the router). A second click on the same answer returns the first feedback. A search service that is down gives
 a visible error with status 502, not an empty list. Settings: `SEARCH_URL` and `ROUTER_URL` in `config/inbox.conf`
 (loopback). Code: `backend/.../proxy/SearchController.java`, the Search page `frontend/src/pages/search.ts` and
-`backend/src/main/ui-web/app.css`. Tests: `ProxyControllersTest` (Java).
+`frontend/src/styles/_search.scss`. Tests: `ProxyControllersTest` (Java).
 
 ### Exposure check
 

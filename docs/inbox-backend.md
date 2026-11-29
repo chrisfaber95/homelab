@@ -3,7 +3,7 @@
 > **H-028 X2:** the Python inbox (`bin/homelab-inbox`, `bin/homelab_inbox/`, `web/`, the unit `homelab-inbox.service`, the Python
 > facade and the import scripts `conversation-import.sh`, `memory-import.sh`, `jobs-import.sh`) has been removed; the backend is the
 > inbox and owns 8105 and 8121. Paragraphs below that speak of "the Python inbox", its modules or those scripts describe how the
-> migration ran (H-023 to H-027) and are history. The stylesheet and fonts moved from `web/` to `backend/src/main/ui-web/`.
+> migration ran (H-023 to H-027) and are history. The stylesheet and fonts are built by the frontend (`frontend/src/styles/`, H-029).
 
 The Spring Boot backend (`backend/`, task B1) runs on the box beside the old Python inbox, as the systemd service
 `homelab-inbox-backend`. It answers `GET /api/backend/health` and, since H-024 M1 and M2, the overview, live, log, skills and memory reads
@@ -220,7 +220,7 @@ freshly imported compares stale data and means nothing.
 
 - **Routes.** The GET operations of `backend/openapi.yaml` (the H-020 C1 contract; needs `python3-yaml`).
   `backend/parity/parity.json` adds what the spec cannot say: `examples` (a real id for each `{param}` path; without one
-  the route is skipped), `exclude` (`/static/*`, `/api/session`: differ on purpose), `skip`, and `ignore` (JSON keys
+  the route is skipped), `exclude` (`/api/session`: differs on purpose), `skip`, and `ignore` (JSON keys
   that legitimately differ, for all routes under `*` or per spec path; `a.b` means the key `b` inside `a`).
 - **Result per route.** `OK`, `DIFF` (with a unified diff of the normalized answers, `-` Python, `+` Java) or `SKIP`.
   Java answering 404 or 501 where Python does not means *not implemented yet*: skipped, not a failure. Today that is
@@ -1030,22 +1030,21 @@ product repo. Nothing forwards to these routes yet; tests: `BriefControllerTest`
 
 ## The built UI in Java (H-028 W5a)
 
-`UiController` serves what `ported_index`, `dist_asset` and the `/static/` route of `server.py` serve:
+`UiController` serves what `ported_index` and `dist_asset` of `server.py` served:
 
 | Route | Answer |
 |---|---|
 | `/`, `/memory`, `/search`, `/skills`, `/ssh` | `frontend/dist/index.html`, or the 503 page "De frontend is niet gebouwd" without a build |
 | `/memory/e/{id}` | the same index, only for an entry that exists (else the 404 page) |
 | `/app/*` | a built asset of `frontend/dist` (Vite `base` is `/app/`), `Cache-Control: private, max-age=3600`; never outside `dist` |
-| `/static/{name}.(css\|js\|woff2)`, `/static/fonts/{name}.(css\|js\|woff2)` | the stylesheet and fonts of `backend/src/main/ui-web/`, `max-age=86400` |
 
 `/taken`, `/task/{id}`, `/jobs`, `/job/*`, `/draft/*`, `/run/*`, `/research` and `/briefs*` were already Java's
 (W2, W3) and use the same index. All pages sit behind the front door like every route.
 
 **One build.** `cd backend && ./mvnw -Pui package` runs `npm ci --ignore-scripts` and `npm run build` in `frontend/`
-and puts `frontend/dist` in the jar under `ui/dist/`; `backend/src/main/ui-web/` goes in under `ui/web/` in every build. Without `-Pui`
+and puts `frontend/dist` in the jar under `ui/dist/`; the stylesheet and fonts are part of `frontend/dist`. Without `-Pui`
 (CI, `verify`, the tests) there is no npm step and no `ui/dist/`. At run time the directories are, in this order:
-`FRONTEND_DIST` / `WEB_DIR` (env), else `frontend/dist` / `web` next to the installed config directory
+`FRONTEND_DIST` (env), else `frontend/dist` next to the installed config directory
 (`/usr/local/lib/homelab/`, where `scripts/21-inbox.sh` installs them) when they have a build, else the copy inside the
 jar (unpacked once to a temp directory; the unit has `PrivateTmp`).
 
@@ -1058,7 +1057,7 @@ The second tailnet connector is described below (W5b); the kitt gate is describe
 - build the jar with `-Pui` (`scripts/27-backend.sh` runs no npm today; add the npm step with the same throwaway-user
   rules, or keep installing `frontend/dist` through `21-inbox.sh`: both work, the directory wins over the jar);
 - a unit for staging or the cut-over: `BACKEND_HOST=100.85.70.34` (the tailnet address) with `BACKEND_PORT=<port>` (8105 at the
-  cut-over), `INBOX_FRONT_DOOR_ENABLED=true` (`inbox.front-door.enabled`), `CORE_EFFECTS` and `CORE_SCHEDULER_ENABLED`; `FRONTEND_DIST`/`WEB_DIR` only when not
+  cut-over), `INBOX_FRONT_DOOR_ENABLED=true` (`inbox.front-door.enabled`), `CORE_EFFECTS` and `CORE_SCHEDULER_ENABLED`; `FRONTEND_DIST` only when not
   using the jar's copy; the existing ufw rule for `8100:8199` on `tailscale0` covers a port in that range;
 - the tailnet address is the second connector's job (below): `BACKEND_HOST` stays loopback, so the doors (chat, kitt) stay
   reachable on loopback only.

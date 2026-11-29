@@ -14,8 +14,8 @@ something essential is missing, state your assumption and return the question.
 1. Read `CLAUDE.md` and `docs/architecture/inbox-split.md` (the target architecture and the API contract). The
    frontend lives in `frontend/`; the backend (Java, Spring Boot) never renders HTML.
 2. Every page is built in `frontend/` and served by the Java inbox (the Python pages are gone since H-028 X2).
-3. Match what is there: naming, folder layout, the existing look (`backend/src/main/ui-web/app.css`, fonts in
-   `backend/src/main/ui-web/fonts`). For visual
+3. Match what is there: naming, folder layout, the existing look (SCSS in `frontend/src/styles/`, fonts in
+   `frontend/src/styles/fonts`). For visual
    decisions, load the `frontend-design` skill. To test a page in a real browser, load `webapp-testing`.
 
 ## Rules

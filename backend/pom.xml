@@ -76,11 +76,6 @@
       <resource>
         <directory>src/main/resources</directory>
       </resource>
-      <resource>
-        <!-- H-028 W5a: the stylesheet and fonts the inbox serves under /static/, inside the jar (ui/web/). -->
-        <directory>src/main/ui-web</directory>
-        <targetPath>ui/web</targetPath>
-      </resource>
     </resources>
     <plugins>
       <plugin>
@@ -110,10 +105,6 @@
         <resources>
           <resource>
             <directory>src/main/resources</directory>
-          </resource>
-          <resource>
-            <directory>src/main/ui-web</directory>
-            <targetPath>ui/web</targetPath>
           </resource>
           <resource>
             <directory>../frontend/dist</directory>

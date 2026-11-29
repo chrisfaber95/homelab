@@ -9,22 +9,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The built UI (H-028 W5a), as {@code ported_index}, {@code dist_asset} and the {@code /static/} route of
- * {@code server.py}: {@code /}, {@code /memory}, {@code /memory/e/{id}}, {@code /search}, {@code /skills} and
+ * The built UI (H-028 W5a), as {@code ported_index} and {@code dist_asset} of {@code server.py}: {@code /}, {@code /memory}, {@code /memory/e/{id}}, {@code /search}, {@code /skills} and
  * {@code /ssh} answer {@code frontend/dist/index.html} (503 while the build is missing); {@code /app/*} are the built
- * assets and {@code /static/*} the stylesheet and fonts of {@code backend/src/main/ui-web/}. The other pages (tasks, jobs, drafts, runs,
+ * assets (stylesheet and fonts included, H-029). The other pages (tasks, jobs, drafts, runs,
  * research, briefs) are in their own controllers and use the same {@link TaskController#index()}.
  */
 @RestController
 public class UiController {
 
-    private static final Pattern STATIC = Pattern.compile("(?:fonts/)?[A-Za-z0-9-]+\\.(css|js|woff2)");
     private static final Map<String, String> TYPES = Map.ofEntries(Map.entry("html", "text/html"),
             Map.entry("css", "text/css"), Map.entry("js", "text/javascript"), Map.entry("mjs", "text/javascript"),
             Map.entry("json", "application/json"), Map.entry("map", "application/json"), Map.entry("svg", "image/svg+xml"),
@@ -58,13 +55,6 @@ public class UiController {
     public ResponseEntity<byte[]> asset(HttpServletRequest request) {
         String rest = URLDecoder.decode(request.getRequestURI().substring("/app/".length()), StandardCharsets.UTF_8);
         return file(conf.frontendDist(), rest, "private, max-age=3600");
-    }
-
-    /** The stylesheet, script and fonts of {@code backend/src/main/ui-web/}, only the plain names Python allows. */
-    @GetMapping({"/static/{name:[A-Za-z0-9-]+\\.(?:css|js|woff2)}", "/static/fonts/{name:[A-Za-z0-9-]+\\.(?:css|js|woff2)}"})
-    public ResponseEntity<byte[]> stat(HttpServletRequest request) {
-        String rest = request.getRequestURI().substring("/static/".length());
-        return STATIC.matcher(rest).matches() ? file(conf.webDir(), rest, "private, max-age=86400") : missing();
     }
 
     private static ResponseEntity<byte[]> file(Path dir, String rest, String cache) {

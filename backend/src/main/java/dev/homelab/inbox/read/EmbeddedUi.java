@@ -9,9 +9,9 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 /**
  * The built UI inside the jar (H-028 W5a): the Maven profile {@code ui} puts {@code frontend/dist} under
- * {@code ui/dist/} and the stylesheet and fonts ({@code backend/src/main/ui-web/}) under {@code ui/web/} on the classpath. The servlet
+ * {@code ui/dist/} on the classpath. The servlet
  * code reads plain directories, so the first call copies them to a private temp directory (the unit has
- * {@code PrivateTmp}). Without {@code ui/} in the jar (a plain {@code package}, the tests) both are {@code null}.
+ * {@code PrivateTmp}). Without {@code ui/} in the jar (a plain {@code package}, the tests) it is {@code null}.
  */
 final class EmbeddedUi {
 
@@ -22,10 +22,6 @@ final class EmbeddedUi {
 
     static Path dist() {
         return sub("dist");
-    }
-
-    static Path web() {
-        return sub("web");
     }
 
     private static Path sub(String name) {

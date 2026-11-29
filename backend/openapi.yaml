@@ -55,28 +55,6 @@ tags:
   - {name: chat door, description: "Discord bot, loopback, bearer token"}
   - {name: kitt door, description: "kitt adapter, loopback, header and peer uid"}
 paths:
-  # ------------------------------------------------------------------------------------------------ static
-  /static/{file}:
-    x-code: ["/static/((?:fonts/)?[A-Za-z0-9-]+\\.(css|js|woff2))"]
-    get:
-      tags: [page]
-      summary: A file from web/ (css, js, woff2)
-      x-access: page
-      description: |
-        Matches `/static/((?:fonts/)?[A-Za-z0-9-]+\.(css|js|woff2))` on `url.path`; the file is `web/<group 1>`.
-        If the file does not exist the handler does NOT answer here: it falls through the remaining routes and ends in
-        the generic 404 page.
-      parameters:
-        - {name: file, in: path, required: true, schema: {type: string}, description: "e.g. app.css, app.js, fonts/x.woff2"}
-      responses:
-        "200":
-          description: "The file. `Cache-Control: private, max-age=86400`."
-          content:
-            text/css; charset=utf-8: {schema: {type: string}}
-            text/javascript; charset=utf-8: {schema: {type: string}}
-            font/woff2: {schema: {type: string, format: binary}}
-        "403": {$ref: "#/components/responses/PageForbidden"}
-        "404": {$ref: "#/components/responses/PageNotFound"}
   # ------------------------------------------------------------------------------------------------ machine (page access)
   /api/session:
     x-code: ["/api/session"]

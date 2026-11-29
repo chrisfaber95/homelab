@@ -30,7 +30,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The built UI over real HTTP (H-028 W5a): the pages from {@code frontend/dist}, {@code /app/*} and {@code /static/*}, the
+ * The built UI over real HTTP (H-028 W5a): the pages from {@code frontend/dist}, {@code /app/*}, the
  * Java counterpart of the page and static tests in {@code tests/test_inbox_routes.py}. The config directory sits in a
  * temp directory, so {@code DIR/frontend/dist} and {@code DIR/web} are the installed layout the defaults point at.
  */
@@ -201,32 +201,15 @@ class UiControllerTest {
     }
 
     @Test
-    void staticFilesAreTheStylesheetAndFontsOfWeb() throws Exception {
-        Path web = DIR.resolve("web");
-        Files.createDirectories(web.resolve("fonts"));
-        Files.writeString(web.resolve("app.css"), "body{color:red}");
-        Files.write(web.resolve("fonts/space-grotesk.woff2"), new byte[] {1, 2, 3});
-        Files.writeString(web.resolve("notes.txt"), "no");
-        Reply css = get("/static/app.css");
-        assertThat(css.status()).isEqualTo(200);
-        assertThat(css.header("Content-Type")).isEqualTo("text/css;charset=utf-8");
-        assertThat(css.header("Cache-Control")).isEqualTo("private, max-age=86400");
-        assertThat(css.body()).isEqualTo("body{color:red}");
-        Reply font = get("/static/fonts/space-grotesk.woff2");
-        assertThat(font.status()).isEqualTo(200);
-        assertThat(font.header("Content-Type")).isEqualTo("font/woff2");
-        assertThat(get("/static/notes.txt").status()).isEqualTo(404); // the extension is not on the list
-        assertThat(get("/static/nothing.css").status()).isEqualTo(404);
-        assertThat(get("/static/..%2Fsecret.css").status()).isIn(400, 404);
-        assertThat(get("/static/fonts/..%2Fapp.css").status()).isIn(400, 404);
-        assertThat(get("/static/").status()).isEqualTo(404);
+    void thereIsNoStaticRouteAnyMore() throws Exception {
+        assertThat(get("/static/app.css").status()).isEqualTo(404);
+        assertThat(get("/static/fonts/space-grotesk.woff2").status()).isEqualTo(404);
     }
 
     @Test
-    void theStylesheetAlsoComesFromTheJarWhenNoDirectoryHasIt() throws Exception {
-        // an empty installed layout: Settings falls back to ui/web on the classpath (the pom copies web/ there)
-        var settings = new dev.homelab.inbox.read.Settings(Files.createTempDirectory("empty").resolve("config"), java.util.Map.of());
-        assertThat(settings.webDir().resolve("app.css")).isRegularFile();
-        assertThat(settings.webDir().resolve("fonts")).isDirectory();
+    void theNotFoundPageIsStyledWithoutALinkedStylesheet() throws Exception {
+        Reply r = get("/static/app.css");
+        assertThat(r.status()).isEqualTo(404);
+        assertThat(r.body()).contains("niet gevonden").contains("<style>").doesNotContain("rel=\"stylesheet\"");
     }
 }

@@ -54,7 +54,7 @@ wijzigingen. Stijl: `frontend/src/styles/` (SCSS); de pagina's zijn TypeScript (
 `package.json` and `package-lock.json`. Its types come from `backend/openapi.yaml` (`src/api/schema.d.ts`, generated).
 Every page is ported (H-022): `src/pages/` has one file per page (overview, jobs, job, tasks, task, briefs, memory, skills, search, ssh), each reading its JSON endpoint from `backend/openapi.yaml`.
 `src/main.ts` picks the page by path, `src/shell.ts` draws the header with the tabs, `src/format.ts` has the Dutch time
-texts (tests in `format.test.ts`). The stylesheet is SCSS in `frontend/src/styles/` (`app.scss` pulls in one partial per part of the page, in cascade order; the breakpoints are variables in `_breakpoints.scss`), the fonts are in `frontend/src/styles/fonts/`. `main.ts` imports it, so the Vite build emits a hashed CSS file and fonts under `/app/assets/`. The backend's own copy in `backend/src/main/ui-web/` (`/static/`) is only used by its error pages until H-029 removes it.
+texts (tests in `format.test.ts`). The stylesheet is SCSS in `frontend/src/styles/` (`app.scss` pulls in one partial per part of the page, in cascade order; the breakpoints are variables in `_breakpoints.scss`), the fonts are in `frontend/src/styles/fonts/`. `main.ts` imports it, so the Vite build emits a hashed CSS file and fonts under `/app/assets/`. The backend holds no styling and has no `/static/` route; the pages it renders itself (404, a refused form, "De frontend is niet gebouwd") carry a small inline `<style>` (`ErrorPage.STYLE`), tested in `ErrorPageTest`.
 Vite builds with `base: "/app/"` (the inbox serves the build under `/app/`).
 
 npm scripts (run in `frontend/`, install with `npm ci --ignore-scripts`):

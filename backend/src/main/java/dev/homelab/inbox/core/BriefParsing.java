@@ -48,7 +48,8 @@ public final class BriefParsing {
                         Map<String, Object> build, Object maxTasks, String project, String path, String text) {}
 
     /** One task of a plan; {@code after} is the key of an earlier task, or "". */
-    public record PlannedTask(String key, String repo, String text, List<String> criteria, String after) {}
+    /** {@code title}: what the task does, in at most 70 characters; the task's name on the page and in the PR title. */
+    public record PlannedTask(String key, String repo, String title, String text, List<String> criteria, String after) {}
 
     /** The planner's answer: a question, or tasks and the criteria no task can deliver. */
     public record Plan(String question, List<PlannedTask> tasks, List<String> manual) {
@@ -216,7 +217,11 @@ public final class BriefParsing {
                 throw new IllegalArgumentException("the planner gave two tasks with the same id");
             }
             String after = text(it.get("after"));
-            out.add(new PlannedTask(key, repo, cut(body, 6000), crit.subList(0, Math.min(20, crit.size())),
+            String title = text(it.get("title")).strip().replaceAll("\\s+", " ");
+            if (title.isEmpty()) {
+                title = body.lines().findFirst().orElse("").strip();
+            }
+            out.add(new PlannedTask(key, repo, cut(title, 70), cut(body, 6000), crit.subList(0, Math.min(20, crit.size())),
                     seen.contains(after) ? after : ""));
             seen.add(key);
             i++;

@@ -62,7 +62,7 @@ class TailnetAccessTest {
         assertThat(access.owner()).isEqualTo(OWNER);
         for (String own : new String[] {"100.85.70.34", "fd7a::1", "127.0.0.1", "::1", "::ffff:127.0.0.1"}) {
             assertThat(access.allowed(own).allowed()).as(own).isFalse();
-            assertThat(access.allowed(own).who()).isEqualTo("niet vanaf de box zelf");
+            assertThat(access.allowed(own).who()).isEqualTo("not from the box itself");
         }
         assertThat(asked).isEmpty();
     }

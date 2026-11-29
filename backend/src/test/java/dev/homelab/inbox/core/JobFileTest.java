@@ -26,17 +26,17 @@ class JobFileTest {
 
     @Test // research Format.test_bad_mode_local_model_and_mode_elsewhere_are_errors
     void aBadModeALocalModelAndAModeElsewhereAreErrors() {
-        assertThatThrownBy(() -> JobFixture.research("mode: slow\n")).hasMessageContaining("mode moet");
+        assertThatThrownBy(() -> JobFixture.research("mode: slow\n")).hasMessageContaining("mode must");
         assertThatThrownBy(() -> JobFixture.parse("x", JobFixture.RESEARCH_FILE.formatted("").replace("model: claude", "model: local")))
-                .hasMessageContaining("op Claude");
+                .hasMessageContaining("on Claude");
         assertThatThrownBy(() -> JobFixture.parse("x", "---\nschedule: '0 7 * * *'\nkind: box-report\nmodel: local\nmode: deep\n---\nhi\n"))
-                .hasMessageContaining("alleen voor kind: research");
+                .hasMessageContaining("only applies to kind: research");
     }
 
     @Test // research Format.test_reserved_name
     void theNameResearchIsReserved() {
         assertThatThrownBy(() -> JobFixture.parse("research", JobFixture.RESEARCH_FILE.formatted("")))
-                .hasMessageContaining("naam research");
+                .hasMessageContaining("name research");
     }
 
     @Test // research Format.test_report_needs_no_nothing_marker_to_deliver
@@ -64,7 +64,7 @@ class JobFileTest {
 
     @Test // delivery Format.test_unknown_value_is_an_error
     void anUnknownDeliveryIsAnError() {
-        assertThatThrownBy(() -> report("deliver: mail\n", JobFixture.NOTHING)).hasMessageContaining("deliver moet");
+        assertThatThrownBy(() -> report("deliver: mail\n", JobFixture.NOTHING)).hasMessageContaining("deliver must");
     }
 
     @Test // delivery Format.test_delivering_job_must_define_nothing_to_report

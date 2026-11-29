@@ -92,7 +92,7 @@ class LiveEffectsTest {
         @Override
         public List<String> learned(List<String[]> blocks, String source, String link, String labelLower) {
             blocks.forEach(b -> calls.add("learned " + String.join("|", b) + " from " + source + " " + link));
-            return List.of("1 item(s) in het geheugen bewaard");
+            return List.of("1 item(s) saved to memory");
         }
 
         @Override
@@ -154,14 +154,14 @@ class LiveEffectsTest {
     @Test
     void notifySendsOneNtfyPostAndKeepsTheFullTextInTheConversation() {
         String body = "x".repeat(500);
-        fx.notify("Inbox 5 mislukt", body, "http://h/task/5");
-        assertThat(notes).containsExactly("notification Inbox 5 mislukt\n" + body);
+        fx.notify("Inbox 5 failed", body, "http://h/task/5");
+        assertThat(notes).containsExactly("notification Inbox 5 failed\n" + body);
         Command c = runner.commands.get(0);
         assertThat(c.args()).startsWith("curl").contains("http://127.0.0.1:8102/");
         assertThat(String.join(" ", c.args())).doesNotContain("ntfy-faketoken");
         assertThat(c.stdin()).contains("Bearer ntfy-faketoken");
         String data = c.args().get(c.args().indexOf("--data-binary") + 1);
-        assertThat(data).contains("\"title\":\"Inbox 5 mislukt\"", "\"priority\":4", "\"label\":\"Openen\"")
+        assertThat(data).contains("\"title\":\"Inbox 5 failed\"", "\"priority\":4", "\"label\":\"Open\"")
                 .contains("x".repeat(300)).doesNotContain("x".repeat(301));
     }
 
@@ -204,7 +204,7 @@ class LiveEffectsTest {
     void pushRefusesABundleWithAnotherRefAndNothingIsPushed() {
         runner.answer = c -> String.join(" ", c.args()).contains("list-heads")
                 ? new Finished(0, "deadbeef refs/heads/main\n", "", false) : new Finished(0, "x y\n", "", false);
-        assertThatThrownBy(() -> fx.push(9, tmp.resolve("repos/homelab").toString())).hasMessageContaining("iets anders");
+        assertThatThrownBy(() -> fx.push(9, tmp.resolve("repos/homelab").toString())).hasMessageContaining("something other");
         assertThat(String.join("\n", runner.joined())).doesNotContain(" push ");
     }
 
@@ -236,9 +236,9 @@ class LiveEffectsTest {
         CoreFixture.insert(db, 11, "homelab", "running");
         new TaskStore(db, new CoreFixture.MutableClock("2026-11-26T10:00:00Z")).update(11, TaskStore.fields("session", "5b1c1d3e-0000-4000-8000-000000000000"));
         Task t = new TaskStore(db, new CoreFixture.MutableClock("2026-11-26T10:00:00Z")).get(11).orElseThrow();
-        fx.writePrompt(t, "Taak voor de repo homelab:\n\nx");
-        assertThat(Files.readString(tmp.resolve("share/11/system.txt"))).contains("Je werkt voor de homelab-inbox")
-                .contains("repo homelab op branch inbox/11");
+        fx.writePrompt(t, "Task for the repo homelab:\n\nx");
+        assertThat(Files.readString(tmp.resolve("share/11/system.txt"))).contains("You work for the homelab inbox")
+                .contains("repo homelab on branch inbox/11");
         runner.lines.addAll(List.of("{\"event\":\"log\",\"kind\":\"info\",\"text\":\"hoi ghp_abcdefghijklmnopqrstuvwxyz\"}",
                 "{\"event\":\"turn\",\"turns\":1}", "not json",
                 "{\"event\":\"result\",\"raw\":{\"result\":\"KLAAR: ok\",\"is_error\":false,\"permission_denials\":[1,2]}}"));
@@ -256,14 +256,14 @@ class LiveEffectsTest {
     void aRoundWithoutAResultFailsWithClaudesStderr() throws Exception {
         CoreFixture.insert(db, 12, "homelab", "running");
         runner.answer = c -> new Finished(1, "", "boem", false);
-        assertThatThrownBy(() -> fx.stream(12, "new")).hasMessage("Claude stopte zonder resultaat: boem");
+        assertThatThrownBy(() -> fx.stream(12, "new")).hasMessage("Claude stopped without a result: boem");
     }
 
     @Test
     void aRoundThatRunsOutOfTimeIsCappedWithTheMinutes() throws Exception {
         CoreFixture.insert(db, 13, "homelab", "running");
         runner.answer = c -> new Finished(143, "", "", true);
-        assertThat(fx.stream(13, "new").capped()).isEqualTo("30 minuten");
+        assertThat(fx.stream(13, "new").capped()).isEqualTo("30 minutes");
     }
 
     // ---- the router, planner and reviewer ----------------------------------------------------------------------------
@@ -291,11 +291,11 @@ class LiveEffectsTest {
     @Test
     void aRouterThatTimesOutOrGivesNoResultIsAnError() {
         runner.answer = c -> new Finished(143, "", "", true);
-        assertThat(fx.route(21, "s", "p")).isEqualTo(new Effects.RouteAnswer("", true, "de router duurde langer dan 300 s"));
+        assertThat(fx.route(21, "s", "p")).isEqualTo(new Effects.RouteAnswer("", true, "the router took longer than 300 s"));
         runner.answer = c -> new Finished(1, "geen json\n", "boem\n", false);
         assertThat(fx.route(21, "s", "p")).isEqualTo(new Effects.RouteAnswer("", true, "boem"));
         runner.answer = c -> new Finished(1, "", "", false);
-        assertThat(fx.route(21, "s", "p").stderr()).isEqualTo("de route-runner gaf geen resultaat");
+        assertThat(fx.route(21, "s", "p").stderr()).isEqualTo("the route runner gave no result");
     }
 
     @Test
@@ -321,7 +321,7 @@ class LiveEffectsTest {
         assertThat(fx.draft(7, "s", "p").text()).isNull();
         assertThat(fx.draft(7, "s", "p").error()).contains("300");
         runner.answer = c -> new Finished(0, "{\"event\":\"result\",\"is_error\":false,\"text\":\"geen blok\"}\n", "", false);
-        assertThat(fx.draft(7, "s", "p").error()).isEqualTo("Claude gaf geen job-bestand terug");
+        assertThat(fx.draft(7, "s", "p").error()).isEqualTo("Claude gave no job file back");
         assertThat(tmp.resolve("share/d7")).doesNotExist();
     }
 
@@ -373,7 +373,7 @@ class LiveEffectsTest {
     @Test
     void theHandoffBranchIsForcePushedAndMainRestoredEvenWhenThePushFails() throws Exception {
         haveClone("product");
-        runner.answer = c -> new Finished(String.join(" ", c.args()).contains(" push ") ? 1 : 0, "", "geweigerd", false);
+        runner.answer = c -> new Finished(String.join(" ", c.args()).contains(" push ") ? 1 : 0, "", "refused", false);
         assertThatThrownBy(() -> fx.pushBranch("handoff/H-1", Map.of("a.md", "x"), "m")).hasMessageContaining("git push");
         String all = String.join("\n", runner.joined());
         assertThat(all).contains("checkout --quiet -B handoff/H-1 origin/main", "push --quiet --force origin HEAD:refs/heads/handoff/H-1");
@@ -477,6 +477,20 @@ class LiveEffectsTest {
 
     // ---- memory and skills -------------------------------------------------------------------------------------------
 
+    /** new (2026-11-29): MEMORY: blocks in English are saved under the store's own words (voorkeur, feit, algemeen) */
+    @Test
+    void englishMemoryBlocksAreSavedLikeTheDutchOnes() throws Exception {
+        String text = "DONE: ok\n\nMEMORY: preference general kort\nHou het kort.\nMEMORY: fact box poort\nPoort 1.\n"
+                + "\nSKILL-PROPOSAL: x\ndescription: d\nbody";
+        Effects.MemorySteps.MemorySplit split = fx.split(text);
+        assertThat(split.text()).isEqualTo("DONE: ok\n\nSKILL-PROPOSAL: x\ndescription: d\nbody");
+        assertThat(split.blocks()).hasSize(2);
+        CoreFixture.insert(db, 35, "homelab", "answered");
+        fx.afterRound(35, split.blocks());
+        assertThat(memory.calls).contains("learned voorkeur|algemeen|kort|Hou het kort. from Inbox 35 http://homelab:8105/task/35",
+                "learned feit|box|poort|Poort 1. from Inbox 35 http://homelab:8105/task/35");
+    }
+
     @Test
     void geheugenBlocksAreSplitOffTheAnswerAndSavedAfterTheRound() throws Exception {
         String text = "KLAAR: ok\n\nGEHEUGEN: voorkeur algemeen kort\nHou het kort.\nGEHEUGEN: feit box poort\nPoort 1.\n";
@@ -486,9 +500,9 @@ class LiveEffectsTest {
         CoreFixture.insert(db, 31, "homelab", "answered");
         fx.afterRound(31, split.blocks());
         assertThat(memory.calls).contains("learned voorkeur|algemeen|kort|Hou het kort. from Inbox 31 http://homelab:8105/task/31",
-                "history 31 Inbox 31 beantwoord inbox 31: text 31");
+                "history 31 Inbox 31 answered inbox 31: text 31");
         Task t = new TaskStore(db, new CoreFixture.MutableClock("2026-11-26T10:00:00Z")).get(31).orElseThrow();
-        assertThat(t.str("note")).isEqualTo("1 item(s) in het geheugen bewaard");
+        assertThat(t.str("note")).isEqualTo("1 item(s) saved to memory");
         assertThat(t.num("remembered")).isEqualTo(1);
     }
 
@@ -497,15 +511,15 @@ class LiveEffectsTest {
         Files.createDirectories(memory.dir.resolve("geschiedenis/2026-11"));
         Files.writeString(memory.dir.resolve("geschiedenis/2026-11/taak-1.md"), "oud");
         memory.entries.add(Map.of("id", "geschiedenis/2026-11/taak-1", "kind", "geschiedenis", "about", "homelab", "name", "taak-1",
-                "body", "# Oud", "added", "2026-11-01T10:00:00", "changed", "2026-11-01T10:00:00", "status", "gemerged", "link", "http://l"));
+                "body", "# Oud", "added", "2026-11-01T10:00:00", "changed", "2026-11-01T10:00:00", "status", "merged", "link", "http://l"));
         memory.entries.add(Map.of("id", "voorkeuren/algemeen/kort", "kind", "voorkeuren", "about", "algemeen", "name", "kort",
                 "body", "Hou het kort.", "added", "", "changed", "", "status", "", "link", ""));
         CoreFixture.insert(db, 32, "homelab", "queued");
         Task t = new TaskStore(db, new CoreFixture.MutableClock("2026-11-26T10:00:00Z")).get(32).orElseThrow();
         fx.writePrompt(t, "doe iets");
         String system = Files.readString(tmp.resolve("share/32/system.txt"));
-        assertThat(system).contains("Je werkt voor de homelab-inbox", "Geheugen (F-023)", "- [algemeen/kort] Hou het kort.",
-                "- 2026-11-01 gemerged: Oud (http://l)");
+        assertThat(system).contains("You work for the homelab inbox", "Memory (F-023)", "- [general/kort] Hou het kort.",
+                "- 2026-11-01 merged: Oud (http://l)");
         assertThat(Files.readString(tmp.resolve("share/32/geschiedenis/2026-11-taak-1.md"))).isEqualTo("oud");
         assertThat(Files.readString(tmp.resolve("share/32/prompt.txt"))).isEqualTo("doe iets");
     }
@@ -522,7 +536,7 @@ class LiveEffectsTest {
                 "push --quiet https://github.com/chrisfaber95/homelab.git HEAD:refs/heads/skill/mijn-skill-33",
                 "gh pr create --repo chrisfaber95/homelab --title skill: mijn-skill --head skill/mijn-skill-33 --base main");
         assertThat(all).doesNotContain("HEAD:refs/heads/main");
-        assertThat(all).contains("-c user.name=Claude (homelab-inbox) -c user.email=noreply@anthropic.com commit --quiet -m Skill mijn-skill: nieuw (voorstel uit Inbox 33)");
+        assertThat(all).contains("-c user.name=Claude (homelab-inbox) -c user.email=noreply@anthropic.com commit --quiet -m Skill mijn-skill: new (proposed in Inbox 33)");
     }
 
     // ---- what the effects hand back to the core ----------------------------------------------------------------------

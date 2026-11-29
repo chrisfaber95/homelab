@@ -49,14 +49,14 @@ public class MemoryPageController {
         Matcher m = EDIT.matcher(path);
         boolean edit = m.matches();
         if (!path.equals("/memory/add") && !edit) {
-            reply(out, 404, Map.of("error", "Niet gevonden."));
+            reply(out, 404, Map.of("error", "Not found."));
             return;
         }
         Map<String, String> form = new LinkedHashMap<>();
         in.getParameterMap().forEach((k, v) -> form.put(k, v.length == 0 ? "" : v[0]));
         Object who = in.getAttribute(FrontDoorFilter.WHO);
-        String text = "door jou op de pagina vanaf " + (who == null ? "" : who);
-        Author author = new Author(settings.conf("OWNER_GITHUB", "chrisfaber95") + " (via de pagina)", "homelab-inbox@homelab");
+        String text = "by you on the page from " + (who == null ? "" : who);
+        Author author = new Author(settings.conf("OWNER_GITHUB", "chrisfaber95") + " (via the page)", "homelab-inbox@homelab");
         try {
             String location = !edit ? writer.add(form, text, author)
                     : m.group(2).equals("save") ? writer.edit(m.group(1), form, text, author)

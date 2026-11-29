@@ -49,22 +49,22 @@ final class LiveSkills {
                 git.git(repo, "add", "-A");
                 List<String> commit = new ArrayList<>(List.of("-c", "user.name=Claude (homelab-inbox)", "-c",
                         "user.email=noreply@anthropic.com", "commit", "--quiet", "-m",
-                        "Skill " + name + ": " + (exists ? "verbetering" : "nieuw") + " (voorstel uit " + TaskActions.label(t) + ")"));
+                        "Skill " + name + ": " + (exists ? "improvement" : "new") + " (proposed in " + TaskActions.label(t) + ")"));
                 git.git(repo, commit.toArray(String[]::new));
                 // Only to skill/<name>-<id>, never to main.
                 git.git(repo, "push", "--quiet", git.remoteUrl("homelab", slug), "HEAD:refs/heads/" + branch);
             } finally {
                 Share.remove(tmp);
             }
-            Effects.PullRequests.Opened pr = gh.createPr(slug, "skill: " + name + (exists ? " (verbetering)" : ""), branch, "main",
-                    description.strip() + "\n\nVoorgesteld door Claude na " + TaskActions.label(t) + " (" + pageBase + "/task/"
-                            + t.id() + "). Na de merge gebruiken taken en jobs deze skill; zonder merge niet. Claude kan hem niet zelf "
-                            + "mergen.\n\n<!-- homelab-inbox skill -->");
+            Effects.PullRequests.Opened pr = gh.createPr(slug, "skill: " + name + (exists ? " (improvement)" : ""), branch, "main",
+                    description.strip() + "\n\nProposed by Claude after " + TaskActions.label(t) + " (" + pageBase + "/task/"
+                            + t.id() + "). Once merged, tasks and jobs use this skill; until then they don't. Claude can't "
+                            + "merge it itself.\n\n<!-- homelab-inbox skill -->");
             tasks.addSkillPr(name, t.id(), pr.url());
-            notifier.notify("Skill-voorstel: " + name, description.strip(), pr.url());
+            notifier.notify("Skill proposal: " + name, description.strip(), pr.url());
         } catch (IOException | RuntimeException e) {
             log.warn("skill-voorstel {}: {}", name, e.toString());
-            notifier.notify("Skill-voorstel " + name + " mislukt", String.valueOf(e.getMessage()), pageBase + "/task/" + t.id());
+            notifier.notify("Skill proposal " + name + " failed", String.valueOf(e.getMessage()), pageBase + "/task/" + t.id());
         }
     }
 }

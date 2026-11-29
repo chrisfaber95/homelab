@@ -101,18 +101,18 @@ class RouterTest {
     @Test
     void aWrongBlockIsRefusedWithThePythonMessages() {
         Map<String, String> bad = Map.ofEntries(
-                Map.entry("no block at all", "de router gaf geen route-blok terug"),
-                Map.entry("```route\nnot json```", "de router gaf geen geldige JSON terug"),
-                Map.entry("```route\n{\"tasks\":[]}```", "de router gaf geen taken"),
-                Map.entry("```route\n[1]```", "de router gaf geen taken"),
-                Map.entry("```route\n{\"tasks\":[\"x\"]}```", "ongeldige taak van de router"),
+                Map.entry("no block at all", "the router gave no route block"),
+                Map.entry("```route\nnot json```", "the router gave no valid JSON"),
+                Map.entry("```route\n{\"tasks\":[]}```", "the router gave no tasks"),
+                Map.entry("```route\n[1]```", "the router gave no tasks"),
+                Map.entry("```route\n{\"tasks\":[\"x\"]}```", "invalid task from the router"),
                 Map.entry("```route\n{\"tasks\":[{\"repo\":\"nope\",\"text\":\"x\"}]}```",
-                        "de router koos een onbekende repo: nope"),
+                        "the router chose an unknown repo: nope"),
                 Map.entry("```route\n{\"tasks\":[{\"repo\":\"homelab\",\"text\":\"  \"}]}```",
-                        "de router gaf een taak zonder tekst"),
+                        "the router gave a task without text"),
                 Map.entry("```route\n{\"tasks\":[{\"id\":\"a\",\"repo\":\"homelab\",\"text\":\"x\"},"
                         + "{\"id\":\"a\",\"repo\":\"homelab\",\"text\":\"y\"}]}```",
-                        "de router gaf twee taken met hetzelfde id"));
+                        "the router gave two tasks with the same id"));
         bad.forEach((text, message) -> assertThatThrownBy(() -> Router.parseRoute(text, REPOS.keySet()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage(message));
     }
@@ -128,29 +128,29 @@ class RouterTest {
         assertThat(p.status()).isEqualTo("routed");
         assertThat(p.num("rounds")).isEqualTo(1);
         assertThat(p.has("started")).isTrue();
-        assertThat(fakes.prompts).containsExactly("Bericht van de gebruiker:\n\nfix the port and write docs");
-        assertThat(fakes.systems.get(0)).contains("hooguit 3 taken").contains("{\"vraag\": \"één korte vraag\"}");
+        assertThat(fakes.prompts).containsExactly("Message from the user:\n\nfix the port and write docs");
+        assertThat(fakes.systems.get(0)).contains("at most 3 tasks").contains("{\"question\": \"one short question\"}");
         List<Task> kids = store.children(1);
         assertThat(kids).extracting(Task::repo).containsExactly("homelab", "product");
         assertThat(kids).extracting(Task::status).containsOnly("queued");
-        assertThat(kids.get(0).str("text")).isEqualTo("open the port\n\n(Onderdeel van bericht #1, doorgestuurd naar homelab: "
-                + "box. Raak alleen deze repo aan.)");
-        assertThat(kids.get(1).str("text")).contains("geen reden opgegeven");
+        assertThat(kids.get(0).str("text")).isEqualTo("open the port\n\n(Part of message #1, routed to homelab: "
+                + "box. Touch only this repo.)");
+        assertThat(kids.get(1).str("text")).contains("no reason given");
         assertThat(kids.get(0).has("after_task")).isFalse();
         assertThat(kids.get(1).num("after_task")).isEqualTo((int) kids.get(0).id());
         assertThat(kids.get(0).str("session")).isNotEqualTo(kids.get(1).str("session"));
-        assertThat(fakes.calls()).contains("log t1 info router gestart",
-                "log t1 info doorgestuurd naar #" + kids.get(0).id() + " (homelab), #" + kids.get(1).id() + " (product)");
+        assertThat(fakes.calls()).contains("log t1 info router started",
+                "log t1 info routed to #" + kids.get(0).id() + " (homelab), #" + kids.get(1).id() + " (product)");
     }
 
     @Test
     void aQuestionFromTheRouterWaitsForTheUserAndIsNotNotifiedTwice() {
-        fakes.answer = id -> say("{\"vraag\":\"Welke repo?\"}");
+        fakes.answer = id -> say("{\"question\":\"Welke repo?\"}");
         router(3).routeTask(1);
         assertThat(task(1).status()).isEqualTo("waiting");
         assertThat(task(1).str("question")).isEqualTo("Welke repo?");
         assertThat(store.children(1)).isEmpty();
-        assertThat(fakes.calls()).contains("note question task:1", "notify Inbox 1: vraag");
+        assertThat(fakes.calls()).contains("note question task:1", "notify Inbox 1: question");
     }
 
     @Test
@@ -158,8 +158,8 @@ class RouterTest {
         fakes.answer = id -> say("{\"tasks\":[{\"repo\":\"homelab\",\"text\":\"one\"},{\"repo\":\"product\",\"text\":\"two\"}]}");
         router(1).routeTask(1);
         assertThat(task(1).status()).isEqualTo("waiting");
-        assertThat(task(1).str("question")).isEqualTo("Dit wordt 2 taken, maximaal 1 per bericht: homelab: one; "
-                + "product: two. Welke houd ik, of splits je het zelf?");
+        assertThat(task(1).str("question")).isEqualTo("This becomes 2 tasks, at most 1 per message: homelab: one; "
+                + "product: two. Which do I keep, or will you split it yourself?");
         assertThat(store.children(1)).isEmpty();
     }
 
@@ -169,7 +169,7 @@ class RouterTest {
                 "pending_input", "Antwoord van de gebruiker: homelab", "status", "queued"));
         fakes.answer = id -> say("{\"tasks\":[{\"repo\":\"homelab\",\"text\":\"x\"}]}");
         router(3).routeTask(1);
-        assertThat(fakes.prompts.get(0)).endsWith("\n\nJe stelde eerder een vraag (Welke repo?). Antwoord van de gebruiker: homelab");
+        assertThat(fakes.prompts.get(0)).endsWith("\n\nYou asked a question earlier (Welke repo?). Antwoord van de gebruiker: homelab");
         assertThat(task(1).num("rounds")).isEqualTo(2);
         assertThat(task(1).str("started")).isEqualTo("2026-10-31T19:00:00+00:00");
         assertThat(task(1).has("pending_input")).isFalse();
@@ -183,7 +183,7 @@ class RouterTest {
         assertThat(task(1).status()).isEqualTo("failed");
         assertThat(task(1).str("note")).isEqualTo("Claude: model unavailable");
         assertThat(task(1).has("ended")).isTrue();
-        assertThat(fakes.calls()).contains("notify Inbox 1 mislukt");
+        assertThat(fakes.calls()).contains("notify Inbox 1 failed");
         assertThat(store.children(1)).isEmpty();
     }
 
@@ -192,7 +192,7 @@ class RouterTest {
         fakes.answer = id -> say("{\"tasks\":[{\"repo\":\"nope\",\"text\":\"x\"}]}");
         router(3).routeTask(1);
         assertThat(task(1).status()).isEqualTo("failed");
-        assertThat(task(1).str("note")).isEqualTo("de router koos een onbekende repo: nope");
+        assertThat(task(1).str("note")).isEqualTo("the router chose an unknown repo: nope");
         assertThat(store.children(1)).isEmpty();
     }
 

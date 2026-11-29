@@ -56,7 +56,7 @@ class DraftRunnerOutputTest {
     @Test
     void aResultWithoutAJobBlockIsAFailure() {
         assertThatThrownBy(() -> DraftRunnerOutput.jobFile(result(false, "geen blok"), 0, ""))
-                .hasMessage("Claude gaf geen job-bestand terug");
+                .hasMessage("Claude gave no job file back");
     }
 
     @Test
@@ -68,9 +68,9 @@ class DraftRunnerOutputTest {
     @Test
     void thePromptIsANewJobOrAChangeOfAnExistingOne() {
         assertThat(DraftRunnerOutput.prompt("doe iets", null, null))
-                .isEqualTo("Maak een job uit deze beschrijving van de gebruiker:\n\ndoe iets");
+                .isEqualTo("Make a job from this description by the user:\n\ndoe iets");
         assertThat(DraftRunnerOutput.prompt("sneller", "daily", "name: daily\n"))
-                .isEqualTo("Pas deze bestaande job aan (houd de naam daily):\n\nname: daily\n\n\nGevraagde wijziging:\n\nsneller");
-        assertThat(DraftRunnerOutput.prompt("sneller", "gone", null)).startsWith("Maak een job");
+                .isEqualTo("Change this existing job (keep the name daily):\n\nname: daily\n\n\nThe change asked for:\n\nsneller");
+        assertThat(DraftRunnerOutput.prompt("sneller", "gone", null)).startsWith("Make a job");
     }
 }

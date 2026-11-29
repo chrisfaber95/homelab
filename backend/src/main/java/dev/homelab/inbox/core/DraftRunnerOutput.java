@@ -42,7 +42,7 @@ public final class DraftRunnerOutput {
         }
         Matcher m = JOB_BLOCK.matcher(result.path("text").asString(""));
         if (!m.find()) {
-            throw new IllegalStateException("Claude gaf geen job-bestand terug");
+            throw new IllegalStateException("Claude gave no job file back");
         }
         return m.group(1).strip() + "\n";
     }
@@ -50,9 +50,9 @@ public final class DraftRunnerOutput {
     /** The prompt of a draft: a new job from the user's description, or a change of an existing job (kept under its name). */
     public static String prompt(String request, String base, String baseText) {
         if (base != null && !base.isEmpty() && baseText != null) {
-            return "Pas deze bestaande job aan (houd de naam " + base + "):\n\n" + baseText + "\n\nGevraagde wijziging:\n\n"
+            return "Change this existing job (keep the name " + base + "):\n\n" + baseText + "\n\nThe change asked for:\n\n"
                     + request;
         }
-        return "Maak een job uit deze beschrijving van de gebruiker:\n\n" + request;
+        return "Make a job from this description by the user:\n\n" + request;
     }
 }

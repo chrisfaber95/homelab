@@ -145,7 +145,7 @@ final class LiveBriefs implements ProductRepo, BriefGitHub, Diffs, RepoProfiles,
             Files.createDirectories(f.getParent());
             Files.writeString(f, text, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new IllegalStateException("schrijven mislukt: " + e.getMessage(), e);
+            throw new IllegalStateException("write failed: " + e.getMessage(), e);
         }
     }
 
@@ -242,7 +242,7 @@ final class LiveBriefs implements ProductRepo, BriefGitHub, Diffs, RepoProfiles,
             } catch (RuntimeException e) {
                 log.warn("router: profiel van {}: {}", name, e.toString());
             }
-            out.add("- " + name + " (" + slug + "): " + (about.isEmpty() ? "(geen beschrijving)" : about)
+            out.add("- " + name + " (" + slug + "): " + (about.isEmpty() ? "(no description)" : about)
                     + (ci ? (hasCi ? " [CI: yes]" : " [CI: none yet]") : ""));
         });
         return String.join("\n", out);

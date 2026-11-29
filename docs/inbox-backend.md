@@ -74,7 +74,7 @@ Same paths, request fields, response bodies and error texts as before (errors fl
 `Forge is not reachable ...`, `The search service is unreachable: ...`, 404 `{"error": "Not found."}` for other paths under
 these prefixes). Known small differences: the Content-Type is written `application/json;charset=utf-8` (no space; Tomcat),
 the text after `unreachable:` is Java's exception text, and a Start/Stop does not drop the Python 2-second cache of
-the "Nu bezig" row; the Java reads drop their own cache after a press. Discord and kitt do not use these routes
+the "Running now" row; the Java reads drop their own cache after a press. Discord and kitt do not use these routes
 (they call the Python modules in process or their own doors).
 
 - **Upstreams.** `FORGE_URL`, `SEARCH_URL`, `ROUTER_URL` come from the installed `config/inbox.conf` through
@@ -446,7 +446,7 @@ answered by `server.py`, which passes the form on. Java answers the routes below
 | `POST /memory/add` | `POST /internal/memory/add` | `{"location"}` (Python sends 303), 400 `{"error"}` with the old Dutch messages |
 | `POST /memory/e/<id>/save` | `POST /internal/memory/save` | same; 404 `Niet gevonden.` for an unknown entry |
 | `POST /memory/e/<id>/delete` | `POST /internal/memory/delete` | `{"location": "/memory"}` |
-| `GEHEUGEN:` blocks of Claude (queue) | `POST /internal/memory/learned` | `{"notes": [...]}` |
+| `MEMORY:` (or `GEHEUGEN:`) blocks of Claude (queue) | `POST /internal/memory/learned` | `{"notes": [...]}` |
 | history of a finished task (`remember_task`) | `POST /internal/memory/history` | `{"saved": bool}` |
 | start of the inbox, before each round, every minute (`load_memory`) | `POST /internal/memory/sync` | `{"ok", "owned"}` |
 
@@ -495,7 +495,7 @@ pushed. To do it by hand: `sudo -u inbox-runner git -C /var/lib/homelab-inbox/me
 
 1. `ls /var/lib/homelab-inbox/memory-repo/.git/inbox-memory-owner` exists; `systemctl is-active homelab-inbox homelab-inbox-backend`.
 2. On the Memory page add an entry, edit it and delete it; `git log` of the `memory` branch on GitHub shows three commits in your name.
-3. Finish a task: its history entry appears; a `GEHEUGEN:` block of Claude is stored.
+3. Finish a task: its history entry appears; a `MEMORY:` block of Claude is stored.
 
 ### Tests
 
@@ -756,7 +756,7 @@ and (once the scheduler is on, which needs real effects) by K7/H-027.
 - `RoundFinisher.finish` ports `finish_round` and `finish_research`: cancelled round, research report (mode and time on
   top, `report check:` note), answer, question, refusal, capped (research: nothing pushed; others: the working copy stays
   and the pushed branch is named), no commits = failed, PR opened or updated, brief tasks reviewed instead of notified,
-  skill proposal split off and kept only for a `KLAAR`/`ANTWOORD` that was not capped. A failing push or PR fails the task
+  skill proposal split off and kept only for a `DONE`/`ANSWER` (or Dutch `KLAAR`/`ANTWOORD`) that was not capped. A failing push or PR fails the task
   with `afronden mislukt: ...`. Dutch notes and notification titles are exactly Python's.
 - `CatchUp.catchUp` ports `catch_up_main`: a task with a PR is left to GitHub polling (K5); otherwise main is merged into the
   branch and the prompt says so, names the conflicted files, or hands over the `git fetch` command when the merge failed.

@@ -114,16 +114,16 @@ public class Forge {
         if (data == null || !Boolean.TRUE.equals(data.get("running"))) {
             return Optional.empty();
         }
-        Object step = Text.truthy(data.get("step")) ? data.get("step") : "bezig";
+        Object step = Text.truthy(data.get("step")) ? data.get("step") : "running";
         Object what = Text.truthy(data.get("activity")) ? data.get("activity")
                 : Boolean.TRUE.equals(data.get("paused")) ? "paused: " + Text.pyStr(data.get("pause_reason"))
-                : "stap " + Text.pyStr(step);
+                : "step " + Text.pyStr(step);
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("key", LIVE_KEY);
         item.put("title", "Forge");
         item.put("what", what);
-        item.put("repo", Text.truthy(data.get("project")) ? data.get("project") : "eigen projecten");
-        item.put("model", "Claude (eigen login)");
+        item.put("repo", Text.truthy(data.get("project")) ? data.get("project") : "own projects");
+        item.put("model", "Claude (own login)");
         item.put("url", settings.forgePageUrl() + "/");
         item.put("cancel", null);
         item.put("started", Text.truthy(data.get("started")) ? data.get("started") : Text.isoUtc(clock.instant()));

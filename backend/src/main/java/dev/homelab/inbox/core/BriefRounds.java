@@ -230,7 +230,7 @@ public class BriefRounds {
             String why = String.valueOf(e.getMessage());
             store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(),
                     "note", BriefParsing.cut(why, 500)));
-            notifier.notify(TaskActions.label(t) + " mislukt", why, pageUrl(taskId));
+            notifier.notify(TaskActions.label(t) + " failed", why, pageUrl(taskId));
         }
     }
 
@@ -303,8 +303,8 @@ public class BriefRounds {
                         "The brief reviewer found these acceptance criteria not met:\n\n"
                                 + misses.stream().map(r -> "- " + r.criterion() + ": " + r.note())
                                         .collect(Collectors.joining("\n"))
-                                + "\n\nFix them on the same branch and end with KLAAR: again (or VRAAG:/GEWEIGERD:). "
-                                + "If you think the reviewer is wrong, say why in your KLAAR: message.",
+                                + "\n\nFix them on the same branch and end with DONE: again (or QUESTION:/REFUSED:). "
+                                + "If you think the reviewer is wrong, say why in your DONE: message.",
                         "mem_source", null, "mem_link", null));
                 return;
             }

@@ -82,7 +82,7 @@ class JobEngineTest {
         Task t = taskOfRun(runId);
         assertThat(t.str("job")).isEqualTo("research");
         assertThat(t.status()).isEqualTo("queued");
-        assertThat(t.str("text")).contains("What is X?").contains("Modus: deep");
+        assertThat(t.str("text")).contains("What is X?").contains("Mode: deep");
         assertThat(a.body().get("url")).isEqualTo("http://h:8105/research");
     }
 
@@ -148,12 +148,12 @@ class JobEngineTest {
         return store.get(t.id()).orElseThrow();
     }
 
-    private static final String REPORT = "## Antwoord\nOne claim [1].\n\n## Bronnen\n[1] https://example.org/a\n\n## Doorzocht\n"
+    private static final String REPORT = "## Answer\nOne claim [1].\n\n## Sources\n[1] https://example.org/a\n\n## Searched\n"
             + "private: tailscale acl; web: tailscale acl syntax";
 
     @Test // Finish.test_report_has_mode_and_time_and_sources_and_stays_on_the_page
     void theReportHasModeTimeAndSourcesStaysOnThePageAndThrowsTheWorkingCopyAway() {
-        Task t = finish(started(null, "deep"), "ANTWOORD", REPORT, "ANTWOORD: " + REPORT);
+        Task t = finish(started(null, "deep"), "ANSWER", REPORT, "ANSWER: " + REPORT);
         assertThat(t.status()).isEqualTo("answered");
         assertThat(t.str("answer").lines().findFirst().orElse(""))
                 .matches("^Research report \\| mode: deep \\| time taken: \\d+ (min \\d+ )?s$");
@@ -169,13 +169,13 @@ class JobEngineTest {
         Task t = started(null, "quick");
         store.update(t.id(), TaskStore.fields("started", "2026-11-18T09:57:35+00:00"));
         clock.advance(Duration.ZERO);
-        Task done = finish(store.get(t.id()).orElseThrow(), "ANTWOORD", REPORT, REPORT);
+        Task done = finish(store.get(t.id()).orElseThrow(), "ANSWER", REPORT, REPORT);
         assertThat(done.str("answer")).startsWith("Research report | mode: quick | time taken: 2 min 25 s\n\n");
     }
 
     @Test // Finish.test_page_question_delivers_nothing_extra
     void aPageQuestionDeliversNothingExtra() {
-        finish(started(null, "quick"), "ANTWOORD", REPORT, REPORT);
+        finish(started(null, "quick"), "ANSWER", REPORT, REPORT);
         assertThat(fx.notes).isEmpty();
         assertThat(fx.pushes).isEmpty();
     }
@@ -183,7 +183,7 @@ class JobEngineTest {
     @Test // Finish.test_discord_question_gets_its_report_in_the_conversation
     void aDiscordQuestionGetsItsReportInTheConversation() {
         Task t = started("discord", "quick");
-        finish(t, "ANTWOORD", REPORT, REPORT);
+        finish(t, "ANSWER", REPORT, REPORT);
         assertThat(fx.notes).hasSize(1);
         JobFixture.Recorder.Note n = fx.notes.get(0);
         assertThat(n.text()).contains("Research report").contains("mode: quick").contains("https://example.org/a");
@@ -194,28 +194,28 @@ class JobEngineTest {
 
     @Test // Finish.test_nothing_found_is_delivered_as_the_report
     void nothingFoundIsDeliveredAsTheReport() {
-        String body = "NIETS GEVONDEN\nNo source covers this.\n\n## Doorzocht\n- private: x\n- web: y";
-        Task t = finish(started("discord", "quick"), "ANTWOORD", body, "ANTWOORD: " + body);
-        assertThat(t.str("answer")).contains("NIETS GEVONDEN").contains("## Doorzocht");
+        String body = "NOTHING FOUND\nNo source covers this.\n\n## Searched\n- private: x\n- web: y";
+        Task t = finish(started("discord", "quick"), "ANSWER", body, "ANSWER: " + body);
+        assertThat(t.str("answer")).contains("NOTHING FOUND").contains("## Searched");
         assertThat(t.str("note")).isNull();
         assertThat(fx.notes).hasSize(1);
     }
 
     @Test // Finish.test_report_without_sources_is_flagged
     void aReportWithoutSourcesIsFlaggedOnTheTask() {
-        Task t = finish(started(null, "quick"), "ANTWOORD", "## Antwoord\nA claim.\n\n## Doorzocht\n- x", "x");
+        Task t = finish(started(null, "quick"), "ANSWER", "## Answer\nA claim.\n\n## Searched\n- x", "x");
         assertThat(t.str("note")).contains("no sources");
         assertThat(t.status()).isEqualTo("answered");
     }
 
     @Test // Finish.test_no_report_is_a_failure_not_a_pr
     void noReportIsAFailureNotAPr() {
-        Task t = finish(started(null, "quick"), "KLAAR", "I changed things", "KLAAR: I changed things");
+        Task t = finish(started(null, "quick"), "DONE", "I changed things", "DONE: I changed things");
         assertThat(t.status()).isEqualTo("failed");
         assertThat(t.numOrNull("pr_number")).isNull();
         assertThat(t.str("note")).contains("gave no report");
         assertThat(fx.pushes).hasSize(1);
-        assertThat(fx.pushes.get(0).title()).endsWith("mislukt");
+        assertThat(fx.pushes.get(0).title()).endsWith("failed");
         assertThat(fx.calls()).noneMatch(c -> c.startsWith("merge"));
     }
 
@@ -256,7 +256,7 @@ class JobEngineTest {
         }
         assertThat(fx.pushes).isEmpty();
         assertThat(fx.notes).isEmpty();
-        assertThat(fx.calls()).contains("log r4 info niets te melden: niets bezorgd");
+        assertThat(fx.calls()).contains("log r4 info nothing to report: nothing delivered");
     }
 
     @Test // (written from jobs.deliver_result: an empty result and a missing job deliver nothing)
@@ -291,7 +291,7 @@ class JobEngineTest {
         assertThat(run(id).get("started")).isNotNull();
         assertThat(fx.pushes).hasSize(1);
         assertThat(fx.pushes.get(0).url()).isEqualTo("http://h:8105/run/" + id);
-        assertThat(fx.calls()).contains("log r" + id + " info boxrapport: tekst verzamelen");
+        assertThat(fx.calls()).contains("log r" + id + " info box report: gathering text");
     }
 
     @Test // LocalRun.test_failure_notification_unchanged
@@ -303,7 +303,7 @@ class JobEngineTest {
         assertThat(run(id).get("status")).isEqualTo("failed");
         assertThat(run(id).get("note")).isEqualTo("boom");
         assertThat(fx.pushes).hasSize(1);
-        assertThat(fx.pushes.get(0).title()).isEqualTo("Job demo mislukt");
+        assertThat(fx.pushes.get(0).title()).isEqualTo("Job demo failed");
         assertThat(fx.pushes.get(0).limit()).isEqualTo(300);
         assertThat(fx.pushes.get(0).url()).isEqualTo("http://h:8105/job/demo");
     }
@@ -325,7 +325,7 @@ class JobEngineTest {
         fx.overview = "x".repeat(9500);
         long id = localRun(job);
         engine().runLocal(id, job);
-        assertThat(fx.calls()).contains("log r" + id + " info afgekapt op 9000 tekens");
+        assertThat(fx.calls()).contains("log r" + id + " info cut off at 9000 characters");
     }
 
     // ---- the scheduler ----
@@ -391,7 +391,7 @@ class JobEngineTest {
         assertThat(run(id).get("manual")).isEqualTo(1);
         Task t = taskOfRun(id);
         assertThat(List.of(t.status(), t.str("repo"), t.str("job"))).containsExactly("queued", "kitt", "fixer");
-        assertThat(t.str("text")).contains("eindig met KLAAR:");
+        assertThat(t.str("text")).contains("end with DONE:");
         assertThat(fx.calls()).isEmpty();
     }
 
@@ -407,10 +407,10 @@ class JobEngineTest {
         long dropped = insertRun(job, "queued");
         e.startClaude(dropped, job);
         assertThat(run(held).get("status")).isEqualTo("held");
-        assertThat((String) run(held).get("note")).isEqualTo("daglimiet van 1 Claude-runs bereikt; draait morgen");
+        assertThat((String) run(held).get("note")).isEqualTo("daily limit of 1 Claude runs reached; runs tomorrow");
         assertThat(runs.run(dropped)).isEmpty();
         assertThat(fx.pushes).hasSize(1);
-        assertThat(fx.pushes.get(0).title()).isEqualTo("Jobs: daglimiet Claude bereikt");
+        assertThat(fx.pushes.get(0).title()).isEqualTo("Jobs: daily Claude limit reached");
         assertThat(fx.pushes.get(0).url()).isEqualTo("http://h:8105/jobs");
     }
 
@@ -426,7 +426,7 @@ class JobEngineTest {
         engine().releaseHeld();
         assertThat(run(held).get("status")).isEqualTo("claude");
         assertThat(run(gone).get("status")).isEqualTo("cancelled");
-        assertThat(run(gone).get("note")).isEqualTo("job weg, gepauzeerd of met een fout");
+        assertThat(run(gone).get("note")).isEqualTo("job gone, paused or with an error");
         assertThat(run(today).get("status")).isEqualTo("held");
         assertThat(taskOfRun(held).status()).isEqualTo("queued");
     }
@@ -449,7 +449,7 @@ class JobEngineTest {
         fx.overview = "DISK 91%";
         long id = insertRun(job, "queued");
         engine().startClaude(id, job);
-        assertThat(taskOfRun(id).str("text")).contains("DISK 91%").contains("Eindig met ANTWOORD:");
+        assertThat(taskOfRun(id).str("text")).contains("DISK 91%").contains("End with ANSWER:");
         assertThat(taskOfRun(id).str("repo")).isEqualTo("homelab");
         assertThat(taskOfRun(id).status()).isEqualTo("queued");
         assertThat(fx.calls()).containsExactly("boxOverview"); // read, nothing started, nothing sent
@@ -462,7 +462,7 @@ class JobEngineTest {
         long id = insertRun(job, "queued");
         engine().runJob(id, job);
         assertThat(run(id).get("status")).isEqualTo("failed");
-        assertThat(fx.pushes.get(0).title()).isEqualTo("Job rep mislukt");
+        assertThat(fx.pushes.get(0).title()).isEqualTo("Job rep failed");
     }
 
     // ---- gather ----
@@ -477,7 +477,7 @@ class JobEngineTest {
         long id = insertRun(digest, "queued");
         engine().runLocal(id, digest);
         assertThat(run(id).get("status")).isEqualTo("failed");
-        assertThat((String) run(id).get("note")).contains("geen enkele bron");
+        assertThat((String) run(id).get("note")).contains("not a single source");
     }
 
     @Test // (written from jobs.gather: a script that did not run (code 65) is an error, any other exit code is output)
@@ -498,7 +498,7 @@ class JobEngineTest {
         runs.insertRun("w", "repo-watch", "local", "x", "2026-11-10T08:00:00+00:00", "ok", false, null, null, null, null);
         long id = insertRun(watch, "queued");
         String text = engine().gather(watch, id);
-        assertThat(text).startsWith("## GitHub o/r, sinds 2026-11-09").contains("geen activiteit");
+        assertThat(text).startsWith("## GitHub o/r, since 2026-11-09").contains("no activity");
         assertThat(fx.calls()).contains("github /repos/o/r/commits?since=2026-11-09T23:00:00Z&per_page=30");
     }
 

@@ -60,7 +60,7 @@ public class BriefController {
     }
 
     private static ResponseEntity<String> notFoundPage() {
-        return html(404, ErrorPage.html("niet gevonden", "<p>Niet gevonden.</p>"));
+        return html(404, ErrorPage.html("not found", "<p>Not found.</p>"));
     }
 
     private static ResponseEntity<String> redirect(String location) {
@@ -115,7 +115,7 @@ public class BriefController {
         if (request.getQueryString() != null) {
             return notFoundPage();
         }
-        return html(503, ErrorPage.html("fout", "<p>De frontend is niet gebouwd (frontend/dist ontbreekt).</p>"));
+        return html(503, ErrorPage.html("error", "<p>The frontend isn't built (frontend/dist is missing).</p>"));
     }
 
     // ---- writes
@@ -170,6 +170,6 @@ public class BriefController {
         String error = down ? "the task store is not available; see the inbox journal"
                 : "the request failed; see the inbox journal";
         return request.getRequestURI().startsWith("/api/") ? api(status, Map.of("error", error))
-                : html(status, ErrorPage.html("fout", "<p>" + ErrorPage.escape(error) + "</p>"));
+                : html(status, ErrorPage.html("error", "<p>" + ErrorPage.escape(error) + "</p>"));
     }
 }

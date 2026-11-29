@@ -19,7 +19,7 @@ public final class ErrorPage {
     private ErrorPage() {}
 
     public static String html(String title, String body) {
-        return "<!doctype html><html lang=\"nl\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
+        return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
                 + "content=\"width=device-width, initial-scale=1\"><title>" + escape(title) + "</title>"
                 + "<meta name=\"color-scheme\" content=\"dark\"><meta name=\"theme-color\" content=\"#04070c\">"
                 + STYLE + "</head><body>"

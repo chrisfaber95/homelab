@@ -18,8 +18,8 @@ export function taskRow(t: TaskRow, tz: string, link = true): HTMLElement {
   return el("div", { class: "row" },
     el("div", { class: "row-title" }, head, el("span", { class: `st ${t.status}`, text: t.status_text }),
       el("span", { text: t.what })),
-    meta(t.repo, t.source ? `via ${capitalize(t.source)}` : "", `aangemaakt ${stamp(t.created, tz)}`,
-      t.ended ? `klaar ${stamp(t.ended, tz)}` : "", t.pr_url ? el("a", { href: t.pr_url, text: `PR #${t.pr_number}` }) : ""));
+    meta(t.repo, t.source ? `via ${capitalize(t.source)}` : "", `created ${stamp(t.created, tz)}`,
+      t.ended ? `done ${stamp(t.ended, tz)}` : "", t.pr_url ? el("a", { href: t.pr_url, text: `PR #${t.pr_number}` }) : ""));
 }
 
 /** A POST form with the CSRF field; the server answers with a redirect, as it always did. */
@@ -40,14 +40,14 @@ export async function renderTasks(main: HTMLElement): Promise<void> {
   const form = postFormEl("/tasks", csrf, [
     el("label", { for: "repo", text: "Repo" }),
     el("select", { name: "repo", id: "repo" },
-      el("option", { value: d.auto, text: "auto (homelab beslist)" }),
+      el("option", { value: d.auto, text: "auto (homelab decides)" }),
       ...d.repos.map((r) => el("option", { value: r, text: r }))),
-    el("label", { for: "text", text: "Wat moet Claude doen of uitzoeken?" }),
+    el("label", { for: "text", text: "What should Claude do or find out?" }),
     el("textarea", { name: "text", id: "text", required: "" }),
-  ], "Taak sturen");
+  ], "Send task");
   form.id = "nieuw";
-  main.replaceChildren(el("h1", { text: "Taken" }), form,
-    el("h2", { text: "Nu" }), ...rows(d.queue, "Niets in de rij."),
-    el("h2", { text: "Geschiedenis" }), ...rows(d.history, "Nog geen taken."));
+  main.replaceChildren(el("h1", { text: "Tasks" }), form,
+    el("h2", { text: "Now" }), ...rows(d.queue, "Nothing queued."),
+    el("h2", { text: "History" }), ...rows(d.history, "No tasks yet."));
   reloadWhile(d.refresh);
 }

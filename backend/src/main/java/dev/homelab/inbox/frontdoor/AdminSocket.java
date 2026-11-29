@@ -33,7 +33,7 @@ public interface AdminSocket {
                 }
                 return json.readTree(data.toString(StandardCharsets.UTF_8));
             } catch (IOException | RuntimeException e) {
-                return json.createObjectNode().put("ok", false).put("text", "homelab-admin antwoordt niet (" + e.getMessage() + ")");
+                return json.createObjectNode().put("ok", false).put("text", "homelab-admin doesn't answer (" + e.getMessage() + ")");
             }
         };
     }

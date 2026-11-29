@@ -37,7 +37,7 @@ class RouteRunnerOutputTest {
     void noResultLineIsAnErrorWithTheStderrOfTheRunner() {
         RouteAnswer a = RouteRunnerOutput.parse("boom\n", 99, "oops\n");
         assertThat(a).isEqualTo(new RouteAnswer("", true, "oops"));
-        assertThat(RouteRunnerOutput.parse("", 2, "").stderr()).isEqualTo("de route-runner gaf geen resultaat");
+        assertThat(RouteRunnerOutput.parse("", 2, "").stderr()).isEqualTo("the route runner gave no result");
     }
 
     /** the stderr of the result event wins over the process's; the deadline message is Python's */
@@ -45,6 +45,6 @@ class RouteRunnerOutputTest {
     void theResultsOwnStderrWinsAndATimeoutHasItsMessage() {
         assertThat(RouteRunnerOutput.parse("{\"event\":\"result\",\"text\":\"\",\"is_error\":true,\"stderr\":\"inner\"}", 1,
                 "outer").stderr()).isEqualTo("inner");
-        assertThat(RouteRunnerOutput.timedOut(300)).isEqualTo(new RouteAnswer("", true, "de router duurde langer dan 300 s"));
+        assertThat(RouteRunnerOutput.timedOut(300)).isEqualTo(new RouteAnswer("", true, "the router took longer than 300 s"));
     }
 }

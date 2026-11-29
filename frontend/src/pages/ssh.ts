@@ -20,10 +20,10 @@ export interface SshState {
 }
 export interface SshDone { fingerprint: string; deadline: string; id: string }
 
-const STATUS_LABEL = { waiting: "aanvraag", ok: "ok", fail: "fout" };
+const STATUS_LABEL = { waiting: "request", ok: "ok", fail: "error" };
 
 export function renderHistory(history: SshState["history"]): HTMLElement[] {
-  if (!history.length) return [el("p", { class: "empty" }, "Nog geen sleutels via deze pagina.")];
+  if (!history.length) return [el("p", { class: "empty" }, "No keys through this page yet.")];
   return history.map((h) =>
     el("div", { class: "row" },
       el("div", { class: "row-title" }, el("span", { class: `st ${h.status}` }, STATUS_LABEL[h.status]), el("span", {}, h.summary)),
@@ -33,9 +33,9 @@ export function renderHistory(history: SshState["history"]): HTMLElement[] {
 
 export function renderDone(done: SshDone, name: string, minutes: number): HTMLElement {
   return el("div", { class: "row" },
-    el("div", { class: "row-title" }, el("span", { class: "st waiting" }, "bevestig op je telefoon"), el("b", {}, name)),
+    el("div", { class: "row-title" }, el("span", { class: "st waiting" }, "confirm on your phone"), el("b", {}, name)),
     el("div", {}, el("code", {}, done.fingerprint)),
-    meta(`binnen ${minutes} min, tot ${localTime(done.deadline)}`, done.id));
+    meta(`within ${minutes} min, until ${localTime(done.deadline)}`, done.id));
 }
 
 async function csrfToken(): Promise<string> {
@@ -50,7 +50,7 @@ export async function renderSsh(main: HTMLElement): Promise<void> {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     state = await r.json();
   } catch (ex) {
-    main.append(el("h1", {}, "SSH"), el("p", { class: "error" }, `Laden mislukt: ${(ex as Error).message}`));
+    main.append(el("h1", {}, "SSH"), el("p", { class: "error" }, `Loading failed: ${(ex as Error).message}`));
     return;
   }
   const { user, confirm_minutes: minutes } = state;
@@ -61,9 +61,9 @@ export async function renderSsh(main: HTMLElement): Promise<void> {
   }) as HTMLInputElement;
   const key = el("textarea", { name: "key", id: "key", required: "", spellcheck: "false", placeholder: "ssh-ed25519 AAAA..." }) as HTMLTextAreaElement;
   const form = el("form", {},
-    el("label", { for: "name" }, "Naam (bijvoorbeeld het apparaat)"), name,
-    el("label", { for: "key" }, "Publieke sleutel (de inhoud van het .pub-bestand)"), key,
-    el("button", {}, "Sleutel aanvragen"));
+    el("label", { for: "name" }, "Name (for example the device)"), name,
+    el("label", { for: "key" }, "Public key (the contents of the .pub file)"), key,
+    el("button", {}, "Request key"));
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -72,14 +72,14 @@ export async function renderSsh(main: HTMLElement): Promise<void> {
     try {
       res = await fetch("/api/ssh", { method: "POST", body, headers: { "X-CSRF-Token": await csrfToken() } });
     } catch (ex) {
-      top.replaceChildren(el("p", { class: "error" }, `mislukt: ${(ex as Error).message}`));
+      top.replaceChildren(el("p", { class: "error" }, `failed: ${(ex as Error).message}`));
       return;
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       // A pasted private key is never put back on the page.
       if (key.value.includes("PRIVATE KEY")) key.value = "";
-      top.replaceChildren(el("p", { class: "error" }, data.error || "mislukt"));
+      top.replaceChildren(el("p", { class: "error" }, data.error || "failed"));
       return;
     }
     top.replaceChildren(renderDone(data, name.value.trim(), minutes));
@@ -92,12 +92,12 @@ export async function renderSsh(main: HTMLElement): Promise<void> {
 
   main.append(
     el("h1", {}, "SSH"),
-    el("p", { class: "muted" }, "Een publieke sleutel om als ", el("code", {}, user), " in te loggen. Hij komt pas in ",
-      el("code", {}, "authorized_keys"), ` als je binnen ${minutes} minuten op `, el("b", {}, "Bevestig"),
-      " drukt in de melding op je telefoon. Vergelijk daar de vingerafdruk met ",
+    el("p", { class: "muted" }, "A public key to log in as ", el("code", {}, user), ". It only goes into ",
+      el("code", {}, "authorized_keys"), ` if you press `, el("b", {}, "Confirm"),
+      ` in the notification on your phone within ${minutes} minutes. Compare the fingerprint there with `,
       el("code", {}, "ssh-keygen -lf ~/.ssh/id_ed25519.pub"), "."),
     top, form,
-    el("p", { class: "note" }, "Nooit de privésleutel (het bestand zonder .pub). Weghalen doe je zelf: ",
-      el("code", {}, `~${user}/.ssh/authorized_keys`), '; sleutels van deze pagina hebben "homelab-pagina" in hun commentaar.'),
-    el("h2", {}, "Geschiedenis"), history);
+    el("p", { class: "note" }, "Never the private key (the file without .pub). Removing keys is up to you: ",
+      el("code", {}, `~${user}/.ssh/authorized_keys`), '; keys from this page have "homelab-pagina" in their comment.'),
+    el("h2", {}, "History"), history);
 }

@@ -55,12 +55,13 @@ class Round(unittest.TestCase):
         self.assertEqual([e["turns"] for e in evs if e["event"] == "turn"], [1, 2])
         logs = [(e["kind"], e["text"]) for e in evs if e["event"] == "log"]
         self.assertIn(("tool", "Bash: ls"), logs)
-        self.assertIn(("result", "a (+1 regels)"), logs)
+        self.assertIn(("result", "a (+1 lines)"), logs)
         self.assertEqual(evs[-1]["outcome"], "done")
         self.assertEqual(evs[-1]["turns"], 2)
 
     def test_outcomes(self):
-        for text, outcome in (("ANTWOORD: x", "answer"), ("VRAAG: x?", "question"), ("GEWEIGERD: nee", "refused"), ("hm", "none")):
+        for text, outcome in (("ANTWOORD: x", "answer"), ("VRAAG: x?", "question"), ("GEWEIGERD: nee", "refused"), ("hm", "none"),
+                              ("DONE: x", "done"), ("ANSWER: x", "answer"), ("QUESTION: x?", "question"), ("REFUSED: no", "refused")):
             out = stream({"type": "result", "is_error": False, "result": text})
             self.assertEqual(run_round(["7", SESSION, "new"], (out, 0))[1][-1]["outcome"], outcome, text)
 

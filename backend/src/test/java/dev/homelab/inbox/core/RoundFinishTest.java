@@ -173,8 +173,31 @@ class RoundFinishTest {
         assertThat(task(5).status()).isEqualTo("waiting");
         assertThat(task(5).str("question")).isEqualTo(longText.strip());
         assertThat(fx.notes).containsExactly("question|" + longText.strip() + "|http://homelab:8105/task/5|task:5");
-        assertThat(fx.notifications).containsExactly("Inbox 5: vraag|" + longText.strip() + "|false");
+        assertThat(fx.notifications).containsExactly("Inbox 5: question|" + longText.strip() + "|false");
         assertThat(fx.calls()).doesNotContain("push 5", "cleanup 5");
+    }
+
+    /** new (2026-11-29): the English markers work like the Dutch ones, which a running session may still use */
+    @Test
+    void theEnglishMarkersWorkLikeTheDutchOnes() throws Exception {
+        running(60);
+        finish(60, "QUESTION: which port?", null);
+        assertThat(task(60).status()).isEqualTo("waiting");
+        assertThat(task(60).str("question")).isEqualTo("which port?");
+        running(61);
+        finish(61, "ANSWER: it is 8105", null);
+        assertThat(task(61).status()).isEqualTo("answered");
+        assertThat(task(61).str("answer")).isEqualTo("it is 8105");
+        running(62);
+        finish(62, "REFUSED: not allowed", null);
+        assertThat(task(62).status()).isEqualTo("refused");
+        running(63);
+        fx.commits = List.of("abc1234 one");
+        finish(63, "DONE: made it\n\nSKILL-PROPOSAL: my-skill\ndescription: does a thing\nsteps here", null);
+        assertThat(task(63).str("summary")).isEqualTo("made it");
+        assertThat(fx.calls()).contains("proposeSkill 63 my-skill");
+        assertThat(RoundFinisher.splitSkill("DONE: x\n\nSKILL-PROPOSAL: n\ndescription: d\nbody").proposal())
+                .containsExactly("n", "d", "body");
     }
 
     // ---- finish_round: tests/test_inbox_followups.py
@@ -183,11 +206,11 @@ class RoundFinishTest {
     @Test
     void aCappedRoundKeepsItsWorkingCopyAndContinueCarriesOn() throws Exception {
         running(74, "rounds", "1");
-        finish(74, "", "80 beurten");
+        finish(74, "", "80 turns");
         assertThat(task(74).status()).isEqualTo("capped");
-        assertThat(task(74).str("note")).isEqualTo("gestopt bij 80 beurten");
+        assertThat(task(74).str("note")).isEqualTo("stopped at 80 turns");
         assertThat(fx.calls()).doesNotContain("cleanup 74");
-        assertThat(fx.notifications).containsExactly("Inbox 74: gestopt bij 80 beurten|geen commits|true");
+        assertThat(fx.notifications).containsExactly("Inbox 74: stopped at 80 turns|no commits|true");
         new TaskActions(store, CoreSettings.shadowDefaults(), new Cancellations(), fx, fx, fx, fx, fx, Runnable::run,
                 clock, "http://homelab:8105").retry(task(74), "");
         assertThat(task(74).num("reprepare")).isZero();
@@ -198,9 +221,9 @@ class RoundFinishTest {
     void aCappedRoundThatPushedSaysSo() throws Exception {
         running(8);
         fx.commits = List.of("abc1234 first");
-        finish(8, "KLAAR: x", "30 minuten");
-        assertThat(task(8).str("note")).isEqualTo("gestopt bij 30 minuten; branch inbox/8 gepusht");
-        assertThat(fx.notifications).containsExactly("Inbox 8: gestopt bij 30 minuten|1 commit(s) op inbox/8|true");
+        finish(8, "KLAAR: x", "30 minutes");
+        assertThat(task(8).str("note")).isEqualTo("stopped at 30 minutes; branch inbox/8 pushed");
+        assertThat(fx.notifications).containsExactly("Inbox 8: stopped at 30 minutes|1 commit(s) on inbox/8|true");
     }
 
     // ---- finish_round: tests/test_inbox_research.py, class Finish
@@ -247,7 +270,7 @@ class RoundFinishTest {
     void aReportWithoutSourcesIsFlaggedInTheNote() throws Exception {
         research(9, "2026-11-18T09:59:00+00:00");
         finisher.finish(9, "/c", "ANTWOORD: ## Antwoord\nA claim.\n\n## Doorzocht\n- x", 2, null);
-        assertThat(task(9).str("note")).isEqualTo("2 actie(s) geweigerd door auto mode; report check: no sources");
+        assertThat(task(9).str("note")).isEqualTo("2 action(s) refused by auto mode; report check: no sources");
     }
 
     /** test_no_report_is_a_failure_not_a_pr */
@@ -265,10 +288,10 @@ class RoundFinishTest {
     @Test
     void aResearchRunAtItsLimitPushesNothing() throws Exception {
         research(9, "2026-11-18T09:59:00+00:00");
-        finish(9, "KLAAR: half", "6 minuten");
+        finish(9, "KLAAR: half", "6 minutes");
         assertThat(task(9).status()).isEqualTo("capped");
         assertThat(task(9).has("pr_number")).isFalse();
-        assertThat(fx.notifications.get(0)).startsWith("Job research: gestopt bij 6 minuten|deep-onderzoek niet afgerond");
+        assertThat(fx.notifications.get(0)).startsWith("Job research: stopped at 6 minutes|deep research not finished");
         assertThat(fx.calls()).contains("cleanup 9").doesNotContain("push 9");
     }
 
@@ -282,7 +305,7 @@ class RoundFinishTest {
         assertThat(task(11).str("answer")).isEqualTo("forty-two");
         assertThat(fx.notes).containsExactly("answer|forty-two|http://homelab:8105/task/11|task:11");
         assertThat(fx.calls()).contains("cleanup 11").doesNotContain("push 11");
-        assertThat(fx.notifications).containsExactly("Inbox 11: antwoord|forty-two|false");
+        assertThat(fx.notifications).containsExactly("Inbox 11: answer|forty-two|false");
     }
 
     @Test
@@ -301,15 +324,15 @@ class RoundFinishTest {
         assertThat(task(12).status()).isEqualTo("refused");
         assertThat(task(12).str("summary")).isEqualTo("F-019 forbids it");
         assertThat(fx.calls()).contains("cleanup 12");
-        assertThat(fx.notifications).containsExactly("Inbox 12: geweigerd|F-019 forbids it|true");
+        assertThat(fx.notifications).containsExactly("Inbox 12: refused|F-019 forbids it|true");
     }
 
     @Test
     void aCancelledRoundEndsCancelledAndKeepsAPrWorkingCopy() throws Exception {
         running(13);
         running(14, "pr_number", "3");
-        finish(13, "KLAAR: x", "geannuleerd");
-        finish(14, "KLAAR: x", "geannuleerd");
+        finish(13, "KLAAR: x", "cancelled");
+        finish(14, "KLAAR: x", "cancelled");
         assertThat(task(13).status()).isEqualTo("cancelled");
         assertThat(task(14).status()).isEqualTo("cancelled");
         assertThat(fx.calls()).contains("cleanup 13").doesNotContain("cleanup 14");
@@ -321,7 +344,7 @@ class RoundFinishTest {
         finish(15, "I am not sure what to do", null);
         assertThat(task(15).status()).isEqualTo("failed");
         assertThat(task(15).str("summary")).isEqualTo("I am not sure what to do");
-        assertThat(task(15).str("note")).isEqualTo("Claude gaf geen KLAAR/ANTWOORD/VRAAG en maakte geen commits");
+        assertThat(task(15).str("note")).isEqualTo("Claude gave no DONE/ANSWER/QUESTION and made no commits");
         assertThat(fx.calls()).contains("cleanup 15");
     }
 
@@ -335,7 +358,7 @@ class RoundFinishTest {
         assertThat(t.num("pr_number")).isEqualTo(77);
         assertThat(t.str("pr_url")).endsWith("/pull/77");
         assertThat(t.str("summary")).isEqualTo("made it");
-        assertThat(fx.lastBody).contains("made it", "**Taak** (via de homelab-inbox, #16):", "- abc1234 one",
+        assertThat(fx.lastBody).contains("made it", "**Task** (via the homelab inbox, #16):", "- abc1234 one",
                 "- def5678 two", "<!-- homelab-inbox task=16 -->");
         assertThat(fx.calls()).contains("open pr chrisfaber95/homelab inbox/16");
         assertThat(fx.notifications).containsExactly("Inbox 16: PR #77|made it|true");
@@ -350,7 +373,7 @@ class RoundFinishTest {
         assertThat(fx.opened).isZero();
         assertThat(task(17).status()).isEqualTo("pr_open");
         assertThat(task(17).has("review")).isFalse();
-        assertThat(fx.notifications).containsExactly("Inbox 17: PR #5 bijgewerkt|fixed|true");
+        assertThat(fx.notifications).containsExactly("Inbox 17: PR #5 updated|fixed|true");
     }
 
     @Test
@@ -377,11 +400,11 @@ class RoundFinishTest {
     @Test
     void aFailingPushFailsTheTaskInsteadOfLosingIt() throws Exception {
         running(21);
-        fx.pushFails = new IllegalStateException("bundle mislukt: boom");
+        fx.pushFails = new IllegalStateException("bundle failed: boom");
         finish(21, "KLAAR: done", null);
         assertThat(task(21).status()).isEqualTo("failed");
-        assertThat(task(21).str("note")).isEqualTo("afronden mislukt: bundle mislukt: boom");
-        assertThat(fx.notifications).containsExactly("Inbox 21 mislukt|bundle mislukt: boom|true");
+        assertThat(task(21).str("note")).isEqualTo("finishing failed: bundle failed: boom");
+        assertThat(fx.notifications).containsExactly("Inbox 21 failed|bundle failed: boom|true");
     }
 
     @Test
@@ -395,7 +418,7 @@ class RoundFinishTest {
         finish(23, "VRAAG: why\n\nSKILL-VOORSTEL: other\nbeschrijving: d\nsteps", null);
         running(24);
         fx.commits = List.of("abc1234 one");
-        finish(24, "KLAAR: x\n\nSKILL-VOORSTEL: capped-one\nbeschrijving: d\nsteps", "80 beurten");
+        finish(24, "KLAAR: x\n\nSKILL-VOORSTEL: capped-one\nbeschrijving: d\nsteps", "80 turns");
         assertThat(fx.calls()).noneMatch(c -> c.startsWith("proposeSkill 23") || c.startsWith("proposeSkill 24"));
     }
 
@@ -403,7 +426,7 @@ class RoundFinishTest {
     void autoModeDenialsAreKeptInTheNote() throws Exception {
         running(25);
         finisher.finish(25, "/c", "ANTWOORD: ok", 3, null);
-        assertThat(task(25).str("note")).isEqualTo("3 actie(s) geweigerd door auto mode");
+        assertThat(task(25).str("note")).isEqualTo("3 action(s) refused by auto mode");
     }
 
     // ---- conflict rounds: tests/test_inbox_catch_up.py, class CatchUpMain
@@ -491,7 +514,7 @@ class RoundFinishTest {
         store.update(119, TaskStore.fields("rounds", 0));
         flow.run(119);
         assertThat(fx.calls()).contains("prepare 119 homelab").noneMatch(c -> c.startsWith("behind") || c.startsWith("sync"));
-        assertThat(fx.prompts.get(0)).contains("scaffold it").startsWith("Taak voor de repo homelab:");
+        assertThat(fx.prompts.get(0)).contains("scaffold it").startsWith("Task for the repo homelab:");
     }
 
     // ---- run_round around it (no separate Python test; the paths finish_round depends on)
@@ -506,7 +529,7 @@ class RoundFinishTest {
         assertThat(t.num("rounds")).isEqualTo(2);
         assertThat(t.has("pending_input")).isFalse();
         assertThat(t.num("restarts")).isZero();
-        assertThat(t.str("note")).isEqualTo("1 actie(s) geweigerd door auto mode");
+        assertThat(t.str("note")).isEqualTo("1 action(s) refused by auto mode");
         assertThat(afterRounds).containsExactly("119:[block]");
         assertThat(fx.calls()).contains("stream 119 resume");
     }
@@ -536,7 +559,7 @@ class RoundFinishTest {
     @Test
     void aCappedRoundHandsNoMemoryBlocksOn() throws Exception {
         retried();
-        fx.outcome = new Effects.Sessions.Outcome("", 0, "80 beurten");
+        fx.outcome = new Effects.Sessions.Outcome("", 0, "80 turns");
         flow.run(119);
         assertThat(afterRounds).containsExactly("119:[]");
     }
@@ -548,7 +571,7 @@ class RoundFinishTest {
         fx.answers.put("prepare", new Result(1, "no space"));
         flow.run(119);
         assertThat(task(119).status()).isEqualTo("failed");
-        assertThat(task(119).str("note")).isEqualTo("werkkopie maken mislukt: no space");
+        assertThat(task(119).str("note")).isEqualTo("making the working copy failed: no space");
         assertThat(fx.calls()).contains("cleanup 119").doesNotContain("stream 119 resume");
         assertThat(afterRounds).containsExactly("119:[]");
     }
@@ -561,7 +584,7 @@ class RoundFinishTest {
         flow.run(30);
         flow.run(31);
         flow.run(32);
-        assertThat(task(30).str("note")).isEqualTo("repo staat niet (meer) in de lijst");
+        assertThat(task(30).str("note")).isEqualTo("the repo isn't (or is no longer) in the list");
         assertThat(fx.calls()).contains("route 31", "plan 32");
     }
 

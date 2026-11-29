@@ -227,7 +227,7 @@ class DraftRunControllerTest {
         try (Connection c = db.open(); var st = c.prepareStatement(
                 "INSERT INTO drafts(created, request, base, status, text) VALUES (?,?,?,?,?) RETURNING id")) {
             st.setString(1, "2026-11-26T09:00:00+00:00");
-            st.setString(2, "een boxrapport");
+            st.setString(2, "een box report");
             st.setString(3, base);
             st.setString(4, status);
             st.setString(5, text);
@@ -275,7 +275,7 @@ class DraftRunControllerTest {
         JsonNode d = ok("/api/draft/" + id);
         assertThat(d.get("id").asLong()).isEqualTo(id);
         assertThat(d.get("status").asString()).isEqualTo("ready");
-        assertThat(d.get("request").asString()).isEqualTo("een boxrapport");
+        assertThat(d.get("request").asString()).isEqualTo("een box report");
         assertThat(d.get("text").asString()).isEqualTo(VALID);
         assertThat(d.get("text_error").isNull()).isTrue();
         assertThat(d.get("refresh").asBoolean()).isFalse();
@@ -284,7 +284,7 @@ class DraftRunControllerTest {
     @Test
     void apiDraftOfABadFileSaysWhyAndADraftingOneRefreshes() throws Exception {
         long bad = draft("ready", null, "geen kop");
-        assertThat(ok("/api/draft/" + bad).get("text_error").asString()).startsWith("de naam mag alleen");
+        assertThat(ok("/api/draft/" + bad).get("text_error").asString()).startsWith("the name may only");
         long busy = draft("drafting", null, null);
         assertThat(ok("/api/draft/" + busy).get("refresh").asBoolean()).isTrue();
     }
@@ -348,7 +348,7 @@ class DraftRunControllerTest {
         assertThat(get("/draft/" + d).body()).isEqualTo("<!doctype html>spa");
         assertThat(get("/run/" + r).status()).isEqualTo(200);
         assertThat(get("/draft/999").status()).isEqualTo(404);
-        assertThat(get("/run/999").body()).contains("Niet gevonden.");
+        assertThat(get("/run/999").body()).contains("Not found.");
     }
 
     // ---- POST /draft/{id}/cancel and /confirm
@@ -366,7 +366,7 @@ class DraftRunControllerTest {
         assertRedirect(post("/draft/" + id + "/confirm", "text=" + java.net.URLEncoder.encode(VALID.replace("\n", "\r\n") + "\r\n",
                 java.nio.charset.StandardCharsets.UTF_8)), "/job/pulse");
         assertThat(SAVED).hasSize(1);
-        assertThat(SAVED.get(0)).startsWith("pulse|jobs: pulse nieuw (bevestigd op de pagina vanaf ");
+        assertThat(SAVED.get(0)).startsWith("pulse|jobs: pulse new (confirmed on the page from ");
         assertThat(scalar("SELECT status FROM drafts WHERE id=?", id)).isEqualTo("confirmed");
         assertThat(scalar("SELECT text FROM drafts WHERE id=?", id)).isEqualTo(VALID);
     }
@@ -377,11 +377,11 @@ class DraftRunControllerTest {
         Reply renamed = post("/draft/" + id + "/confirm", "text=" + java.net.URLEncoder.encode(VALID.replace("pulse", "other"),
                 java.nio.charset.StandardCharsets.UTF_8));
         assertThat(renamed.status()).isEqualTo(400);
-        assertThat(json.readTree(renamed.body()).get("error").asString()).isEqualTo("de naam blijft pulse");
+        assertThat(json.readTree(renamed.body()).get("error").asString()).isEqualTo("the name stays pulse");
         assertThat(SAVED).isEmpty();
         assertRedirect(post("/draft/" + id + "/confirm", "text=" + java.net.URLEncoder.encode(VALID,
                 java.nio.charset.StandardCharsets.UTF_8)), "/job/pulse");
-        assertThat(SAVED.get(0)).contains("jobs: pulse gewijzigd");
+        assertThat(SAVED.get(0)).contains("jobs: pulse changed");
     }
 
     @Test
@@ -390,7 +390,7 @@ class DraftRunControllerTest {
         Reply r = post("/draft/" + id + "/confirm", "text=geen+kop");
         assertThat(r.status()).isEqualTo(400);
         assertThat(r.header("Content-Type")).isEqualTo(JSON_UTF8);
-        assertThat(json.readTree(r.body()).get("error").asString()).startsWith("de naam mag alleen kleine letters");
+        assertThat(json.readTree(r.body()).get("error").asString()).startsWith("the name may only have lowercase letters");
         saveFails = new IllegalStateException("the clone says no");
         Reply s = post("/draft/" + id + "/confirm", "text=" + java.net.URLEncoder.encode(VALID, java.nio.charset.StandardCharsets.UTF_8));
         assertThat(s.status()).isEqualTo(400);
@@ -405,7 +405,7 @@ class DraftRunControllerTest {
                 "/draft/" + done + "/confirm?x=1")) {
             Reply r = post(path, "text=x");
             assertThat(r.status()).as(path).isEqualTo(404);
-            assertThat(r.body()).as(path).contains("Niet gevonden.");
+            assertThat(r.body()).as(path).contains("Not found.");
         }
         assertThat(SAVED).isEmpty();
     }
@@ -417,9 +417,9 @@ class DraftRunControllerTest {
         long id = run("running", "script", null);
         assertRedirect(post("/run/" + id + "/cancel", ""), "/run/" + id);
         assertThat(scalar("SELECT status FROM job_runs WHERE id=?", id)).isEqualTo("cancelled");
-        assertThat(scalar("SELECT note FROM job_runs WHERE id=?", id)).isEqualTo("geannuleerd op de pagina");
+        assertThat(scalar("SELECT note FROM job_runs WHERE id=?", id)).isEqualTo("cancelled on the page");
         assertThat(scalar("SELECT ended FROM job_runs WHERE id=?", id)).isNotNull();
-        assertThat(effects.calls()).contains("log r" + id + " info geannuleerd op de pagina");
+        assertThat(effects.calls()).contains("log r" + id + " info cancelled on the page");
     }
 
     @Test
@@ -441,7 +441,7 @@ class DraftRunControllerTest {
     void cancellingAnUnknownRunIsThe404Page() throws Exception {
         Reply r = post("/run/999/cancel", "");
         assertThat(r.status()).isEqualTo(404);
-        assertThat(r.body()).contains("Niet gevonden.");
+        assertThat(r.body()).contains("Not found.");
     }
 
     // ---- CSRF: every mutating draft and run route is behind the front door
@@ -454,11 +454,11 @@ class DraftRunControllerTest {
         for (String path : List.of("/draft/" + d + "/confirm", "/draft/" + d + "/cancel", "/run/" + r + "/cancel")) {
             Reply none = send("POST", path, "text=x", true, false);
             assertThat(none.status()).as(path).isEqualTo(403);
-            assertThat(none.body()).as(path).contains("Verlopen formulier; ververs de pagina.");
+            assertThat(none.body()).as(path).contains("Expired form; reload the page.");
             assertThat(send("POST", path, "csrf=0000&text=x", true, false).status()).as(path + " wrong token").isEqualTo(403);
             Reply origin = send("POST", path, "text=x", false, true);
             assertThat(origin.status()).as(path + " origin").isEqualTo(403);
-            assertThat(origin.body()).as(path).contains("Verkeerde herkomst.");
+            assertThat(origin.body()).as(path).contains("Wrong origin.");
         }
         assertThat(scalar("SELECT status FROM drafts WHERE id=?", d)).isEqualTo("ready");
         assertThat(scalar("SELECT status FROM job_runs WHERE id=?", r)).isEqualTo("running");

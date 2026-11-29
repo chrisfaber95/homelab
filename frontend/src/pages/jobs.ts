@@ -22,48 +22,48 @@ function form(csrf: string, action: string, button: string, cls?: string, ...inn
 }
 
 function agentRow(a: Agent, csrf: string): HTMLElement {
-  if (a.error) return el("div", { class: "row" }, el("div", { class: "row-title" }, a.name, failed("fout in het bestand")), meta(a.error));
-  const action = a.on ? link(`/job/${a.name}`, "staat aan") : form(csrf, `/agents/${a.name}/on`, "Aanzetten", "small");
+  if (a.error) return el("div", { class: "row" }, el("div", { class: "row-title" }, a.name, failed("error in the file")), meta(a.error));
+  const action = a.on ? link(`/job/${a.name}`, "is on") : form(csrf, `/agents/${a.name}/on`, "Switch on", "small");
   return el("div", { class: "row" },
     el("div", { class: "row-title" }, a.name, el("span", {}, action)),
     el("p", { class: "muted", text: a.what ?? "" }),
-    meta(a.when, `model: ${a.model}`, `bezorgt: ${a.deliver}`, a.fill ? `in te vullen bij aanzetten: ${a.fill}` : ""));
+    meta(a.when, `model: ${a.model}`, `delivers: ${a.deliver}`, a.fill ? `to fill in when switching on: ${a.fill}` : ""));
 }
 
 function jobRow(j: Job): HTMLElement {
   const head = link(`/job/${j.name}`, j.name);
-  if (j.error) return el("div", { class: "row" }, el("div", { class: "row-title" }, head, failed("fout in het bestand")), meta(j.error));
+  if (j.error) return el("div", { class: "row" }, el("div", { class: "row-title" }, head, failed("error in the file")), meta(j.error));
   return el("div", { class: "row" },
     el("div", { class: "row-title" }, head, el("span", { text: `${j.kind}, ${j.model}` })),
-    meta(j.when, `volgende: ${j.next}`, j.last ? `laatste: ${j.last}` : ""));
+    meta(j.when, `next: ${j.next}`, j.last ? `last: ${j.last}` : ""));
 }
 
 export function runRow(r: Run): HTMLElement {
   return el("div", { class: "row" },
     el("div", { class: "row-title" }, link(r.job_url, r.job), link(r.url, r.due),
       el("span", { class: `st run-${r.status}`, text: r.status_label })),
-    meta(r.model === "lokaal" ? "lokaal model" : r.model, r.manual ? "nu gedraaid" : "", r.pr ? link(r.pr, "PR") : "", r.summary));
+    meta(r.model === "local" ? "local model" : r.model, r.manual ? "run now" : "", r.pr ? link(r.pr, "PR") : "", r.summary));
 }
 
 export async function renderJobs(main: HTMLElement): Promise<void> {
   const [d, csrf] = await Promise.all([getJson<JobsPage>("/api/jobs-page"), csrfToken()]);
   const drafts = d.drafts.map((x) =>
-    el("div", { class: "row" }, el("div", { class: "row-title" }, link(`/draft/${x.id}`, `concept #${x.id}`), el("span", { text: x.request }))));
+    el("div", { class: "row" }, el("div", { class: "row-title" }, link(`/draft/${x.id}`, `draft #${x.id}`), el("span", { text: x.request }))));
   main.replaceChildren(
     el("h1", { text: "Jobs" }),
-    el("p", { class: "muted", text: `Claude-runs door jobs vandaag: ${d.claude_runs_today} van ${d.claude_cap}. Tijden in ${d.timezone}.` }),
-    el("p", {}, link("/research", "Onderzoeksvraag stellen")),
-    form(csrf, "/jobs/draft", "Job opstellen", undefined,
-      el("label", { for: "jobtext", text: "Wat moet de job doen, en wanneer?" }),
-      el("textarea", { name: "text", id: "jobtext", required: "", placeholder: "Bijvoorbeeld: elke werkdag om 7:00, vertel me wat er vannacht misging" })),
-    ...(drafts.length ? [el("h2", { text: "Concepten" }), ...drafts] : []),
-    el("h2", { text: "Catalogus" }),
-    el("p", { class: "muted" }, "Kant-en-klare agents uit ", el("code", { text: "agents/" }),
-      " in de repo. Aanzetten toont eerst het jobbestand; pas na Bevestigen bestaat de job."),
-    ...(d.catalogue.length ? d.catalogue.map((a) => agentRow(a, csrf)) : [empty("Geen agents.")]),
-    el("h2", { text: "Alle jobs" }),
-    ...(d.jobs.length ? d.jobs.map(jobRow) : [empty("Nog geen jobs.")]),
-    el("h2", { text: "Laatste runs" }),
-    ...(d.runs.length ? d.runs.map(runRow) : [empty("Nog geen runs.")]));
+    el("p", { class: "muted", text: `Claude runs by jobs today: ${d.claude_runs_today} of ${d.claude_cap}. Times in ${d.timezone}.` }),
+    el("p", {}, link("/research", "Ask a research question")),
+    form(csrf, "/jobs/draft", "Draft a job", undefined,
+      el("label", { for: "jobtext", text: "What should the job do, and when?" }),
+      el("textarea", { name: "text", id: "jobtext", required: "", placeholder: "For example: every weekday at 7:00, tell me what went wrong overnight" })),
+    ...(drafts.length ? [el("h2", { text: "Drafts" }), ...drafts] : []),
+    el("h2", { text: "Catalogue" }),
+    el("p", { class: "muted" }, "Ready-made agents from ", el("code", { text: "agents/" }),
+      " in the repo. Switching one on first shows the job file; the job exists only after Confirm."),
+    ...(d.catalogue.length ? d.catalogue.map((a) => agentRow(a, csrf)) : [empty("No agents.")]),
+    el("h2", { text: "All jobs" }),
+    ...(d.jobs.length ? d.jobs.map(jobRow) : [empty("No jobs yet.")]),
+    el("h2", { text: "Latest runs" }),
+    ...(d.runs.length ? d.runs.map(runRow) : [empty("No runs yet.")]));
   if (d.refresh) setTimeout(() => location.reload(), REFRESH_MS);
 }

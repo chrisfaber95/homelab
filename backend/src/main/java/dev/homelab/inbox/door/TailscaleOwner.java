@@ -93,7 +93,7 @@ public final class TailscaleOwner implements OwnerCheck {
     @Override
     public synchronized Verdict allowed(String ip) {
         if (own.contains(ip) || owner == null) {
-            return new Verdict(false, "niet vanaf de box zelf");
+            return new Verdict(false, "not from the box itself");
         }
         Seen hit = cache.get(ip);
         long now = clock.millis();

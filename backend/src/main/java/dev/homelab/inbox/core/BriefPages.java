@@ -60,7 +60,7 @@ public class BriefPages {
 
     private Map<String, Object> buildView(Task t) {
         String text = t.str("text").strip();
-        String what = text.isEmpty() ? "taak" : BriefParsing.cut(text.lines().findFirst().orElse(""), 70);
+        String what = text.isEmpty() ? "task" : BriefParsing.cut(text.lines().findFirst().orElse(""), 70);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", t.id());
         m.put("label", TaskActions.label(t));

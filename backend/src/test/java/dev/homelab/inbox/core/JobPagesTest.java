@@ -87,8 +87,8 @@ class JobPagesTest {
         List<Map<String, Object>> list = list(pages.jobsData().get("jobs"));
         Map<String, Object> a = list.get(0);
         assertThat(List.of(a.get("name"), a.get("kind"), a.get("model"), a.get("when"), a.get("paused")))
-                .containsExactly("a-job", "boxrapport", "lokaal", "daily at 7:00", false);
-        assertThat((String) a.get("next")).isEqualTo("morgen 07:00"); // 2026-11-18 10:00 UTC is past 07:00 Amsterdam
+                .containsExactly("a-job", "box report", "local", "daily at 7:00", false);
+        assertThat((String) a.get("next")).isEqualTo("tomorrow 07:00"); // 2026-11-18 10:00 UTC is past 07:00 Amsterdam
         assertThat(a.get("last")).isEqualTo("ok");
         assertThat(list.get(1)).isEqualTo(Map.of("name", "b-broken", "error", "kapot <b>bestand</b>"));
     }
@@ -102,7 +102,7 @@ class JobPagesTest {
         assertThat(broken.get("error")).isNotNull();
         assertThat(broken).doesNotContainKey("on");
         assertThat(List.of(good.get("name"), good.get("on"), good.get("what"), good.get("when"), good.get("model"), good.get("deliver")))
-                .containsExactly("night-digest", false, "Summarise the night.", "daily at 8:00", "lokaal", "ntfy");
+                .containsExactly("night-digest", false, "Summarise the night.", "daily at 8:00", "local", "ntfy");
         assertThat(good.get("fill")).isNull();
     }
 
@@ -129,7 +129,7 @@ class JobPagesTest {
         Map<String, Object> ok = runs.get(1);
         assertThat(List.of(research.get("job"), research.get("job_url"), research.get("status"), research.get("status_label"),
                 research.get("url"), research.get("model"), research.get("manual"), research.get("summary")))
-                .containsExactly("research", "/research", "queued", "in de rij", "/run/" + research.get("id"), "Claude", false, "");
+                .containsExactly("research", "/research", "queued", "queued", "/run/" + research.get("id"), "Claude", false, "");
         assertThat(List.of(ok.get("job_url"), ok.get("due"), ok.get("manual"), ok.get("summary")))
                 .containsExactly("/job/a-job", "16-11 07:00", true, "Alles goed");
         assertThat(ok.get("pr")).isNull();
@@ -181,7 +181,7 @@ class JobPagesTest {
         assertThat(List.of(ready.get("status"), ready.get("text"))).containsExactly("ready", JOB);
         assertThat(ready.get("text_error")).isNull();
         assertThat(ready.get("refresh")).isEqualTo(false);
-        assertThat(map(ready.get("facts")).get("kind")).isEqualTo("boxrapport");
+        assertThat(map(ready.get("facts")).get("kind")).isEqualTo("box report");
         Map<String, Object> drafting = pages.draftDetail(2).orElseThrow();
         assertThat(drafting.get("facts")).isNull();
         assertThat(drafting.get("refresh")).isEqualTo(true);
@@ -199,7 +199,7 @@ class JobPagesTest {
         Map<String, Object> local = pages.runDetail(1).orElseThrow();
         assertThat(List.of(local.get("job"), local.get("job_url"), local.get("status"), local.get("text"), local.get("note"),
                 local.get("cancellable"), local.get("log_key"), local.get("model")))
-                .containsExactly("a-job", "/job/a-job", "running", "Alles <goed>", "een notitie", true, "r1", "lokaal");
+                .containsExactly("a-job", "/job/a-job", "running", "Alles <goed>", "een notitie", true, "r1", "local");
         Map<String, Object> claude = pages.runDetail(2).orElseThrow();
         assertThat(List.of(claude.get("job_url"), claude.get("status"), claude.get("cancellable"), claude.get("refresh")))
                 .containsExactly("/research", "queued", false, true);

@@ -50,7 +50,7 @@ class AgentCatalogueTest {
         Files.writeString(dir.resolve("worse.md"), GOOD.replace("local", "gpt"));
         Map<String, Agent> by = catalogue(dir).byName(Set.of());
         assertThat(by.get("good").job()).isNotNull();
-        assertThat(by.get("bad").error()).contains("kop");
+        assertThat(by.get("bad").error()).contains("header");
         assertThat(by.get("worse").error()).contains("model");
         assertThat(by.get("good").on()).isFalse();
     }
@@ -64,7 +64,7 @@ class AgentCatalogueTest {
         assertThat(AgentCatalogue.draftName((String) d.get("text"))).isEqualTo("good");
         assertThat(JobFixture.parse("good", (String) d.get("text")).kind()).isEqualTo("box-report");
         assertThat(runs.runs(null, 10)).isEmpty(); // nothing ran and no job exists until the draft is confirmed
-        assertThat(d.get("request")).isEqualTo("Agent aanzetten: good");
+        assertThat(d.get("request")).isEqualTo("Switch on agent: good");
     }
 
     @Test // Catalogue.test_broken_or_unknown_agent_cannot_be_switched_on

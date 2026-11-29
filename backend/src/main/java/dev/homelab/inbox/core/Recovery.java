@@ -14,7 +14,7 @@ import java.util.List;
 public class Recovery {
 
     static final String CONTINUE_HINT = "Your working copy is as you left it: check `git status` and `git log` first, "
-            + "then continue where you left off and end with KLAAR: (or VRAAG:/GEWEIGERD:).";
+            + "then continue where you left off and end with DONE: (or QUESTION:/REFUSED:).";
     static final String RESTART_NOTE = "The inbox restarted while you were working on this task, which cut off your "
             + "last turn. " + CONTINUE_HINT;
 
@@ -43,7 +43,7 @@ public class Recovery {
             int restarts = t.num("restarts");
             if (restarts >= settings.restartRounds()) {
                 store.update(t.id(), TaskStore.fields("status", "failed", "ended", store.now(),
-                        "note", "onderbroken door een herstart"));
+                        "note", "interrupted by a restart"));
                 continue;
             }
             boolean startsOver = CoreSettings.AUTO.equals(t.repo()) || CoreSettings.BRIEF.equals(t.repo());

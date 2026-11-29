@@ -160,7 +160,7 @@ stdout, one JSON object per line, each with `"v":1`:
   and the deadline: to stop, run `homelab-inbox-task kill <id>` or send SIGTERM to the runner (it forwards it).
 - Last, exactly one `{"event":"result","outcome":"done|answer|question|refused|none","text":...,"turns":N,"exit_code":C,
   "raw":{...}|null}`. `raw` is Claude's own `result` event (`null` if Claude ended without one, for example when killed);
-  `text` its final message; `outcome` follows the first word (`KLAAR`, `ANTWOORD`, `VRAAG`, `GEWEIGERD`, else `none`,
+  `text` its final message; `outcome` follows the first word (`DONE`, `ANSWER`, `QUESTION`, `REFUSED`, or the Dutch `KLAAR`, `ANTWOORD`, `VRAAG`, `GEWEIGERD`; else `none`,
   also when `is_error`).
 
 stderr is Claude's and diagnostics. Exit code: that of `homelab-inbox-task run` (the table above; a child killed by signal

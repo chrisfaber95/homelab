@@ -10,11 +10,11 @@ final class Texts {
 
     private Texts() {}
 
-    /** {@code helpers.first_line}: the first line of the text, at most 70 characters; "taak" for an empty text. */
+    /** {@code helpers.first_line}: the first line of the text, at most 70 characters; "task" for an empty text. */
     static String firstLine(String text) {
         String t = text == null ? "" : text.strip();
         if (t.isEmpty()) {
-            return "taak";
+            return "task";
         }
         return cut(LINES.split(t, 2)[0], 70);
     }

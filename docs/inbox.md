@@ -76,7 +76,7 @@ predecessor again:
 When GitHub reports that, the inbox merges main into `inbox/<id>` in the task's working copy (`homelab-inbox-task
 sync`). Without conflicts it pushes the merge right away. With conflicts the merge stays in progress and the task goes
 back in the queue: its own session continues, gets the list of conflicted files, resolves them, commits and ends with
-`KLAAR:` again; the inbox pushes to the same PR (a brief task is reviewed again). At most `CONFLICT_ROUNDS` (2) times
+`DONE:` again; the inbox pushes to the same PR (a brief task is reviewed again). At most `CONFLICT_ROUNDS` (2) times
 per task; after that, or if the merge fails otherwise, you get a notification.
 
 **A task without a PR** (its push failed, so there is nothing for GitHub to report) gets main merged in by

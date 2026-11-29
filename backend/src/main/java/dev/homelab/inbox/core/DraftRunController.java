@@ -102,16 +102,16 @@ public class DraftRunController {
         String text = TaskController.param(request, "text").replace("\r\n", "\n").strip();
         String base = d.get("base") == null || d.get("base").toString().isEmpty() ? null : d.get("base").toString();
         String name = base != null ? base : AgentCatalogue.draftName(text);
-        String who = "bevestigd op de pagina vanaf " + TaskController.who(request);
+        String who = "confirmed on the page from " + TaskController.who(request);
         try {
             if (base == null && jobs.load().containsKey(name)) {
-                throw new IllegalArgumentException("er is al een job " + name + "; kies een andere name");
+                throw new IllegalArgumentException("there already is a job " + name + "; choose another name");
             }
             if (base != null && !AgentCatalogue.draftName(text).isEmpty() && !AgentCatalogue.draftName(text).equals(base)) {
-                throw new IllegalArgumentException("de naam blijft " + base);
+                throw new IllegalArgumentException("the name stays " + base);
             }
             jobs.parse(name, text, jobs.repoNames(), jobs.skillNames());
-            writer.save(name, text, "jobs: " + name + " " + (base != null ? "gewijzigd" : "nieuw") + " (" + who + ")");
+            writer.save(name, text, "jobs: " + name + " " + (base != null ? "changed" : "new") + " (" + who + ")");
         } catch (RuntimeException e) {
             return tasks.api(400, Map.of("error", String.valueOf(e.getMessage())));
         }
@@ -136,8 +136,8 @@ public class DraftRunController {
         }
         if ("running".equals(r.get("status"))) {
             engine.cancelLocalRun(runId, "script".equals(r.get("kind")));
-            runs.updateRun(runId, TaskStore.fields("status", "cancelled", "ended", pagesNow(), "note", "geannuleerd op de pagina"));
-            taskLog.line("r" + runId, "info", "geannuleerd op de pagina");
+            runs.updateRun(runId, TaskStore.fields("status", "cancelled", "ended", pagesNow(), "note", "cancelled on the page"));
+            taskLog.line("r" + runId, "info", "cancelled on the page");
         }
         return TaskController.redirect("/run/" + runId);
     }

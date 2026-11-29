@@ -21,7 +21,7 @@ final class Text {
     /** Python's {@code datetime.isoformat(timespec="seconds")}: an offset of zero is {@code +00:00}, not {@code Z}. */
     private static final DateTimeFormatter ISO_SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx");
 
-    static final String[] DAYS_NL = {"ma", "di", "wo", "do", "vr", "za", "zo"};
+    static final String[] DAYS_NL = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
 
     /** The line separators of Python's {@code str.splitlines()}. */
     private static final Pattern LINES = Pattern.compile("\r\n|[\n\r\u000b\u000c\u001c\u001d\u001e\u0085  ]");
@@ -71,7 +71,7 @@ final class Text {
     static String firstLine(String text) {
         String stripped = text.strip();
         if (stripped.isEmpty()) {
-            return "taak";
+            return "task";
         }
         return cut(LINES.split(stripped, -1)[0], 70);
     }
@@ -86,14 +86,14 @@ final class Text {
         if (items.size() == 1) {
             return items.get(0);
         }
-        return String.join(", ", items.subList(0, items.size() - 1)) + " en " + items.get(items.size() - 1);
+        return String.join(", ", items.subList(0, items.size() - 1)) + " and " + items.get(items.size() - 1);
     }
 
     /** 'vandaag 07:00', 'morgen 07:00', 'gisteren 22:10' or 'wo 07:00'; within a week, otherwise with the date. */
     static String dayTime(Instant instant, ZoneId tz, Instant now) {
         ZonedDateTime d = instant.atZone(tz);
         long delta = ChronoUnit.DAYS.between(now.atZone(tz).toLocalDate(), d.toLocalDate());
-        String word = delta == 0 ? "vandaag" : delta == 1 ? "morgen" : delta == -1 ? "gisteren" : null;
+        String word = delta == 0 ? "today" : delta == 1 ? "tomorrow" : delta == -1 ? "yesterday" : null;
         if (word == null) {
             word = dayName(d.getDayOfWeek()) + (Math.abs(delta) < 7 ? "" : String.format(" %02d-%02d", d.getDayOfMonth(), d.getMonthValue()));
         }

@@ -19,6 +19,9 @@ import org.xml.sax.InputSource;
  * {@code feed_text}). Reads only, and only through {@link JobIo}. */
 final class SourceReader {
 
+    /** How a source that could not be read shows in the gathered text; JobEngine looks for it. */
+    static final String FETCH_FAILED = "(fetch failed: ";
+
     private SourceReader() {}
 
     private static final Pattern FEED = Pattern.compile("<(rss|feed)[\\s>]");
@@ -50,14 +53,14 @@ final class SourceReader {
                     .filter(r -> (r.get("published_at") != null && !s(r.get("published_at")).isEmpty() ? s(r.get("published_at"))
                             : s(r.get("created_at"))).compareTo(since) >= 0).toList();
         } catch (Exception e) {
-            return "## GitHub " + slug + "\n(ophalen mislukt: " + e.getMessage() + ")";
+            return "## GitHub " + slug + "\n" + FETCH_FAILED + e.getMessage() + ")";
         }
         List<String> lines = activity(commits, pulls);
         for (Map<String, Object> r : releases) {
             lines.add(("release " + s(r.get("tag_name")) + ": " + s(r.get("name")) + " " + s(r.get("html_url"))).stripTrailing());
         }
-        return "## GitHub " + slug + ", sinds " + since.substring(0, 10) + "\n"
-                + (lines.isEmpty() ? "geen activiteit" : String.join("\n", lines));
+        return "## GitHub " + slug + ", since " + since.substring(0, 10) + "\n"
+                + (lines.isEmpty() ? "no activity" : String.join("\n", lines));
     }
 
     @SuppressWarnings("unchecked")
@@ -69,7 +72,7 @@ final class SourceReader {
             lines.add("commit " + sha.substring(0, Math.min(7, sha.length())) + " " + firstLine(message));
         }
         for (Map<String, Object> p : pulls) {
-            lines.add("PR #" + p.get("number") + " (" + (p.get("merged_at") != null ? "gemerged" : s(p.get("state"))) + "): "
+            lines.add("PR #" + p.get("number") + " (" + (p.get("merged_at") != null ? "merged" : s(p.get("state"))) + "): "
                     + s(p.get("title")));
         }
         return lines;
@@ -85,13 +88,13 @@ final class SourceReader {
                 List<String> lines = activity(list(io.github("/repos/" + slug + "/commits?since=" + since + "&per_page=30")),
                         list(io.github("/repos/" + slug + "/pulls?state=all&sort=updated&direction=desc&per_page=20"))
                                 .stream().filter(p -> s(p.get("updated_at")).compareTo(sinceDay) >= 0).toList());
-                return "## GitHub " + slug + ", laatste 24 uur\n" + (lines.isEmpty() ? "geen activiteit" : String.join("\n", lines));
+                return "## GitHub " + slug + ", last 24 hours\n" + (lines.isEmpty() ? "no activity" : String.join("\n", lines));
             }
             String raw = io.fetchPage(src);
             return "## " + src + "\n" + (FEED.matcher(raw.substring(0, Math.min(2000, raw.length()))).find()
                     ? feedText(raw) : JobText.htmlText(raw));
         } catch (Exception e) {
-            return "## " + src + "\n(ophalen mislukt: " + e.getMessage() + ")";
+            return "## " + src + "\n" + FETCH_FAILED + e.getMessage() + ")";
         }
     }
 
@@ -138,7 +141,7 @@ final class SourceReader {
                 date = date.isEmpty() ? childText(it, "published") : date;
                 items.add("- " + childText(it, "title") + " (" + date + ") " + link);
             }
-            return items.isEmpty() ? "geen items" : String.join("\n", items);
+            return items.isEmpty() ? "no items" : String.join("\n", items);
         } catch (Exception e) {
             throw new IllegalStateException("feed: " + e.getMessage(), e);
         }

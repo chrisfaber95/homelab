@@ -73,7 +73,7 @@ public class TaskController {
     }
 
     static ResponseEntity<String> notFoundPage() {
-        return html(404, ErrorPage.html("niet gevonden", "<p>Niet gevonden.</p>"));
+        return html(404, ErrorPage.html("not found", "<p>Not found.</p>"));
     }
 
     static ResponseEntity<String> redirect(String location) {
@@ -128,7 +128,7 @@ public class TaskController {
         } catch (IOException e) {
             // unreadable counts as missing
         }
-        return html(503, ErrorPage.html("fout", "<p>De frontend is niet gebouwd (frontend/dist ontbreekt).</p>"));
+        return html(503, ErrorPage.html("error", "<p>The frontend isn't built (frontend/dist is missing).</p>"));
     }
 
     // ---- writes
@@ -139,7 +139,7 @@ public class TaskController {
         String repo = param(request, "repo");
         String text = param(request, "text").strip();
         if ((!jobs.repoNames().contains(repo) && !repo.equals(CoreSettings.AUTO)) || text.isEmpty()) {
-            return html(400, ErrorPage.html("fout", "<p>Kies een repo uit de lijst en beschrijf de taak.</p>"));
+            return html(400, ErrorPage.html("error", "<p>Choose a repo from the list and describe the task.</p>"));
         }
         long id = store.newTask(repo, text, null);
         notes.note("chris", "page", "message", "[" + repo + "] " + text, pageUrl(id), "task:" + id);
@@ -218,6 +218,6 @@ public class TaskController {
         String error = down ? "the task store is not available; see the inbox journal"
                 : "the request failed; see the inbox journal";
         return request.getRequestURI().startsWith("/api/") ? api(status, Map.of("error", error))
-                : html(status, ErrorPage.html("fout", "<p>" + ErrorPage.escape(error) + "</p>"));
+                : html(status, ErrorPage.html("error", "<p>" + ErrorPage.escape(error) + "</p>"));
     }
 }

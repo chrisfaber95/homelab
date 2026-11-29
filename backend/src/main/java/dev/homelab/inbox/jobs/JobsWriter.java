@@ -44,7 +44,7 @@ public class JobsWriter {
 
     private static void checkName(String name) {
         if (name == null || !NAME.matcher(name).matches()) {
-            throw new Refused(400, "de naam mag alleen kleine letters, cijfers en streepjes hebben");
+            throw new Refused(400, "the name may only have lowercase letters, digits and dashes");
         }
     }
 
@@ -92,7 +92,7 @@ public class JobsWriter {
         message(message);
         return repo.update(name, current -> {
             if (current == null) {
-                throw new Refused(404, "Niet gevonden.");
+                throw new Refused(404, "Not found.");
             }
             try {
                 jobs.parse(name, current, jobs.repoNames(), jobs.skillNames());

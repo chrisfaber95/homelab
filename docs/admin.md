@@ -58,7 +58,7 @@ script in `scripts/` names its account and inputs in a header line:
 - **`root`** or **`claude`**: once the new main is in root's clone, `homelab-admin` runs the script as that account
   (root with `SUDO_USER=chris`; `claude` via `runuser` with its user session). It's the same flow as a change: a
   snapshot first, the [safety net](#vangnet) if the firewall, network or SSH changed, then `homelab-health` and a
-  notification ("ran", "mislukt" or "Bevestig"). A failed script only runs again when its inputs change again.
+  notification ("ran", "failed" or "Confirm"). A failed script only runs again when its inputs change again.
 - **`manual`**: only a notification with the command to run yourself. These scripts are `05-09-base.sh` (SSH and
   firewall), `19-admin.sh` (it restarts `homelab-admin` itself) and `22-claude-chris.sh`. `19-admin.sh` only asks when the script
   itself changes: `20-monitor.sh` and `21-inbox.sh` already install `bin/homelab-admin` and its config, and

@@ -15,10 +15,10 @@ const app = document.getElementById("app");
 const PAGES: Record<string, { tab: string; title: string; render: (main: HTMLElement) => Promise<void> }> = {
   "/": { tab: "overzicht", title: "homelab", render: renderOverview },
   "/jobs": { tab: "jobs", title: "jobs", render: renderJobs },
-  "/research": { tab: "jobs", title: "onderzoek", render: renderResearch },
-  "/taken": { tab: "taken", title: "taken", render: renderTasks },
+  "/research": { tab: "jobs", title: "research", render: renderResearch },
+  "/taken": { tab: "taken", title: "tasks", render: renderTasks },
   "/briefs": { tab: "briefs", title: "briefs", render: renderBriefs },
-  "/memory": { tab: "geheugen", title: "geheugen", render: renderMemory },
+  "/memory": { tab: "geheugen", title: "memory", render: renderMemory },
   "/search": { tab: "search", title: "search", render: renderSearch },
   "/skills": { tab: "skills", title: "skills", render: renderSkills },
   "/ssh": { tab: "ssh", title: "ssh", render: renderSsh },
@@ -32,11 +32,11 @@ const memoryId = /^\/memory\/e\/(.+)$/.exec(location.pathname)?.[1];
 const page = PAGES[location.pathname] ?? (taskId ? {
   tab: "taken", title: `inbox #${taskId}`, render: async (main: HTMLElement) => { await renderTask(main, taskId); },
 } : memoryId ? {
-  tab: "geheugen", title: `geheugen ${memoryId.split("/").pop()}`, render: (main: HTMLElement) => renderMemoryEntry(main, memoryId),
+  tab: "geheugen", title: `memory ${memoryId.split("/").pop()}`, render: (main: HTMLElement) => renderMemoryEntry(main, memoryId),
 } : jobName ? {
   tab: "jobs", title: `job ${jobName}`, render: (main: HTMLElement) => renderJob(main, jobName),
 } : draftId ? {
-  tab: "jobs", title: `concept #${draftId}`, render: (main: HTMLElement) => renderDraft(main, draftId),
+  tab: "jobs", title: `draft #${draftId}`, render: (main: HTMLElement) => renderDraft(main, draftId),
 } : runId ? {
   tab: "jobs", title: `run ${runId}`, render: (main: HTMLElement) => renderRun(main, runId),
 } : briefId ? {

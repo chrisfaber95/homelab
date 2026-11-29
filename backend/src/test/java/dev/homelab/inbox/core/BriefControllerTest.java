@@ -302,7 +302,7 @@ class BriefControllerTest {
         for (String path : List.of("/briefs", "/briefs/H-001")) {
             Reply r = get(path);
             assertThat(r.status()).as(path).isEqualTo(503);
-            assertThat(r.body()).contains("De frontend is niet gebouwd (frontend/dist ontbreekt).");
+            assertThat(r.body()).contains("The frontend isn't built (frontend/dist is missing).");
         }
         Files.createDirectories(DIR.resolve("frontend/dist"));
         Files.writeString(DIR.resolve("frontend/dist/index.html"), "<!doctype html><title>homelab</title>");
@@ -319,7 +319,7 @@ class BriefControllerTest {
         for (String path : List.of("/briefs/H-999", "/briefs/H-001?x=1", "/briefs?x=1")) {
             Reply r = get(path);
             assertThat(r.status()).as(path).isEqualTo(404);
-            assertThat(r.body()).as(path).contains("<p>Niet gevonden.</p>");
+            assertThat(r.body()).as(path).contains("<p>Not found.</p>");
         }
     }
 
@@ -400,7 +400,7 @@ class BriefControllerTest {
         for (String path : List.of("/briefs/H-001/delete", "/briefs/H-001/build?x=1", "/briefs/x/build")) {
             Reply r = post(path, "");
             assertThat(r.status()).as(path).isEqualTo(404);
-            assertThat(r.body()).as(path).contains("<p>Niet gevonden.</p>");
+            assertThat(r.body()).as(path).contains("<p>Not found.</p>");
         }
         assertThat(count()).isZero();
         assertThat(PRODUCT.commits).isEmpty();
@@ -414,7 +414,7 @@ class BriefControllerTest {
         for (String path : List.of("/briefs/H-001/build", "/briefs/H-001/park", "/briefs/H-002/build")) {
             Reply r = send("POST", path, "mode=without-me", true, false);
             assertThat(r.status()).as(path).isEqualTo(403);
-            assertThat(r.body()).as(path).contains("Verlopen formulier; ververs de pagina.");
+            assertThat(r.body()).as(path).contains("Expired form; reload the page.");
             Reply wrong = send("POST", path, "csrf=0000", true, false);
             assertThat(wrong.status()).as(path + " wrong token").isEqualTo(403);
         }
@@ -427,7 +427,7 @@ class BriefControllerTest {
         for (String path : List.of("/briefs/H-001/build", "/briefs/H-001/park")) {
             Reply r = send("POST", path, "", false, true);
             assertThat(r.status()).as(path).isEqualTo(403);
-            assertThat(r.body()).as(path).contains("Verkeerde herkomst.");
+            assertThat(r.body()).as(path).contains("Wrong origin.");
         }
         assertThat(PRODUCT.commits).isEmpty();
         assertThat(count()).isZero();

@@ -12,19 +12,19 @@ const taskRow = (id: number, status: string, statusText: string, what: string, e
 
 const tasks = {
   timezone: "Europe/Amsterdam", repos: ["homelab", "f1-dashboard", "kitt"], auto: "auto", refresh: false,
-  queue: [taskRow(274, "running", "bezig", "Add a visual regression baseline"), taskRow(275, "queued", "in de rij", "Update the docs")],
-  history: [taskRow(273, "done", "klaar", "Fix the overview width"), taskRow(272, "failed", "mislukt", "Move the styles"),
-    taskRow(271, "waiting", "wacht op jou", "Which port should it use?")],
+  queue: [taskRow(274, "running", "running", "Add a visual regression baseline"), taskRow(275, "queued", "queued", "Update the docs")],
+  history: [taskRow(273, "done", "done", "Fix the overview width"), taskRow(272, "failed", "failed", "Move the styles"),
+    taskRow(271, "waiting", "waiting for you", "Which port should it use?")],
 };
 
 const taskDetail = {
-  ...taskRow(270, "running", "bezig", "Build H-029: the styles as SCSS in the frontend"),
+  ...taskRow(270, "running", "running", "Build H-029: the styles as SCSS in the frontend"),
   timezone: "Europe/Amsterdam", text: "Build brief H-029.\nMove the stylesheet into frontend/ as SCSS.", question: null, answer: null,
   parent: null, reason: null, after_task: null, brief: "H-029", handoff: "https://github.com/example/homelab/pull/270",
   criteria: ["Every page tab looks the same", "No 404 for a stylesheet or font", "CI is green"],
   review: "The plan covers every criterion.", reviews: 1, unattended: true, without_me: "The inbox merges the PRs itself.",
-  is_build: true, build_left_nothing: false, children: [taskRow(271, "done", "klaar", "Baseline"), taskRow(272, "queued", "in de rij", "Move")],
-  summary: "Planned two tasks.", summary_title: "Samenvatting", note: null, turns: 12, rounds: 2, model: "claude-sonnet-5-5",
+  is_build: true, build_left_nothing: false, children: [taskRow(271, "done", "done", "Baseline"), taskRow(272, "queued", "queued", "Move")],
+  summary: "Planned two tasks.", summary_title: "Summary", note: null, turns: 12, rounds: 2, model: "claude-sonnet-5-5",
   max_turns: 40, max_minutes: 30, accepted: false, blocked_by: null, retry_label: "Continue", retry_hint: "Optional: what to change",
   accept_pr_unmerged: false, actions: { answer: false, cancel: true, retry: true, accept: false, attended: true }, refresh: false,
   log: { lines: [], next: 0, done: true },
@@ -35,23 +35,23 @@ const brief = (id: string, title: string, status: string, actions: string[], bui
 });
 
 const overview = {
-  status: { sentence: "Alles werkt, er loopt één taak.", class: "ok", at: NOW, timezone: "Europe/Amsterdam", activity: "Claude bouwt aan inbox #274" },
+  status: { sentence: "All fine, one task is running.", class: "ok", at: NOW, timezone: "Europe/Amsterdam", activity: "Claude is working on inbox #274" },
   live: {
     queued: 1,
     items: [{ key: "t274", title: "inbox #274", what: "Add a visual regression baseline", repo: "homelab", model: "claude-sonnet-5-5",
       url: "/task/274", cancel: "/task/274/cancel", started: at(-0.4) }],
   },
   timeline: {
-    now_x: 85.7, ticks: [{ x: 0, label: "ma", day: true }, { x: 28, label: "wo", day: true }, { x: 57, label: "vr", day: true }, { x: 85.7, label: "nu", day: false }],
+    now_x: 85.7, ticks: [{ x: 0, label: "Mon", day: true }, { x: 28, label: "Wed", day: true }, { x: 57, label: "Fri", day: true }, { x: 85.7, label: "now", day: false }],
     lanes: [
-      { name: "morning-news", state: "active", model: "local", when: "elke dag 07:00",
-        marks: [{ x: 10, status: "ok", link: "/run/1", label: "gelukt" }, { x: 40, status: "failed", link: "/run/2", label: "mislukt" }, { x: 95, status: "plan", link: "/job/morning-news", label: "gepland" }] },
+      { name: "morning-news", state: "active", model: "local", when: "every day 07:00",
+        marks: [{ x: 10, status: "ok", link: "/run/1", label: "succeeded" }, { x: 40, status: "failed", link: "/run/2", label: "failed" }, { x: 95, status: "plan", link: "/job/morning-news", label: "planned" }] },
       { name: "repo-watch", state: "paused", model: "claude", when: "elk uur", marks: [{ x: 20, status: "pr", link: "/run/3", label: "PR" }] },
     ],
   },
   changes: [
-    { ok: true, text: "service restart homelab-app-kitt", at: at(-5), user: "inbox-runner", reason: "inbox-taak 270: restart" },
-    { ok: false, text: "package install ffmpeg", at: at(-50), user: "inbox-runner", reason: "inbox-taak 262: video" },
+    { ok: true, text: "service restart homelab-app-kitt", at: at(-5), user: "inbox-runner", reason: "inbox task 270: restart" },
+    { ok: false, text: "package install ffmpeg", at: at(-50), user: "inbox-runner", reason: "inbox task 262: video" },
   ],
   services: [
     { name: "homelab-inbox", address: "http://homelab.tail4eb878.ts.net:8105", note: "this page" },
@@ -95,12 +95,12 @@ export const API: Record<string, unknown> = {
   "/api/jobs-page": {
     claude_runs_today: 2, claude_cap: 5, timezone: "Europe/Amsterdam", refresh: false,
     drafts: [{ id: 7, status: "ready", request: "Every Monday, summarise the week" }],
-    catalogue: [{ name: "inbox-digest", error: null, on: false, what: "Daily digest of the inbox", when: "elke dag 18:00", model: "lokaal", deliver: "ntfy", fill: null },
+    catalogue: [{ name: "inbox-digest", error: null, on: false, what: "Daily digest of the inbox", when: "every day 18:00", model: "local", deliver: "ntfy", fill: null },
       { name: "repo-watch", error: null, on: true, what: "Watches the repos", when: "elk uur", model: "Claude", deliver: "page", fill: "repo" }],
-    jobs: [{ name: "morning-news", error: null, kind: "schema", model: "lokaal", when: "elke dag 07:00", next: "morgen 07:00", paused: false, last: "vandaag 07:00" },
+    jobs: [{ name: "morning-news", error: null, kind: "schema", model: "local", when: "every day 07:00", next: "tomorrow 07:00", paused: false, last: "today 07:00" },
       { name: "broken", error: "bad frontmatter" }],
-    runs: [{ id: 1, job: "morning-news", job_url: "/job/morning-news", due: "vandaag 07:00", status: "ok", status_label: "gelukt", url: "/run/1", model: "lokaal", manual: false, pr: null, summary: "Three items." },
-      { id: 2, job: "repo-watch", job_url: "/job/repo-watch", due: "gisteren 22:00", status: "failed", status_label: "mislukt", url: "/run/2", model: "Claude", manual: true, pr: "https://github.com/example/homelab/pull/9", summary: "Timed out." }],
+    runs: [{ id: 1, job: "morning-news", job_url: "/job/morning-news", due: "today 07:00", status: "ok", status_label: "ok", url: "/run/1", model: "local", manual: false, pr: null, summary: "Three items." },
+      { id: 2, job: "repo-watch", job_url: "/job/repo-watch", due: "yesterday 22:00", status: "failed", status_label: "failed", url: "/run/2", model: "Claude", manual: true, pr: "https://github.com/example/homelab/pull/9", summary: "Timed out." }],
   },
   "/api/tasks": tasks,
   "/api/tasks/270": taskDetail,
@@ -109,7 +109,7 @@ export const API: Record<string, unknown> = {
     drafts: [brief("H-030", "A draft brief", "draft", ["build", "build-without-me", "park"])],
     approved: [brief("H-029", "The styles as SCSS", "approved", [], { id: 270, url: "/task/270" }), brief("H-031", "Another approved brief", "approved", ["build", "park"])],
     needs_design: [brief("H-032", "Needs design", "needs-design", [])],
-    builds: [{ id: 270, label: "inbox #270", url: "/task/270", status: "running", status_label: "bezig", what: "Build H-029", repo: "homelab", source: "inbox", created: at(-40), ended: null, pr_number: null, pr_url: null }],
+    builds: [{ id: 270, label: "inbox #270", url: "/task/270", status: "running", status_label: "running", what: "Build H-029", repo: "homelab", source: "inbox", created: at(-40), ended: null, pr_number: null, pr_url: null }],
     counts: [{ status: "approved", count: 2 }, { status: "draft", count: 1 }],
   },
   "/api/memory": memory,

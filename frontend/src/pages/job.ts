@@ -16,10 +16,10 @@ type RunDetail = components["schemas"]["RunDetail"];
 type ResearchPage = components["schemas"]["ResearchPage"];
 
 const MODES: Record<string, string> = {
-  quick: "quick: een paar minuten, een handvol bronnen",
-  deep: "deep: tot de grens van een inbox-taak",
+  quick: "quick: a few minutes, a handful of sources",
+  deep: "deep: up to the limit of an inbox task",
 };
-const DELIVER: Record<string, string> = { page: "alleen de pagina", ntfy: "ntfy (push)", conversation: "het gesprek (Discord)" };
+const DELIVER: Record<string, string> = { page: "the page only", ntfy: "ntfy (push)", conversation: "the conversation (Discord)" };
 
 const failed = (text: string): HTMLElement => el("p", { class: "st failed", text });
 
@@ -40,24 +40,24 @@ const textarea = (name: string, value: string, attrs: Record<string, string> = {
 /** The facts of a job, as the job page and the draft page show them, with the instruction. */
 export function factsView(f: JobFacts): Child[] {
   const rows: [string, Child | Child[]][] = [
-    ["Wanneer", [f.when || "-", " ", el("span", { class: "muted", text: `(${f.schedule}, ${f.timezone})` })]],
-    ["Volgende keren", f.paused ? "gepauzeerd" : f.next_times.join(", ")],
-    ["Soort", f.kind],
-    ["Model", f.model === "local" ? "lokaal (gratis)" : "Claude (telt mee voor de daglimiet)"],
+    ["When", [f.when || "-", " ", el("span", { class: "muted", text: `(${f.schedule}, ${f.timezone})` })]],
+    ["Next times", f.paused ? "paused" : f.next_times.join(", ")],
+    ["Kind", f.kind],
+    ["Model", f.model === "local" ? "local (free)" : "Claude (counts towards the daily limit)"],
   ];
-  if (f.mode) rows.push(["Modus", MODES[f.mode] ?? f.mode]);
+  if (f.mode) rows.push(["Mode", MODES[f.mode] ?? f.mode]);
   if (f.repo) rows.push(["Repo", f.repo]);
   if (f.script) rows.push(["Script", el("code", { text: f.script })]);
-  if (f.sources.length) rows.push(["Bronnen", f.sources.flatMap((s, i) => (i ? [el("br"), s] : [s]))]);
-  rows.push(["Resultaat naar", DELIVER[f.deliver] ?? f.deliver]);
-  if (f.nothing !== null) rows.push(["Niets te melden", el("pre", { text: f.nothing })]);
+  if (f.sources.length) rows.push(["Sources", f.sources.flatMap((s, i) => (i ? [el("br"), s] : [s]))]);
+  rows.push(["Result to", DELIVER[f.deliver] ?? f.deliver]);
+  if (f.nothing !== null) rows.push(["Nothing to report", el("pre", { text: f.nothing })]);
   rows.push(["Skills", f.skills.length ? f.skills.flatMap((s, i) => (i ? [", ", link("/skills", s)] : [link("/skills", s)])) : "-"]);
-  if (f.minutes !== null) rows.push(["Bespaart", `${f.minutes} min per run`]);
+  if (f.minutes !== null) rows.push(["Saves", `${f.minutes} min per run`]);
   return [el("dl", {}, ...rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", {}, ...(Array.isArray(v) ? v : [v]))])),
-    el("h2", { text: "Instructie" }), el("pre", { text: f.instruction })];
+    el("h2", { text: "Instruction" }), el("pre", { text: f.instruction })];
 }
 
-const runs = (list: JobDetail["runs"]): HTMLElement[] => (list.length ? list.map(runRow) : [empty("Nog geen runs.")]);
+const runs = (list: JobDetail["runs"]): HTMLElement[] => (list.length ? list.map(runRow) : [empty("No runs yet.")]);
 
 export async function renderJob(main: HTMLElement, name: string): Promise<void> {
   let d: JobDetail;
@@ -71,18 +71,18 @@ export async function renderJob(main: HTMLElement, name: string): Promise<void> 
   const url = `/job/${name}`;
   const parts: Child[] = [el("h1", { text: `Job ${name}` }), error];
   if (d.error || !d.facts) {
-    parts.push(failed(`Fout in het bestand: ${d.error ?? ""}`));
+    parts.push(failed(`Error in the file: ${d.error ?? ""}`));
   } else {
     parts.push(...factsView(d.facts),
-      form(`${url}/run`, error, "Nu draaien", undefined),
-      form(`${url}/${d.paused ? "resume" : "pause"}`, error, d.paused ? "Hervatten" : "Pauzeren", d.paused ? undefined : "ghost"),
-      el("h2", { text: "Wijzigen" }),
-      form(`${url}/change`, error, "Wijziging opstellen", undefined,
-        [textarea("text", "", { placeholder: "Bijvoorbeeld: om 8:00 in plaats van 7:00" })]));
+      form(`${url}/run`, error, "Run now", undefined),
+      form(`${url}/${d.paused ? "resume" : "pause"}`, error, d.paused ? "Resume" : "Pause", d.paused ? undefined : "ghost"),
+      el("h2", { text: "Change" }),
+      form(`${url}/change`, error, "Draft a change", undefined,
+        [textarea("text", "", { placeholder: "For example: at 8:00 instead of 7:00" })]));
   }
-  parts.push(el("h2", { text: "Geschiedenis" }), ...runs(d.runs),
-    el("h2", { text: "Bestand" }), form(`${url}/save`, error, "Opslaan", undefined, [textarea("text", d.text, { rows: "14" })]),
-    form(`${url}/delete`, error, "Job verwijderen", "ghost"));
+  parts.push(el("h2", { text: "History" }), ...runs(d.runs),
+    el("h2", { text: "File" }), form(`${url}/save`, error, "Save", undefined, [textarea("text", d.text, { rows: "14" })]),
+    form(`${url}/delete`, error, "Delete job", "ghost"));
   main.replaceChildren(...parts.filter((p): p is Node | string => Boolean(p)));
   reloadWhile(d.refresh);
 }
@@ -90,19 +90,19 @@ export async function renderJob(main: HTMLElement, name: string): Promise<void> 
 export async function renderDraft(main: HTMLElement, id: string): Promise<void> {
   const d = await getJson<DraftDetail>(`/api/draft/${id}`);
   const error = el("p", { class: "st failed" });
-  const parts: Child[] = [el("h1", { text: `Concept #${d.id}${d.base ? ` voor ${d.base}` : ""}` }), el("pre", { text: d.request })];
+  const parts: Child[] = [el("h1", { text: `Draft #${d.id}${d.base ? ` for ${d.base}` : ""}` }), el("pre", { text: d.request })];
   if (d.status === "drafting") {
-    parts.push(el("p", { class: "muted", text: "Claude stelt de job op…" }));
+    parts.push(el("p", { class: "muted", text: "Claude is drafting the job…" }));
   } else if (d.status === "failed") {
-    parts.push(failed(`Mislukt: ${d.error ?? ""}`));
+    parts.push(failed(`Failed: ${d.error ?? ""}`));
   } else if (d.status === "confirmed" || d.status === "cancelled") {
-    parts.push(el("p", { class: "muted", text: d.status === "confirmed" ? "Bevestigd." : "Geannuleerd." }));
+    parts.push(el("p", { class: "muted", text: d.status === "confirmed" ? "Confirmed." : "Cancelled." }));
   } else {
     if (d.facts) parts.push(...factsView(d.facts));
     if (d.text_error) error.textContent = d.text_error;
     parts.push(error,
-      form(`/draft/${d.id}/confirm`, error, "Bevestigen", undefined, [el("h2", { text: "Bestand" }), textarea("text", d.text, { rows: "14" })]),
-      form(`/draft/${d.id}/cancel`, error, "Annuleren", "ghost", [], "/jobs"));
+      form(`/draft/${d.id}/confirm`, error, "Confirm", undefined, [el("h2", { text: "File" }), textarea("text", d.text, { rows: "14" })]),
+      form(`/draft/${d.id}/cancel`, error, "Cancel", "ghost", [], "/jobs"));
   }
   main.replaceChildren(...parts.filter((p): p is Node | string => Boolean(p)));
   reloadWhile(d.refresh);
@@ -115,11 +115,11 @@ export async function renderRun(main: HTMLElement, id: string): Promise<void> {
   const parts: Child[] = [
     el("h1", {}, "Job ", link(d.job_url, d.job)),
     el("div", { class: "row-title" }, el("span", { text: d.due }), el("span", { class: `st run-${d.status}`, text: d.status_label }),
-      el("span", { text: d.model === "lokaal" ? "lokaal model" : d.model })),
+      el("span", { text: d.model === "local" ? "local model" : d.model })),
     el("pre", { text: d.text }),
     d.note ? el("p", { class: "muted", text: d.note }) : null,
     error,
-    d.cancellable ? form(`/run/${d.id}/cancel`, error, "Annuleren", "ghost", [], `/run/${d.id}`) : null,
+    d.cancellable ? form(`/run/${d.id}/cancel`, error, "Cancel", "ghost", [], `/run/${d.id}`) : null,
     log ? el("h2", { text: "Log" }) : null, log];
   main.replaceChildren(...parts.filter((p): p is Node | string => Boolean(p)));
   if (log && d.log_key) new LogView(d.log_key, log).start();
@@ -130,19 +130,19 @@ export async function renderResearch(main: HTMLElement): Promise<void> {
   const d = await getJson<ResearchPage>("/api/research");
   const error = el("p", { class: "st failed" });
   main.replaceChildren(
-    el("h1", { text: "Onderzoek" }),
-    el("p", { class: "muted" }, "Een vraag, een rapport met bronnen. Eerst de privézoekindex, dan het web. ",
-      el("b", { text: "quick" }), ": een paar minuten, een handvol bronnen. ", el("b", { text: "deep" }),
-      ": tot de grens van een inbox-taak. "
-      + `Elke vraag telt als een Claude-run voor de daglimiet (${d.claude_runs_today} van ${d.claude_cap} vandaag). `
-      + "Alleen lezen: er komt nooit een commit of PR."),
+    el("h1", { text: "Research" }),
+    el("p", { class: "muted" }, "One question, one report with sources. The private search index first, then the web. ",
+      el("b", { text: "quick" }), ": a few minutes, a handful of sources. ", el("b", { text: "deep" }),
+      ": up to the limit of an inbox task. "
+      + `Every question counts as a Claude run for the daily limit (${d.claude_runs_today} of ${d.claude_cap} today). `
+      + "Read only: there is never a commit or PR."),
     error,
-    form("/research/ask", error, "Onderzoek starten", undefined, [
-      el("label", { for: "rq", text: "Vraag" }), textarea("question", "", { id: "rq" }),
-      el("label", { for: "rm", text: "Modus" }),
+    form("/research/ask", error, "Start research", undefined, [
+      el("label", { for: "rq", text: "Question" }), textarea("question", "", { id: "rq" }),
+      el("label", { for: "rm", text: "Mode" }),
       el("select", { name: "mode", id: "rm" }, ...d.modes.map((m) => el("option", { value: m, text: m })))], "/research"),
-    el("h2", { text: "Rapporten" }),
-    ...(d.runs.length ? d.runs.map(runRow) : [empty("Nog geen vragen.")]),
-    el("p", { class: "muted" }, "Geplande onderzoeken staan als job (", el("code", { text: "kind: research" }), ") op de tab Jobs."));
+    el("h2", { text: "Reports" }),
+    ...(d.runs.length ? d.runs.map(runRow) : [empty("No questions yet.")]),
+    el("p", { class: "muted" }, "Scheduled research is listed as a job (", el("code", { text: "kind: research" }), ") on the Jobs tab."));
   reloadWhile(d.refresh);
 }

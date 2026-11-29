@@ -660,7 +660,7 @@ class BriefsTest {
         assertThat(task(id).status()).isEqualTo("failed");
         assertThat(task(id).str("note")).isEqualTo("the planner gave no plan block");
         assertThat(task(id).has("ended")).isTrue();
-        assertThat(fx.notifications).containsExactly("Inbox 7 mislukt|the planner gave no plan block|" + BASE + "/task/7|true");
+        assertThat(fx.notifications).containsExactly("Inbox 7 failed|the planner gave no plan block|" + BASE + "/task/7|true");
 
         fx.notifications.clear();
         long b = 8;
@@ -794,7 +794,7 @@ class BriefsTest {
         assertThat(t.has("review_ok")).isFalse();
         assertThat(t.str("review")).isEqualTo("1 of 3 criteria met, missed: c2, can't be judged from the diff: c3. all fine");
         assertThat(t.str("pending_input")).startsWith("The brief reviewer found these acceptance criteria not met:\n\n- c2: n\n\n")
-                .contains("end with KLAAR: again");
+                .contains("end with DONE: again");
         assertThat(fx.notifications).isEmpty();
         // the rework round ends with a PR again: no second rework, the user decides
         store.update(id, TaskStore.fields("status", "pr_open"));

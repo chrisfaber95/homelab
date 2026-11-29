@@ -360,7 +360,7 @@ export interface paths {
                             skills: {
                                 name: string;
                                 description: string;
-                                /** @description names of the jobs that use it; empty shows 'geen' */
+                                /** @description names of the jobs that use it; empty shows 'none' */
                                 jobs: string[];
                             }[];
                             proposals: {
@@ -436,13 +436,13 @@ export interface paths {
          * Ask homelab-admin to add an SSH key (the SSH page form)
          * @description Calls the homelab-admin socket with `{"cmd": "sshkey", "label": name, "key": key, "by": <device>}`. On success
          *     the fingerprint, the confirm deadline and the request id come back; the key is only added after the owner
-         *     confirms on the phone. A refusal is a 400 with the message of the admin answer (or 'mislukt').
+         *     confirms on the phone. A refusal is a 400 with the message of the admin answer (or 'failed').
          */
         post: {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                     /** @description Mutating /api/* only: the value of `GET /api/session`; missing or wrong gives 403 `{"error": ...}`. */
                     "X-CSRF-Token": components["parameters"]["CsrfHeader"];
@@ -597,7 +597,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What runs now ("Nu bezig") and the activity sentence
+         * What runs now ("Running now") and the activity sentence
          * @description Polled by the page every few seconds. Content type is plain `application/json` (no charset).
          */
         get: {
@@ -619,7 +619,7 @@ export interface paths {
                             items: components["schemas"]["LiveItem"][];
                             /** @description queued tasks among the 100 newest */
                             queued: number;
-                            /** @description e.g. 'Niets bezig. Volgende job: x, ...' */
+                            /** @description e.g. 'Nothing running. Next job: x, ...' */
                             activity: string;
                         };
                     };
@@ -852,7 +852,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                     /** @description Mutating /api/* only: the value of `GET /api/session`; missing or wrong gives 403 `{"error": ...}`. */
                     "X-CSRF-Token": components["parameters"]["CsrfHeader"];
@@ -1007,7 +1007,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                     /** @description Mutating /api/* only: the value of `GET /api/session`; missing or wrong gives 403 `{"error": ...}`. */
                     "X-CSRF-Token": components["parameters"]["CsrfHeader"];
@@ -1081,7 +1081,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                     /** @description Mutating /api/* only: the value of `GET /api/session`; missing or wrong gives 403 `{"error": ...}`. */
                     "X-CSRF-Token": components["parameters"]["CsrfHeader"];
@@ -1452,7 +1452,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
@@ -1464,7 +1464,7 @@ export interface paths {
             requestBody: components["requestBodies"]["TextForm"];
             responses: {
                 303: components["responses"]["Redirect"];
-                /** @description `{"error": ...}` (de tekst is leeg / hooguit 4000 tekens / lijkt een token ...) */
+                /** @description `{"error": ...}` (the text is empty / at most 4000 characters / looks like it holds a token ...) */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1474,7 +1474,7 @@ export interface paths {
                     };
                 };
                 403: components["responses"]["PageForbiddenCsrf"];
-                /** @description `{"error": "Niet gevonden."}` */
+                /** @description `{"error": "Not found."}` */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -1510,7 +1510,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path?: never;
@@ -1603,7 +1603,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
@@ -1652,7 +1652,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path?: never;
@@ -1746,7 +1746,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path?: never;
@@ -1827,7 +1827,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path?: never;
@@ -2001,7 +2001,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
@@ -2105,7 +2105,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
@@ -2198,7 +2198,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
@@ -2291,7 +2291,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
@@ -2329,7 +2329,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
@@ -2368,7 +2368,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
-                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
@@ -3516,7 +3516,7 @@ export interface components {
             what?: string;
             when?: string;
             /** @enum {string} */
-            model?: "lokaal" | "Claude";
+            model?: "local" | "Claude";
             /** @enum {string} */
             deliver?: "page" | "ntfy" | "conversation";
             /** @description what to fill in when switching on */
@@ -3529,9 +3529,9 @@ export interface components {
             /** @description Dutch kind label */
             kind?: string;
             /** @enum {string} */
-            model?: "lokaal" | "Claude";
+            model?: "local" | "Claude";
             when?: string;
-            /** @description 'gepauzeerd' or e.g. 'morgen 07:00' */
+            /** @description 'paused' or e.g. 'tomorrow 07:00' */
             next?: string;
             paused?: boolean;
             /** @description Dutch status of the latest run, null without runs */
@@ -3549,7 +3549,7 @@ export interface components {
             /** @description /task/<id> or /run/<id> */
             url: string;
             /** @enum {string} */
-            model: "lokaal" | "Claude";
+            model: "local" | "Claude";
             /** @description started with 'Nu draaien' */
             manual: boolean;
             pr: string | null;
@@ -3634,7 +3634,7 @@ export interface components {
         };
         Overview: {
             status: {
-                /** @description e.g. 'Alles in orde.' */
+                /** @description e.g. 'All fine.' */
                 sentence: string;
                 /** @enum {string} */
                 class: "ok" | "attention" | "bad";
@@ -3929,7 +3929,7 @@ export interface components {
             };
             content?: never;
         };
-        /** @description Caller is not the tailnet owner or comes from the box itself: HTML page 'geweigerd' ('Alleen vanaf je eigen apparaten op het tailnet.'). */
+        /** @description Caller is not the tailnet owner or comes from the box itself: HTML page 'refused' ('Only from your own devices on the tailnet.'). */
         PageForbidden: {
             headers: {
                 [name: string]: unknown;
@@ -3939,8 +3939,8 @@ export interface components {
             };
         };
         /**
-         * @description 403 HTML page 'geweigerd': not the owner (as above), 'Verkeerde herkomst.' (Origin does not match Host) or
-         *     'Verlopen formulier; ververs de pagina.' (CSRF token wrong).
+         * @description 403 HTML page 'refused': not the owner (as above), 'Wrong origin.' (Origin does not match Host) or
+         *     'Expired form; reload the page.' (CSRF token wrong).
          */
         PageForbiddenCsrf: {
             headers: {
@@ -3980,7 +3980,7 @@ export interface components {
                 "application/json; charset=utf-8": components["schemas"]["Error"];
             };
         };
-        /** @description HTML page 'niet gevonden' ('Niet gevonden.'). */
+        /** @description HTML page 'not found' ('Not found.'). */
         PageNotFound: {
             headers: {
                 [name: string]: unknown;
@@ -4090,7 +4090,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Verkeerde herkomst.' (a missing Origin fails too). */
+        /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
         Origin: string;
         /** @description Mutating /api/* only: the value of `GET /api/session`; missing or wrong gives 403 `{"error": ...}`. */
         CsrfHeader: string;

@@ -9,7 +9,7 @@ class ErrorPageTest {
 
     @Test
     void theErrorPageIsStyledInlineAndLinksNoStylesheet() {
-        String html = ErrorPage.html("fout", "<p>De frontend is niet gebouwd (frontend/dist ontbreekt).</p>");
+        String html = ErrorPage.html("fout", "<p>The frontend isn't built (frontend/dist is missing).</p>");
         assertThat(html).contains("<style>").contains(".top{").contains("main{");
         assertThat(html).doesNotContain("rel=\"stylesheet\"").doesNotContain("/static/");
         assertThat(html).contains("<header class=\"top\">").contains("<main class=\"narrow\">");

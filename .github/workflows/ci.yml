@@ -61,4 +61,15 @@ jobs:
           java-version: 21
           cache: maven
           cache-dependency-path: backend/pom.xml
-      - run: ./mvnw --batch-mode verify
+      # The wrapper downloads Maven from Maven Central; on the runner that sometimes fails within a second (network
+      # hiccup), which failed the whole job although no test ran. Fetch it with retries first, then build.
+      - name: Fetch Maven (retry)
+        run: |
+          for i in 1 2 3 4 5; do
+            ./mvnw --batch-mode --version && exit 0
+            echo "Maven download failed (try $i), retrying" >&2
+            sleep $((i * 10))
+          done
+          exit 1
+      # Retries for the dependency downloads too (Wagon retries a failed request, default 0).
+      - run: ./mvnw --batch-mode -Dmaven.wagon.http.retryHandler.count=5 verify

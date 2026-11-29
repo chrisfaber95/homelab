@@ -1,0 +1,28 @@
+[Unit]
+Description=homelab: GitHub webhook receiver (H-030), localhost only, a hint for homelab-deploy
+After=network.target
+
+[Service]
+User=homelab-webhook
+Group=homelab-webhook
+ExecStart=/usr/bin/python3 -I /usr/local/lib/homelab/bin/homelab-webhook
+Environment=WEBHOOK_PORT=8140
+Environment=WEBHOOK_SECRET_FILE=/etc/homelab/webhook-secret
+Environment=WEBHOOK_REPOS_CONF=/srv/homelab/repos/homelab/config/repos.conf
+Environment=WEBHOOK_DEPLOY_BIN=/usr/local/bin/homelab-deploy
+Restart=always
+RestartSec=3
+# It only reads the secret and the repo list and drops a hint file (homelab-deploy hint) in /srv/homelab/state/_hints.
+ProtectSystem=strict
+ReadWritePaths=-/srv/homelab/state/_hints
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

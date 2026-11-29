@@ -1,0 +1,39 @@
+# GitHub webhook receiver (H-030)
+
+A small service that turns a GitHub webhook into a **hint** for `homelab-deploy`. It is not the inbox and not the
+homelab page. Tailscale Funnel will be pointed at it in a later task of H-030; this task only adds the service.
+
+| | |
+|---|---|
+| Code | `bin/homelab-webhook` (Python stdlib), tests `tests/test_webhook.py` (run by `scripts/ci.sh`) |
+| Install | `scripts/29-webhook.sh` (account, program, unit) |
+| Unit | `systemd/homelab-webhook.service` (`homelab-webhook.service`) |
+| Account | `homelab-webhook` (system user, no login, no home) |
+| Listens on | `127.0.0.1:8140` only (no ufw rule needed; settings are `Environment=` lines in the unit) |
+| Path | `POST /github-webhook`; every other path or method gets an empty 404 |
+| Secret | `/etc/homelab/webhook-secret`, mode 0600, owner `homelab-webhook`. Created by a later `changes/` script, never in a repo. The unit does not start the program without it, and the secret is never logged. |
+
+## What it does
+
+1. Refuses a body over 256 KiB (413) from the `Content-Length` header, before reading it.
+2. Verifies `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the secret, constant-time compare). Missing or
+   wrong: 401, nothing else happens.
+3. Accepts only the events `ping` (answered, no hint), `push` (repos without CI) and `workflow_run` (repos with CI).
+   Any other event: 400.
+4. Takes **only** `repository.full_name` from the payload and looks it up in `config/repos.conf` (the deploy clone's
+   copy). Unknown repo: 200 "ignored", nothing changes. Known: runs `homelab-deploy hint <name>` for every entry with
+   that repository (202). Never a commit, branch or CI result from the payload: the deploy loop asks GitHub for the
+   current `main` commit and its CI itself (`docs/projects.md`), so a hint on a `push` before CI finished just finds
+   the commit waiting, and the `workflow_run` event after it finds it green and deploys.
+
+The hint is a file in `/srv/homelab/state/_hints/` that the deploy loop notices within a second, so the deploy follows
+the CI run's completion well inside 60 s.
+
+## For the `changes/` script that writes the secret
+
+```
+install -m 600 -o homelab-webhook -g homelab-webhook /dev/stdin /etc/homelab/webhook-secret   # the account exists after scripts/29-webhook.sh
+systemctl restart homelab-webhook.service
+```
+
+GitHub's webhook settings: content type `application/json`, the same secret, events `push` and `workflow_run`.

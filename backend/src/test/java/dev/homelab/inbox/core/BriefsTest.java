@@ -577,15 +577,42 @@ class BriefsTest {
         assertThat(kids.get(1).str("brief")).isEqualTo(BID);
         assertThat(kids.get(1).str("criteria")).isEqualTo("[\"c2\",\"c3\"]");
         assertThat(kids.get(1).str("text")).startsWith("second\n\nAcceptance criteria for this task:\n- c2\n- c3\n\n"
-                + "This task is part of brief " + BID + " (First playable), build #7. Touch only this repo.")
+                + "This task is part of brief " + BID + " (First playable), build #7. Touch only this repo. "
+                + "Do only this task: the other tasks of this build do the rest of the brief.")
+                .contains("The other tasks:\n- (homelab) first\n\nThe full brief, for context only (not a to-do list):\n\n")
+                .doesNotContain("- (other) second")
                 .endsWith("Body of the brief.");
+        assertThat(kids.get(0).str("text")).contains("The other tasks:\n- (other) second\n\n").doesNotContain("- (homelab) first");
         assertThat(fx.merged).containsExactly("chrisfaber95/homelab#3");
         assertThat(fx.systems.get(0)).contains("at most 6 tasks").contains("- homelab [CI: none yet]")
-                .contains("within\n80 turns or 30 minutes").doesNotContain("{cap}", "{repos}");
+                .contains("within\n80 turns or 30 minutes").doesNotContain("{cap}", "{repos}")
+                .contains("tasks don't overlap: no two tasks change the\nsame file unless one comes \"after\" the other")
+                .contains("the docs of a change go in the task that makes the change");
         assertThat(fx.prompts.get(0)).startsWith("The brief (" + PATH + " in the product repo):\n\n---\nid: " + BID);
         assertThat(fx.notifications).isEmpty();
         assertThat(fx.logs).contains("t7 planner started for " + BID, "t7 planned: #" + kids.get(0).id() + " (homelab), #"
                 + kids.get(1).id() + " (other)");
+    }
+
+    /** new (H-029 follow-up): each task is told about every other task of its build, by repo and first sentence */
+    @Test
+    void eachTaskIsToldAboutTheOtherTasks() {
+        List<BriefParsing.PlannedTask> three = List.of(
+                new BriefParsing.PlannedTask("a", "homelab", "Move the styles. Then more detail.", List.of("c1"), null),
+                new BriefParsing.PlannedTask("b", "homelab", "Remove the old route.\nSecond line.", List.of("c2"), "a"),
+                new BriefParsing.PlannedTask("c", "other", "Update the docs. " + "x".repeat(300), List.of("c3"), "b"));
+        String forB = BriefRounds.siblings(three, three.get(1));
+        assertThat(forB).startsWith("Do only this task:").contains("Don't do their work")
+                .contains("- (homelab) Move the styles.\n- (other) Update the docs.\n\n")
+                .doesNotContain("Remove the old route", "more detail");
+        assertThat(BriefRounds.siblings(three, three.get(0))).contains("- (homelab) Remove the old route.\n")
+                .doesNotContain("Move the styles");
+        String longOne = "y".repeat(300);
+        List<BriefParsing.PlannedTask> two = List.of(three.get(0),
+                new BriefParsing.PlannedTask("d", "other", longOne, List.of("c4"), null));
+        assertThat(BriefRounds.siblings(two, two.get(0))).contains("- (other) " + "y".repeat(200) + "\n")
+                .doesNotContain("y".repeat(201));
+        assertThat(BriefRounds.siblings(List.of(three.get(0)), three.get(0))).isEmpty();
     }
 
     /** new: a brief with max_tasks 0 tells the planner to make as many tasks as it needs */
@@ -842,6 +869,46 @@ class BriefsTest {
         fx.diffText = "y".repeat(100);
         cutting.reviewPr(id, "cache");
         assertThat(fx.prompts.get(0)).contains("y".repeat(150) + "\n[diff cut off at 150 characters]");
+    }
+
+    /** new (H-029 follow-up): an "outside" note is shown on the PR but is no miss: no rework, and it still merges itself */
+    @Test
+    void anOutsideNoteIsShownButIsNoMiss() throws Exception {
+        long parent = build("routed", null);
+        store.update(parent, TaskStore.fields("unattended", 1));
+        long id = 40;
+        CoreFixture.insert(db, id, "other", "pr_open", "brief", BID, "criteria", "[\"c\"]", "pr_number", "4", "parent", "" + parent);
+        fx.reviewAnswer = new ClaudeAnswer(true, "```review\n{\"summary\":\"all fine\",\"criteria\":[" + row("c", "pass")
+                + "],\"outside\":[\"docs/a.md: the docs task does this\"]}\n```", "");
+        rounds.reviewPr(id, "cache");
+        Task t = task(id);
+        assertThat(t.status()).isEqualTo("pr_open");
+        assertThat(t.num("reviews")).isZero();
+        assertThat(t.num("review_ok")).isEqualTo(1);
+        assertThat(briefs.mergesItself(t)).isTrue();
+        assertThat(t.str("review")).isEqualTo("1 of 1 criteria met. all fine. Outside this task: docs/a.md: the docs task does this");
+        assertThat(fx.comments).containsExactly("**Brief review** (" + BID + ", round 1): all fine\n\n- ✅ c: n"
+                + "\n\n⚠️ Outside this task (a note, not a miss):\n- docs/a.md: the docs task does this"
+                + "\n\n<!-- homelab-inbox review -->");
+        assertThat(BriefRounds.REVIEW_SYSTEM).contains("\"outside\" lists changes in the diff that serve none of this task's criteria")
+                .contains("It never changes a\ncriterion's verdict");
+    }
+
+    /** new: the reviewer's "outside" list is optional, cut per entry, capped at 10 and skips empty entries */
+    @Test
+    void theOutsideListIsOptional() {
+        assertThat(BriefParsing.parseReview(review(row("c", "pass"))).outside()).isEmpty();
+        StringBuilder many = new StringBuilder("\"\", \"" + "o".repeat(400) + "\"");
+        for (int i = 0; i < 12; i++) {
+            many.append(", \"x").append(i).append("\"");
+        }
+        BriefParsing.Review r = BriefParsing.parseReview("```review\n{\"criteria\":[" + row("c", "pass") + "],\"outside\":["
+                + many + "]}\n```");
+        assertThat(r.outside()).hasSize(10);
+        assertThat(r.outside().get(0)).hasSize(300);
+        assertThat(r.outside().get(1)).isEqualTo("x0");
+        assertThat(BriefParsing.parseReview("```review\n{\"criteria\":[" + row("c", "pass") + "],\"outside\":\"x\"}\n```")
+                .outside()).isEmpty();
     }
 
     /** new: parse_review rules: no block, no criteria, unknown verdicts become unclear, long text is cut */

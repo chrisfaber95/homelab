@@ -59,7 +59,8 @@ public final class BriefParsing {
 
     public record ReviewRow(String criterion, String verdict, String note) {}
 
-    public record Review(List<ReviewRow> rows, String summary) {}
+    /** {@code outside}: changes the reviewer saw beyond this task's criteria; a note, never a miss. */
+    public record Review(List<ReviewRow> rows, String summary, List<String> outside) {}
 
     public record FrontMatter(Map<String, Object> meta, String body) {}
 
@@ -272,7 +273,17 @@ public final class BriefParsing {
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("the reviewer judged no criteria");
         }
-        return new Review(rows, cut(text(data.get("summary")).strip(), 600));
+        List<String> outside = new ArrayList<>();
+        JsonNode extra = data.get("outside");
+        if (extra != null && extra.isArray()) {
+            for (JsonNode o : extra) {
+                String note = cut(text(o).strip(), 300);
+                if (!note.isEmpty() && outside.size() < 10) {
+                    outside.add(note);
+                }
+            }
+        }
+        return new Review(rows, cut(text(data.get("summary")).strip(), 600), outside);
     }
 
     /** The files of the diff for the reviewer: code, tests and config first, docs last, without lockfiles. */

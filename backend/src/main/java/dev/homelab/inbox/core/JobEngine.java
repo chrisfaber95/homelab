@@ -357,7 +357,7 @@ public class JobEngine {
                 case "digest": {
                     int per = settings.localMaxChars() / job.sources().size();
                     List<String> parts = job.sources().stream().map(s -> head(fetchSource(s), per)).toList();
-                    if (parts.stream().allMatch(p -> p.contains("(ophalen mislukt"))) {
+                    if (parts.stream().allMatch(p -> p.contains(SourceReader.FETCH_FAILED))) {
                         throw new IllegalStateException("geen enkele bron kon worden opgehaald");
                     }
                     return String.join("\n\n", parts);
@@ -367,7 +367,7 @@ public class JobEngine {
                             settings.tz(), 31);
                     List<String> parts = job.sources().stream()
                             .map(s -> SourceReader.watchRepo(io, s.substring("github:".length()), since)).toList();
-                    if (parts.stream().allMatch(p -> p.contains("(ophalen mislukt"))) {
+                    if (parts.stream().allMatch(p -> p.contains(SourceReader.FETCH_FAILED))) {
                         throw new IllegalStateException("geen enkele repo kon worden opgehaald");
                     }
                     return String.join("\n\n", parts);

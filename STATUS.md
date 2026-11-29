@@ -41,7 +41,7 @@ Running and checked: F-016, F-017 (`llama3.1:8b`), F-018, F-019 and F-020; `home
   Not yet seen for real: a run as `inbox-runner` with `homelab-overview`, skills in `~inbox/.claude/skills`, `github:`
   sources with the real token.
 - F-023 (merged): memory tab; preferences, facts and history as files on the `memory` branch of `DATA_REPO` (never
-  merged; only the inbox writes to it). Claude stores with `GEHEUGEN:` blocks under its last message; Claude Code auto
+  merged; only the inbox writes to it). Claude stores with `MEMORY:` blocks (formerly `GEHEUGEN:`) under its last message; Claude Code auto
   memory is off for `inbox`. After `21-inbox.sh` and `18-claude.sh`: the tests in `CHECKLIST.md`.
 - F-024 (merged 2026-10-26, PR #20): the homelab page in the same service; `/` is the overview (status
   sentence, live logs of what is running, jobs timeline, this week, health). Built and tested without root, with

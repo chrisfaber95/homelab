@@ -322,11 +322,11 @@ public class GitHubPoller {
         }
         if (!comments.isEmpty()) {
             comments.sort(Comparator.comparing(Comment::when).thenComparing(Comment::body).thenComparing(Comment::link));
-            StringBuilder b = new StringBuilder("Review-commentaar op de PR:\n\n");
+            StringBuilder b = new StringBuilder("Review comments on the PR:\n\n");
             for (int i = 0; i < comments.size(); i++) {
                 b.append(i == 0 ? "" : "\n\n").append("- ").append(comments.get(i).body());
             }
-            b.append("\n\nVerwerk dit op dezelfde branch en eindig weer met KLAAR: (of VRAAG:/GEWEIGERD:). ")
+            b.append("\n\nWork them in on the same branch and end with DONE: again (or QUESTION:/REFUSED:). ")
                     .append(TaskActions.LEARN_HINT);
             store.update(t.id(), TaskStore.fields("status", "queued", "pending_input", b.toString(),
                     "last_comment_at", comments.get(comments.size() - 1).when(), "ended", null,
@@ -394,8 +394,8 @@ public class GitHubPoller {
                 + "you made it. `git merge origin/main` is already in progress in your working copy, with conflicts in:\n\n");
         text.append(String.join("\n", files.stream().map(f -> "- " + f).toList()));
         text.append("\n\nResolve them so that both your change and the one on main keep working, check that it still builds "
-                + "and the tests pass, commit the merge on the same branch and end with KLAAR: again (or "
-                + "VRAAG:/GEWEIGERD:).");
+                + "and the tests pass, commit the merge on the same branch and end with DONE: again (or "
+                + "QUESTION:/REFUSED:).");
         java.util.Map<String, Object> fields = TaskStore.fields("status", "queued", "ended", null,
                 "conflicts", t.num("conflicts") + 1, "review_ok", null, "mem_source", null, "mem_link", null,
                 "pending_input", text.toString());

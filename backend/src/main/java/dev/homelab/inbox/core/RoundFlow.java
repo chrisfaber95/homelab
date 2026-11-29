@@ -86,7 +86,7 @@ public class RoundFlow {
             }
             String prompt;
             if (first) {
-                prompt = "Taak voor de repo " + t.repo() + ":\n\n" + t.str("text");
+                prompt = "Task for the repo " + t.repo() + ":\n\n" + t.str("text");
             } else {
                 prompt = t.str("pending_input");
                 String extra = catchUp.catchUp(t);
@@ -99,7 +99,7 @@ public class RoundFlow {
                 // No transcript to resume: an earlier round was cut off before Claude made its session (a restart of
                 // the inbox, inbox 235). Resuming it would end at once with 0 turns, so start it afresh.
                 mode = "new";
-                prompt = "Taak voor de repo " + t.repo() + ":\n\n" + t.str("text") + "\n\n"
+                prompt = "Task for the repo " + t.repo() + ":\n\n" + t.str("text") + "\n\n"
                         + "(An earlier round of this task never got going, so this is a fresh session.)\n\n"
                         + (prompt == null ? "" : prompt);
             }

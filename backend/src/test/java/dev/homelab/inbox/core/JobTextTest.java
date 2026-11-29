@@ -22,11 +22,11 @@ class JobTextTest {
         String p = JobText.researchPrompt("quick", job.instruction(), JobFixture.SETTINGS.researchLimits("quick"));
         assertThat(p).contains("Tailscale ACL");
         assertThat(p.indexOf("homelab-search")).isLessThan(p.indexOf("WebSearch"));
-        for (String word : new String[] {"link", "bron, plaats en datum", "NIETS GEVONDEN", "## Doorzocht", "Gok niet",
-                "geen commit"}) {
+        for (String word : new String[] {"link", "source, location and date", "NOTHING FOUND", "## Searched", "Don't guess",
+                "no commit"}) {
             assertThat(p).contains(word);
         }
-        assertThat(p).contains("Modus: quick");
+        assertThat(p).contains("Mode: quick");
     }
 
     @Test // Prompt.test_quick_is_smaller_than_deep
@@ -37,7 +37,7 @@ class JobTextTest {
         assertThat(quick[1]).isLessThan(deep[1]);
         assertThat(deep).containsExactly(30, 80);
         assertThat(JobText.researchPrompt("quick", "q", quick)).contains("5");
-        assertThat(JobText.researchPrompt("deep", "q", deep)).contains("30 minuten, 80 beurten");
+        assertThat(JobText.researchPrompt("deep", "q", deep)).contains("30 minutes, 80 turns");
     }
 
     @Test // Prompt.test_report_problems
@@ -92,12 +92,12 @@ class JobTextTest {
     void aClaudeJobPromptSaysWhatKindOfRunItIsAndHowToEnd() throws Exception {
         Job report = JobFixture.local("demo", "page");
         String p = JobText.jobPrompt(report, "THE DATA", JobFixture.SETTINGS.researchLimits("quick"));
-        assertThat(p).startsWith("Dit is de geplande job 'demo' (boxrapport)").contains("THE DATA").contains("ANTWOORD:");
+        assertThat(p).startsWith("This is the scheduled job 'demo' (box-report)").contains("THE DATA").contains("ANSWER:");
         Job script = JobFixture.parse("run-it", "---\nschedule: '0 7 * * *'\nkind: script\nmodel: claude\nscript: scripts/a.sh\n"
                 + "args: [x, y]\n---\nSummarise.\n");
         assertThat(JobText.jobPrompt(script, "", new int[] {6, 25})).contains("`scripts/a.sh x y`");
         Job r = JobFixture.research("skills: []\n");
-        assertThat(JobText.jobPrompt(r, "", new int[] {6, 25})).startsWith("Dit is een onderzoeksrun");
+        assertThat(JobText.jobPrompt(r, "", new int[] {6, 25})).startsWith("This is a research run");
     }
 
     @Test // (written from jobs.html_text)

@@ -15,6 +15,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.regex.Matcher;
@@ -34,9 +35,13 @@ public class RoundFinisher {
 
     private static final Logger log = LoggerFactory.getLogger(RoundFinisher.class);
     private static final Pattern SKILL = Pattern.compile(
-            "^SKILL-VOORSTEL:\\s*([a-z0-9][a-z0-9-]{0,40})\\s*\\n\\s*beschrijving:\\s*(.+?)\\n(.+)$",
+            "^SKILL-(?:PROPOSAL|VOORSTEL):\\s*([a-z0-9][a-z0-9-]{0,40})\\s*\\n\\s*(?:description|beschrijving):\\s*(.+?)\\n(.+)$",
             Pattern.DOTALL | Pattern.MULTILINE);
-    private static final Set<String> SKILL_KINDS = Set.of("KLAAR", "ANTWOORD");
+    private static final Pattern SKILL_START = Pattern.compile("SKILL-(?:PROPOSAL|VOORSTEL):");
+    private static final Set<String> SKILL_KINDS = Set.of("DONE", "ANSWER");
+    /** The Dutch markers of before 2026-11-29, still accepted from a session that started with them. */
+    static final Map<String, String> LEGACY_KINDS = Map.of("KLAAR", "DONE", "ANTWOORD", "ANSWER", "VRAAG", "QUESTION",
+            "GEWEIGERD", "REFUSED");
 
     private final TaskStore store;
     private final WorkingCopies copies;
@@ -72,10 +77,11 @@ public class RoundFinisher {
     record SkillSplit(String text, List<String> proposal) {}
 
     static SkillSplit splitSkill(String text) {
-        int i = text.indexOf("SKILL-VOORSTEL:");
-        if (i < 0) {
+        Matcher start = SKILL_START.matcher(text);
+        if (!start.find()) {
             return new SkillSplit(text, null);
         }
+        int i = start.start();
         Matcher m = SKILL.matcher(text.substring(i).strip());
         return new SkillSplit(text.substring(0, i).strip(),
                 m.lookingAt() ? List.of(m.group(1), m.group(2), m.group(3)) : null);
@@ -133,6 +139,7 @@ public class RoundFinisher {
         String kindText = text.strip();
         int colon = kindText.indexOf(':');
         String kind = (colon < 0 ? kindText : kindText.substring(0, colon)).strip().toUpperCase(Locale.ROOT);
+        kind = LEGACY_KINDS.getOrDefault(kind, kind);
         String body = colon < 0 ? "" : kindText.substring(colon + 1).strip();
         if (split.proposal() != null && SKILL_KINDS.contains(kind) && capped == null) {
             List<String> p = split.proposal();
@@ -154,7 +161,7 @@ public class RoundFinisher {
                 finishResearch(t, run, kind, body, text, note);
                 return;
             }
-            if (kind.equals("ANTWOORD") && capped == null) {
+            if (kind.equals("ANSWER") && capped == null) {
                 // A question makes no commit, branch or PR; commits that exist stay local and are thrown away.
                 store.update(taskId, TaskStore.fields("status", "answered", "answer", body, "ended", store.now(),
                         "note", note));
@@ -169,13 +176,13 @@ public class RoundFinisher {
                 notifier.notify("Inbox " + taskId + ": antwoord", body, url, false);
                 return;
             }
-            if (kind.equals("VRAAG") && capped == null) {
+            if (kind.equals("QUESTION") && capped == null) {
                 store.update(taskId, TaskStore.fields("status", "waiting", "question", body, "note", note));
                 notes.note("claude", "inbox", "question", body, url, "task:" + taskId);
                 notifier.notify(label + ": vraag", body, url, false);
                 return;
             }
-            if (kind.equals("GEWEIGERD") && capped == null) {
+            if (kind.equals("REFUSED") && capped == null) {
                 store.update(taskId, TaskStore.fields("status", "refused", "summary", body, "ended", store.now(),
                         "note", note));
                 copies.cleanup(taskId);
@@ -207,7 +214,7 @@ public class RoundFinisher {
                 }
                 store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(),
                         "summary", orElse(body, cut(text, 500)),
-                        "note", "Claude gaf geen KLAAR/ANTWOORD/VRAAG en maakte geen commits"
+                        "note", "Claude gaf geen DONE/ANSWER/QUESTION en maakte geen commits"
                                 + (note != null ? "; " + note : "")));
                 notifier.notify(label + " mislukt", orElse(body, text), url);
                 return;
@@ -224,10 +231,10 @@ public class RoundFinisher {
                 notifier.notify(label + ": PR #" + t.num("pr_number") + " bijgewerkt", summary, t.str("pr_url"));
                 return;
             }
-            String prBody = summary + "\n\n**Taak** (via de homelab-inbox, #" + taskId + "):\n> "
+            String prBody = summary + "\n\n**Task** (via the homelab inbox, #" + taskId + "):\n> "
                     + prText(t).replace("\n", "\n> ") + "\n\nCommits:\n"
                     + commits.stream().map(c -> "- " + c).collect(Collectors.joining("\n"))
-                    + "\n\nReview-commentaar van jou stuurt de taak terug naar de inbox."
+                    + "\n\nYour review comments send the task back to the inbox."
                     + "\n\n<!-- homelab-inbox task=" + taskId + " -->";
             PullRequests.Opened pr = pullRequests.open(slug, cut(titleOf(t), 100), "inbox/" + taskId, "main", prBody);
             store.update(taskId, TaskStore.fields("status", "pr_open", "summary", summary, "pr_number", pr.number(),
@@ -254,10 +261,10 @@ public class RoundFinisher {
         long taskId = t.id();
         copies.cleanup(taskId);
         String url = pageUrl(taskId);
-        if (!kind.equals("ANTWOORD")) {
+        if (!kind.equals("ANSWER")) {
             String shown = orElse(body, text);
             store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(), "summary", cut(shown, 500),
-                    "note", "the research run gave no report (ANTWOORD:)" + (note != null ? "; " + note : "")));
+                    "note", "the research run gave no report (ANSWER:)" + (note != null ? "; " + note : "")));
             notifier.notify(TaskActions.label(t) + " mislukt", orElse(cut(shown, 500), "no report"), url);
             return;
         }

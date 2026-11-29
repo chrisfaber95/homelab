@@ -14,8 +14,10 @@ part load automatically from `.claude/rules/` when you work on that part.
 
 - Language: write everything new in English (docs, CLAUDE.md, CHECKLIST, comments, UI text, messages, commit
   messages, PRs). Existing Dutch text stays as it is; don't translate it unless asked. Rewriting a section anyway?
-  Then write it in English. Keep existing keywords and routes (`GEHEUGEN:`, `KLAAR`, `/taken`, ...) unchanged: live
-  data depends on them.
+  Then write it in English. The inbox's prompts and PR texts are English since 2026-11-29: Claude ends with `DONE:`,
+  `ANSWER:`, `QUESTION:` or `REFUSED:` and writes `MEMORY:` and `SKILL-PROPOSAL:` blocks, and the parsers still accept
+  the Dutch ones (`KLAAR:`, `GEHEUGEN:`, ...). Keep stored words and routes (`voorkeuren/`, `feiten/`, `algemeen`,
+  `/taken`, ...) unchanged: live data depends on them.
 - You run as `claude`, without sudo. Never ask for sudo or a password. Root changes (F-019, `docs/admin.md`):
   - On the list (service start/stop/restart, install a package from Ubuntu, open/close a tailnet port, security
     updates): do it yourself with `homelab-admin <action> --reason "..."`. Needed permanently? Also put it in

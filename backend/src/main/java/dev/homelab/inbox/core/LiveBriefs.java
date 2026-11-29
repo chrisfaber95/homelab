@@ -242,7 +242,7 @@ final class LiveBriefs implements ProductRepo, BriefGitHub, Diffs, RepoProfiles,
             } catch (RuntimeException e) {
                 log.warn("router: profiel van {}: {}", name, e.toString());
             }
-            out.add("- " + name + " (" + slug + "): " + (about.isEmpty() ? "(geen beschrijving)" : about)
+            out.add("- " + name + " (" + slug + "): " + (about.isEmpty() ? "(no description)" : about)
                     + (ci ? (hasCi ? " [CI: yes]" : " [CI: none yet]") : ""));
         });
         return String.join("\n", out);

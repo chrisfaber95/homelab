@@ -145,7 +145,7 @@ de job (tijd, resultaat, link naar het antwoord of de PR). Wil je het resultaat 
   run. De tekst wordt gefilterd zoals elk bericht in het gesprek (geheimen vervangen).
 
 De link gaat naar `/run/<id>` (lokale job) of `/task/<id>` (Claude-job). Bezorgen komt **erbij**: de meldingen bij een
-fout, PR, vraag of limiet blijven zoals ze waren. Een Claude-job bezorgt zijn antwoord (`ANTWOORD:`); eindigt hij in een
+fout, PR, vraag of limiet blijven zoals ze waren. Een Claude-job bezorgt zijn antwoord (`ANSWER:`); eindigt hij in een
 PR, dan is dat de PR-melding. Mislukt het bezorgen zelf, dan blijft de run `ok` en komt er een regel in het journal.
 
 **Niets te melden.** Een job met `deliver: ntfy` of `conversation` moet in zijn eigen instructie zeggen wanneer er niets
@@ -197,9 +197,9 @@ and `RESEARCH_QUICK_TURNS` (25) in `config/inbox.conf`. `deep`: up to the limit 
 `deep`.
 
 **The report** (the prompt in `jobs.RESEARCH_PROMPT`, skill `research-reports`): the first line is
-`Research report | mode: <mode> | time taken: <time>`, then `## Antwoord`, `## Bronnen` and `## Doorzocht`. Every claim has a
+`Research report | mode: <mode> | time taken: <time>`, then `## Answer`, `## Sources` and `## Searched` (reports from before 2026-11-29 have the Dutch `## Antwoord`, `## Bronnen` and `## Doorzocht`, which still pass the check). Every claim has a
 source: a link for the web, source, place and date for a hit of private search (`homelab-search query`). Private search
-is consulted before the web. When nothing relevant is found the report starts with `NIETS GEVONDEN` and lists what was
+is consulted before the web. When nothing relevant is found the report starts with `NOTHING FOUND` and lists what was
 searched; it must not guess. A report without a sources section or without the list of what was searched is not
 rejected but flagged in the run's note ("report check: ...").
 

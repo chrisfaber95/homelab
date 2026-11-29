@@ -52,7 +52,7 @@ class TaskActionsTest {
         assertThat(actions(false).answer(task(1), "the second one", "discord")).isTrue();
         Task t = task(1);
         assertThat(t.status()).isEqualTo("queued");
-        assertThat(t.str("pending_input")).contains("the second one").contains("GEHEUGEN: voorkeur");
+        assertThat(t.str("pending_input")).contains("the second one").contains("MEMORY: preference");
         assertThat(t.has("answer")).isFalse();
         assertThat(t.str("mem_source")).isEqualTo("jouw antwoord in inbox 1");
         assertThat(t.str("mem_link")).isEqualTo("http://homelab:8105/task/1");
@@ -82,7 +82,7 @@ class TaskActionsTest {
         assertThat(t.str("question")).isEqualTo("the plan");
         assertThat(t.has("answer") || t.has("ended")).isFalse();
         assertThat(t.num("reprepare")).isEqualTo(1);
-        assertThat(t.str("pending_input")).startsWith("Reactie van de gebruiker op je antwoord");
+        assertThat(t.str("pending_input")).startsWith("The user's reply to your answer");
     }
 
     // ---- retry: tests/test_inbox_followups.py

@@ -38,11 +38,15 @@ gewoon weer op: het geheugen is dan compleet terug.
 Onder zijn laatste bericht kan Claude items bewaren, met een blok per item:
 
 ```
-GEHEUGEN: voorkeur algemeen kleine-prs
-Houd PR's klein: één onderwerp per PR.
-GEHEUGEN: feit claude-dashboard deploy
-De deploy draait npm ci en dan docker compose up.
+MEMORY: preference general small-prs
+Keep PRs small: one topic per PR.
+MEMORY: fact claude-dashboard deploy
+The deploy runs npm ci and then docker compose up.
 ```
+
+Since 2026-11-29 the prompt asks for these English blocks. The Dutch form (`GEHEUGEN: voorkeur algemeen ...`,
+`GEHEUGEN: feit ...`) is still accepted. Both are stored under the same folders (`voorkeuren/`, `feiten/`, about
+`algemeen`).
 
 - Een **voorkeur** als je Claude corrigeert in review-commentaar op een PR van de inbox of een job, of in een antwoord
   op zijn vraag, en dat ook voor later geldt. De bron is dan dat commentaar (met link) of je antwoord.

@@ -24,33 +24,35 @@ final class LiveMemory implements MemorySteps, TaskHistory {
 
     private static final Logger log = LoggerFactory.getLogger(LiveMemory.class);
     private static final Pattern BLOCK = Pattern.compile(
-            "^GEHEUGEN:[ \\t]*(voorkeur|feit)[ \\t]+([a-z0-9][a-z0-9-]*)[ \\t]+([a-z0-9][a-z0-9-]{0,40})[ \\t]*\\n"
-                    + "(.*?)(?=^GEHEUGEN:|^SKILL-VOORSTEL:|\\z)", Pattern.DOTALL | Pattern.MULTILINE);
+            "^(?:MEMORY|GEHEUGEN):[ \\t]*(preference|fact|voorkeur|feit)[ \\t]+([a-z0-9][a-z0-9-]*)[ \\t]+([a-z0-9][a-z0-9-]{0,40})[ \\t]*\\n"
+                    + "(.*?)(?=^(?:MEMORY|GEHEUGEN):|^SKILL-(?:PROPOSAL|VOORSTEL):|\\z)", Pattern.DOTALL | Pattern.MULTILINE);
+    /** The English words of the prompt, as the memory store names them (its folders and fields stay as they are). */
+    private static final Map<String, String> STORE_WORDS = Map.of("preference", "voorkeur", "fact", "feit", "general", "algemeen");
     private static final java.util.Set<String> FINAL = java.util.Set.of("answered", "pr_open", "capped", "cancelled",
             "failed", "refused", "merged", "closed", "routed");
 
     static final String MEMORY_PROMPT = """
 
-            Geheugen (F-023). De gebruiker ziet, bewerkt en wist alles hiervan op de pagina (tab Geheugen).
-            Voorkeuren van de gebruiker (volg ze):
+            Memory (F-023). The user sees, edits and deletes all of this on the page (tab Memory).
+            The user's preferences (follow them):
             {prefs}
-            Feiten over de box en {repo}:
+            Facts about the box and {repo}:
             {facts}
-            Geschiedenis: één bestand per eerdere taak of Claude-job in {hist} (kop met datum, status en link). Vraagt de taak naar
-            iets van eerder ("wanneer faalde ... het laatst?"), zoek daar dan met grep en noem in je antwoord de datum en de link
-            van de taak die je vond. Recent voor {repo}:
+            History: one file per earlier task or Claude job in {hist} (header with date, status and link). If the task asks
+            about something from before ("when did ... last fail?"), grep there and name the date and the link of the task
+            you found in your answer. Recent for {repo}:
             {recent}
-            - Bewaren: leerde je iets blijvends, zet dan onder je laatste bericht (vóór een eventueel SKILL-VOORSTEL) één blok per
-              item, precies zo:
-              GEHEUGEN: voorkeur <algemeen|repo> <naam-met-streepjes>
-              de voorkeur in één tot drie zinnen
-              GEHEUGEN: feit <box|repo> <naam-met-streepjes>
-              het feit in één tot drie zinnen
-              Een voorkeur als de gebruiker je corrigeert of zegt hoe het anders moet (in PR-commentaar of een antwoord) en dat ook
-              voor latere taken geldt. Een feit als je iets blijvends over de box of een repo ontdekt (een dienst, een build- of
-              deploystap) of een bekend feit niet meer klopt. Gaat het over iets wat er al staat, gebruik dan precies die naam:
-              dan wordt het bijgewerkt in plaats van verdubbeld. Niets nieuws: geen blok.
-              Nooit tokens, wachtwoorden, sleutels of andere geheimen, en niets over andere mensen dan de gebruiker.""";
+            - Saving: if you learned something lasting, put one block per item below your last message (before a
+              SKILL-PROPOSAL, if any), exactly like this:
+              MEMORY: preference <general|repo> <name-with-dashes>
+              the preference in one to three sentences
+              MEMORY: fact <box|repo> <name-with-dashes>
+              the fact in one to three sentences
+              A preference when the user corrects you or says how it should be done differently (in a PR comment or a reply)
+              and it holds for later tasks too. A fact when you discover something lasting about the box or a repo (a service,
+              a build or deploy step) or a known fact is no longer true. If it is about something already listed, use exactly
+              that name: then it is updated instead of doubled. Nothing new: no block.
+              Never tokens, passwords, keys or other secrets, and nothing about people other than the user.""";
 
     /** The store of the memory branch and the clone's entries. */
     interface Store {
@@ -111,7 +113,8 @@ final class LiveMemory implements MemorySteps, TaskHistory {
         for (String r : raw) {
             Matcher m = BLOCK.matcher(r);
             if (m.find()) {
-                out.add(new String[] {m.group(1), m.group(2), m.group(3), m.group(4).strip()});
+                out.add(new String[] {STORE_WORDS.getOrDefault(m.group(1), m.group(1)),
+                        STORE_WORDS.getOrDefault(m.group(2), m.group(2)), m.group(3), m.group(4).strip()});
             }
         }
         return out;
@@ -218,11 +221,12 @@ final class LiveMemory implements MemorySteps, TaskHistory {
                         + " (" + m.get("link") + ")").toList();
         return MEMORY_PROMPT.replace("{prefs}", lines(prefs)).replace("{facts}", lines(facts)).replace("{repo}", repo)
                 .replace("{hist}", hist.toString())
-                .replace("{recent}", recentLines.isEmpty() ? "- (nog niets)" : String.join("\n", recentLines));
+                .replace("{recent}", recentLines.isEmpty() ? "- (none yet)" : String.join("\n", recentLines));
     }
 
     private static String lines(List<Map<String, Object>> items) {
-        return items.isEmpty() ? "- (nog niets)" : items.stream()
-                .map(m -> "- [" + m.get("about") + "/" + m.get("name") + "] " + m.get("body")).collect(java.util.stream.Collectors.joining("\n"));
+        return items.isEmpty() ? "- (none yet)" : items.stream()
+                .map(m -> "- [" + ("algemeen".equals(m.get("about")) ? "general" : m.get("about")) + "/" + m.get("name") + "] "
+                        + m.get("body")).collect(java.util.stream.Collectors.joining("\n"));
     }
 }

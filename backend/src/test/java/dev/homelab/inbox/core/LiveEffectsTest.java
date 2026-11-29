@@ -236,9 +236,9 @@ class LiveEffectsTest {
         CoreFixture.insert(db, 11, "homelab", "running");
         new TaskStore(db, new CoreFixture.MutableClock("2026-11-26T10:00:00Z")).update(11, TaskStore.fields("session", "5b1c1d3e-0000-4000-8000-000000000000"));
         Task t = new TaskStore(db, new CoreFixture.MutableClock("2026-11-26T10:00:00Z")).get(11).orElseThrow();
-        fx.writePrompt(t, "Taak voor de repo homelab:\n\nx");
-        assertThat(Files.readString(tmp.resolve("share/11/system.txt"))).contains("Je werkt voor de homelab-inbox")
-                .contains("repo homelab op branch inbox/11");
+        fx.writePrompt(t, "Task for the repo homelab:\n\nx");
+        assertThat(Files.readString(tmp.resolve("share/11/system.txt"))).contains("You work for the homelab inbox")
+                .contains("repo homelab on branch inbox/11");
         runner.lines.addAll(List.of("{\"event\":\"log\",\"kind\":\"info\",\"text\":\"hoi ghp_abcdefghijklmnopqrstuvwxyz\"}",
                 "{\"event\":\"turn\",\"turns\":1}", "not json",
                 "{\"event\":\"result\",\"raw\":{\"result\":\"KLAAR: ok\",\"is_error\":false,\"permission_denials\":[1,2]}}"));
@@ -477,6 +477,20 @@ class LiveEffectsTest {
 
     // ---- memory and skills -------------------------------------------------------------------------------------------
 
+    /** new (2026-11-29): MEMORY: blocks in English are saved under the store's own words (voorkeur, feit, algemeen) */
+    @Test
+    void englishMemoryBlocksAreSavedLikeTheDutchOnes() throws Exception {
+        String text = "DONE: ok\n\nMEMORY: preference general kort\nHou het kort.\nMEMORY: fact box poort\nPoort 1.\n"
+                + "\nSKILL-PROPOSAL: x\ndescription: d\nbody";
+        Effects.MemorySteps.MemorySplit split = fx.split(text);
+        assertThat(split.text()).isEqualTo("DONE: ok\n\nSKILL-PROPOSAL: x\ndescription: d\nbody");
+        assertThat(split.blocks()).hasSize(2);
+        CoreFixture.insert(db, 35, "homelab", "answered");
+        fx.afterRound(35, split.blocks());
+        assertThat(memory.calls).contains("learned voorkeur|algemeen|kort|Hou het kort. from Inbox 35 http://homelab:8105/task/35",
+                "learned feit|box|poort|Poort 1. from Inbox 35 http://homelab:8105/task/35");
+    }
+
     @Test
     void geheugenBlocksAreSplitOffTheAnswerAndSavedAfterTheRound() throws Exception {
         String text = "KLAAR: ok\n\nGEHEUGEN: voorkeur algemeen kort\nHou het kort.\nGEHEUGEN: feit box poort\nPoort 1.\n";
@@ -504,7 +518,7 @@ class LiveEffectsTest {
         Task t = new TaskStore(db, new CoreFixture.MutableClock("2026-11-26T10:00:00Z")).get(32).orElseThrow();
         fx.writePrompt(t, "doe iets");
         String system = Files.readString(tmp.resolve("share/32/system.txt"));
-        assertThat(system).contains("Je werkt voor de homelab-inbox", "Geheugen (F-023)", "- [algemeen/kort] Hou het kort.",
+        assertThat(system).contains("You work for the homelab inbox", "Memory (F-023)", "- [general/kort] Hou het kort.",
                 "- 2026-11-01 gemerged: Oud (http://l)");
         assertThat(Files.readString(tmp.resolve("share/32/geschiedenis/2026-11-taak-1.md"))).isEqualTo("oud");
         assertThat(Files.readString(tmp.resolve("share/32/prompt.txt"))).isEqualTo("doe iets");
@@ -522,7 +536,7 @@ class LiveEffectsTest {
                 "push --quiet https://github.com/chrisfaber95/homelab.git HEAD:refs/heads/skill/mijn-skill-33",
                 "gh pr create --repo chrisfaber95/homelab --title skill: mijn-skill --head skill/mijn-skill-33 --base main");
         assertThat(all).doesNotContain("HEAD:refs/heads/main");
-        assertThat(all).contains("-c user.name=Claude (homelab-inbox) -c user.email=noreply@anthropic.com commit --quiet -m Skill mijn-skill: nieuw (voorstel uit Inbox 33)");
+        assertThat(all).contains("-c user.name=Claude (homelab-inbox) -c user.email=noreply@anthropic.com commit --quiet -m Skill mijn-skill: new (proposed in Inbox 33)");
     }
 
     // ---- what the effects hand back to the core ----------------------------------------------------------------------

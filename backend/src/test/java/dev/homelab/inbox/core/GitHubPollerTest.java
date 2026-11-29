@@ -427,8 +427,8 @@ class GitHubPollerTest {
         check(42);
         Task t = t(42);
         assertThat(t.status()).isEqualTo("queued");
-        assertThat(t.str("pending_input")).startsWith("Review-commentaar op de PR:\n\n- please rename it\n\n- why? (bij a.ts:7)")
-                .contains("eindig weer met KLAAR:").contains(TaskActions.LEARN_HINT);
+        assertThat(t.str("pending_input")).startsWith("Review comments on the PR:\n\n- please rename it\n\n- why? (bij a.ts:7)")
+                .contains("end with DONE: again").contains(TaskActions.LEARN_HINT);
         assertThat(t.str("last_comment_at")).isEqualTo("2026-10-31T14:05:00+00:00");
         assertThat(t.has("ended")).isFalse();
         assertThat(t.has("review_ok")).isFalse();
@@ -494,7 +494,7 @@ class GitHubPollerTest {
         assertThat(t.status()).isEqualTo("queued");
         assertThat(t.num("conflicts")).isEqualTo(1);
         assertThat(t.str("pending_input")).contains("PR #13 conflicts with main").contains("- package.json\n- src/main.ts")
-                .contains("end with KLAAR: again");
+                .contains("end with DONE: again");
         assertThat(t.has("ended")).isFalse();
         assertThat(t.has("review_ok")).isFalse();
         assertThat(hub.calls()).doesNotContain("push 42");

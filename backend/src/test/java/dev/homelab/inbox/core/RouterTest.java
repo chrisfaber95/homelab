@@ -128,14 +128,14 @@ class RouterTest {
         assertThat(p.status()).isEqualTo("routed");
         assertThat(p.num("rounds")).isEqualTo(1);
         assertThat(p.has("started")).isTrue();
-        assertThat(fakes.prompts).containsExactly("Bericht van de gebruiker:\n\nfix the port and write docs");
-        assertThat(fakes.systems.get(0)).contains("hooguit 3 taken").contains("{\"vraag\": \"één korte vraag\"}");
+        assertThat(fakes.prompts).containsExactly("Message from the user:\n\nfix the port and write docs");
+        assertThat(fakes.systems.get(0)).contains("at most 3 tasks").contains("{\"question\": \"one short question\"}");
         List<Task> kids = store.children(1);
         assertThat(kids).extracting(Task::repo).containsExactly("homelab", "product");
         assertThat(kids).extracting(Task::status).containsOnly("queued");
-        assertThat(kids.get(0).str("text")).isEqualTo("open the port\n\n(Onderdeel van bericht #1, doorgestuurd naar homelab: "
-                + "box. Raak alleen deze repo aan.)");
-        assertThat(kids.get(1).str("text")).contains("geen reden opgegeven");
+        assertThat(kids.get(0).str("text")).isEqualTo("open the port\n\n(Part of message #1, routed to homelab: "
+                + "box. Touch only this repo.)");
+        assertThat(kids.get(1).str("text")).contains("no reason given");
         assertThat(kids.get(0).has("after_task")).isFalse();
         assertThat(kids.get(1).num("after_task")).isEqualTo((int) kids.get(0).id());
         assertThat(kids.get(0).str("session")).isNotEqualTo(kids.get(1).str("session"));
@@ -145,7 +145,7 @@ class RouterTest {
 
     @Test
     void aQuestionFromTheRouterWaitsForTheUserAndIsNotNotifiedTwice() {
-        fakes.answer = id -> say("{\"vraag\":\"Welke repo?\"}");
+        fakes.answer = id -> say("{\"question\":\"Welke repo?\"}");
         router(3).routeTask(1);
         assertThat(task(1).status()).isEqualTo("waiting");
         assertThat(task(1).str("question")).isEqualTo("Welke repo?");
@@ -169,7 +169,7 @@ class RouterTest {
                 "pending_input", "Antwoord van de gebruiker: homelab", "status", "queued"));
         fakes.answer = id -> say("{\"tasks\":[{\"repo\":\"homelab\",\"text\":\"x\"}]}");
         router(3).routeTask(1);
-        assertThat(fakes.prompts.get(0)).endsWith("\n\nJe stelde eerder een vraag (Welke repo?). Antwoord van de gebruiker: homelab");
+        assertThat(fakes.prompts.get(0)).endsWith("\n\nYou asked a question earlier (Welke repo?). Antwoord van de gebruiker: homelab");
         assertThat(task(1).num("rounds")).isEqualTo(2);
         assertThat(task(1).str("started")).isEqualTo("2026-10-31T19:00:00+00:00");
         assertThat(task(1).has("pending_input")).isFalse();

@@ -16,34 +16,34 @@ public class Drafts {
     private static final Logger log = LoggerFactory.getLogger(Drafts.class);
 
     static final String SYSTEM = """
-            Je stelt een job-bestand op voor de homelab-inbox (F-022). Je hebt geen tools; je antwoordt alleen met
-            het bestand, in één ```job-blok, zonder verdere tekst. Formaat:
+            You write a job file for the homelab inbox (F-022). You have no tools; you answer only with the file, in one
+            ```job block, without any other text. Format:
 
             ```job
             ---
-            name: korte-naam-met-streepjes
-            when: het schema in gewone woorden, in het Nederlands
-            schedule: "0 7 * * 1-5"   (alleen de vijf cron-velden: minuut uur dag maand weekdag; tijdzone {tz}; 0 = zondag)
+            name: short-name-with-dashes
+            when: the schedule in plain words, in English
+            schedule: "0 7 * * 1-5"   (only the five cron fields: minute hour day month weekday; time zone {tz}; 0 = Sunday)
             kind: box-report | repo-chore | digest | script | repo-watch
             model: local | claude
-            repo: alleen bij repo-chore (verplicht) en script (standaard homelab); een van: {repos}
-            skills: [alleen bij model claude, en alleen uit: {skills}]
-            script: alleen bij script: pad in de repo
-            args: [alleen bij script, optioneel]
-            sources: [alleen bij digest en repo-watch (daar alleen github:eigenaar/repo): https-URL's (RSS of webpagina) of github:eigenaar/repo]
-            deliver: page | ntfy | conversation   (optioneel; standaard page. Bij ntfy of conversation moet de instructie zeggen wat "niets te melden" is en dan met {marker} als eerste regel antwoorden)
-            minutes: hoeveel minuten handwerk een run de gebruiker bespaart (schatting, geheel getal)
+            repo: only for repo-chore (required) and script (default homelab); one of: {repos}
+            skills: [only for model claude, and only from: {skills}]
+            script: only for script: path in the repo
+            args: [only for script, optional]
+            sources: [only for digest and repo-watch (there only github:owner/repo): https URLs (RSS or web page) or github:owner/repo]
+            deliver: page | ntfy | conversation   (optional; default page. For ntfy or conversation the instruction must say what "nothing to report" is and then answer with {marker} as the first line)
+            minutes: how many minutes of manual work a run saves the user (estimate, whole number)
             ---
-            De instructie: wat de job doet en hoe het resultaat eruit moet zien, kort en concreet.
+            The instruction: what the job does and what the result must look like, short and concrete.
             ```
 
-            Soorten: box-report (rapport uit de staat van de box: health checks, deploys, LLM-gebruik, wijzigingen, backup),
-            repo-chore (een klus in een repo die eindigt in een PR, bijvoorbeeld afhankelijkheden bijwerken of oude branches),
-            digest (bronnen ophalen en samenvatten), repo-watch (nieuwe commits, PR's en releases van GitHub-repos sinds de dag van de vorige run), script (een script uit een repo draaien en de uitvoer samenvatten).
-            Model: local (het lokale model, gratis) als de job alleen tekst samenvat of eruit haalt die de job zelf verzamelt
-            (box-report, digest, script); claude als er tools, code of een repo nodig zijn (repo-chore altijd claude).
-            Laat velden die niet gelden weg. De instructie voor een lokale job is een opdracht aan een klein model: kort, één
-            taak, met de gewenste vorm (bijvoorbeeld "alleen wat faalde, in hooguit vijf regels; niets mis: zeg dat in één zin").""";
+            Kinds: box-report (report from the state of the box: health checks, deploys, LLM use, changes, backup),
+            repo-chore (a chore in a repo that ends in a PR, for example updating dependencies or old branches),
+            digest (fetch sources and summarise them), repo-watch (new commits, PRs and releases of GitHub repos since the day of the previous run), script (run a script from a repo and summarise its output).
+            Model: local (the local model, free) if the job only summarises or extracts text the job gathers itself
+            (box-report, digest, script); claude if tools, code or a repo are needed (repo-chore always claude).
+            Leave out fields that don't apply. The instruction for a local job is an order to a small model: short, one
+            task, with the form wanted (for example "only what failed, in at most five lines; nothing wrong: say so in one sentence").""";
 
     private final JobRuns runs;
     private final TaskStore store;
@@ -79,7 +79,7 @@ public class Drafts {
             }
             String system = SYSTEM.replace("{tz}", settings.tz().getId()).replace("{marker}", JobText.NOTHING_MARKER)
                     .replace("{repos}", String.join(", ", jobs.repoNames()))
-                    .replace("{skills}", jobs.skillNames().isEmpty() ? "(nog geen)" : String.join(", ", jobs.skillNames()));
+                    .replace("{skills}", jobs.skillNames().isEmpty() ? "(none yet)" : String.join(", ", jobs.skillNames()));
             Effects.DraftAnswer a = claude.draft(id, system, DraftRunnerOutput.prompt(request, base, baseText));
             if (a.text() != null) {
                 runs.updateDraft(id, TaskStore.fields("status", "ready", "text", a.text()));

@@ -31,28 +31,28 @@ class SourceReaderTest {
     @Test // RepoWatcher.test_reports_commits_prs_and_releases_since
     void reportsCommitsPrsAndReleasesSince() {
         String out = SourceReader.watchRepo(fx(), "o/r", "2026-11-12T00:00:00Z");
-        assertThat(out).startsWith("## GitHub o/r, sinds 2026-11-12\n");
-        assertThat(out).contains("commit abcdef1 Fix it").contains("PR #5 (gemerged): New PR").contains("release v2: Two u");
+        assertThat(out).startsWith("## GitHub o/r, since 2026-11-12\n");
+        assertThat(out).contains("commit abcdef1 Fix it").contains("PR #5 (merged): New PR").contains("release v2: Two u");
         assertThat(out).doesNotContain("Old PR").doesNotContain("v1").doesNotContain("v3");
     }
 
     @Test // RepoWatcher.test_nothing_new_says_so
     void nothingNewSaysSo() {
-        assertThat(SourceReader.watchRepo(new JobFixture.Recorder(), "o/r", "2026-11-12T00:00:00Z")).contains("geen activiteit");
+        assertThat(SourceReader.watchRepo(new JobFixture.Recorder(), "o/r", "2026-11-12T00:00:00Z")).contains("no activity");
     }
 
     @Test // (written from jobs.watch_repo: a failing GitHub read is text, not an exception)
     void aFailingReadIsTextNotAnException() {
         JobFixture.Recorder fx = new JobFixture.Recorder();
         fx.failure = new IOException("HTTP 403");
-        assertThat(SourceReader.watchRepo(fx, "o/r", "2026-11-12T00:00:00Z")).isEqualTo("## GitHub o/r\n(ophalen mislukt: HTTP 403)");
+        assertThat(SourceReader.watchRepo(fx, "o/r", "2026-11-12T00:00:00Z")).isEqualTo("## GitHub o/r\n(fetch failed: HTTP 403)");
     }
 
     @Test // (written from jobs.fetch_source: a digest reads the last 24 hours of a GitHub repo)
     void aDigestReadsTheLastDayOfAGithubRepo() {
         JobFixture.Recorder fx = fx();
         String out = SourceReader.fetchSource(fx, "github:o/r", Instant.parse("2026-11-14T08:00:00Z"));
-        assertThat(out).startsWith("## GitHub o/r, laatste 24 uur\n").contains("commit abcdef1 Fix it").contains("PR #5");
+        assertThat(out).startsWith("## GitHub o/r, last 24 hours\n").contains("commit abcdef1 Fix it").contains("PR #5");
         assertThat(fx.calls()).contains("github /repos/o/r/commits?since=2026-11-13T08:00:00Z&per_page=30");
     }
 
@@ -72,6 +72,6 @@ class SourceReaderTest {
         fx.pageText = "<html><body><p>Hello <b>world</b></p></body></html>";
         assertThat(SourceReader.fetchSource(fx, "https://x/p", Instant.EPOCH)).isEqualTo("## https://x/p\nHello world");
         fx.failure = new IOException("timed out");
-        assertThat(SourceReader.fetchSource(fx, "https://x/p", Instant.EPOCH)).isEqualTo("## https://x/p\n(ophalen mislukt: timed out)");
+        assertThat(SourceReader.fetchSource(fx, "https://x/p", Instant.EPOCH)).isEqualTo("## https://x/p\n(fetch failed: timed out)");
     }
 }

@@ -21,8 +21,8 @@ import java.util.concurrent.Executor;
  */
 public class TaskActions {
 
-    static final String LEARN_HINT = "Is iets hiervan een correctie die ook voor latere taken geldt, bewaar het dan "
-            + "als voorkeur (GEHEUGEN: voorkeur ...).";
+    static final String LEARN_HINT = "If any of this is a correction that holds for later tasks too, save it as a "
+            + "preference (MEMORY: preference ...).";
     static final Map<String, String> STATUS_NL = Map.ofEntries(Map.entry("queued", "in de rij"),
             Map.entry("running", "bezig"), Map.entry("waiting", "wacht op jou"), Map.entry("pr_open", "PR open"),
             Map.entry("answered", "beantwoord"), Map.entry("capped", "gestopt bij limiet"),
@@ -78,15 +78,15 @@ public class TaskActions {
         notes.note("chris", source == null ? "page" : source, "message", text, pageUrl(t.id()), "task:" + t.id());
         if (t.status().equals("waiting")) {
             store.update(t.id(), TaskStore.fields("status", "queued", "answer", null, "pending_input",
-                    "Antwoord van de gebruiker op je vraag:\n\n" + reply + "\n\nGa verder met de taak. Stel geen nieuwe "
-                            + "vraag; neem waar nodig een redelijke aanname en noem die. " + LEARN_HINT,
+                    "The user's answer to your question:\n\n" + reply + "\n\nGo on with the task. Don't ask another "
+                            + "question; where needed, make a reasonable assumption and name it. " + LEARN_HINT,
                     "mem_source", "jouw antwoord in " + label(t).toLowerCase(), "mem_link", pageUrl(t.id())));
         } else {
             // A follow-up on an answer: same session, new working copy.
             store.update(t.id(), TaskStore.fields("status", "queued", "question", t.str("answer"), "answer", null,
                     "ended", null, "reprepare", 1, "pending_input",
-                    "Reactie van de gebruiker op je antwoord:\n\n" + reply + "\n\nGa verder met de taak. Neem waar "
-                            + "nodig een redelijke aanname en noem die. " + LEARN_HINT,
+                    "The user's reply to your answer:\n\n" + reply + "\n\nGo on with the task. Where needed, make a "
+                            + "reasonable assumption and name it. " + LEARN_HINT,
                     "mem_source", "jouw reactie in " + label(t).toLowerCase(), "mem_link", pageUrl(t.id())));
         }
         return true;
@@ -126,8 +126,8 @@ public class TaskActions {
                         + ": uncommitted work is gone. " + Recovery.CONTINUE_HINT;
             } else {
                 hint = "Your working copy was cleaned up: this is a fresh copy of main on inbox/" + t.id() + ", so work "
-                        + "from earlier rounds that isn't on main is gone. Do the task again and end with KLAAR: (or "
-                        + "VRAAG:/GEWEIGERD:).";
+                        + "from earlier rounds that isn't on main is gone. Do the task again and end with DONE: (or "
+                        + "QUESTION:/REFUSED:).";
             }
             store.update(t.id(), TaskStore.fields("status", "queued", "ended", null, "note", null, "restarts", 0,
                     "accepted", 0, "reprepare", fresh ? 1 : 0,

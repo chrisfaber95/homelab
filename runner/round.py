@@ -16,7 +16,9 @@ import sys
 
 V = 1
 DEFAULT_TASK_CMD = "sudo -n -u inbox /usr/local/lib/homelab/bin/homelab-inbox-task"
-OUTCOMES = {"KLAAR": "done", "ANTWOORD": "answer", "VRAAG": "question", "GEWEIGERD": "refused"}
+# The Dutch markers are those of before 2026-11-29, still accepted from a session that started with them.
+OUTCOMES = {"DONE": "done", "ANSWER": "answer", "QUESTION": "question", "REFUSED": "refused",
+            "KLAAR": "done", "ANTWOORD": "answer", "VRAAG": "question", "GEWEIGERD": "refused"}
 
 
 def emit(event, **fields):

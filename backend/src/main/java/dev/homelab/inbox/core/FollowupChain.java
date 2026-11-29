@@ -28,7 +28,7 @@ public class FollowupChain implements Followups {
     static final String FOLLOWUP_NOTE = "niet gestart: de voorgaande taak";
     static final String CONTINUE_NOTE = "The task before this one stopped early and the user continued it, so this task "
             + "is back in the queue. Check `git status` and `git log` first, then continue where you left off and end "
-            + "with KLAAR: (or VRAAG:/GEWEIGERD:).";
+            + "with DONE: (or QUESTION:/REFUSED:).";
     private static final Set<String> PRE_OK = Set.of("queued", "running", "waiting", "answered", "pr_open", "merged");
     private static final Set<String> ACCEPTABLE = Set.of("failed", "cancelled", "capped", "refused", "closed");
     private static final Logger log = LoggerFactory.getLogger(FollowupChain.class);

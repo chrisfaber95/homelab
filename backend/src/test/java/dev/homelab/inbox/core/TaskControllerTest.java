@@ -324,7 +324,7 @@ class TaskControllerTest {
         long id = task("waiting", "question", "Welke kant op?");
         assertRedirect(post("/task/" + id + "/answer", "answer=links"), "/task/" + id);
         assertThat(column(id, "status")).isEqualTo("queued");
-        assertThat(column(id, "pending_input")).startsWith("Antwoord van de gebruiker op je vraag:\n\nlinks\n\n");
+        assertThat(column(id, "pending_input")).startsWith("The user's answer to your question:\n\nlinks\n\n");
     }
 
     @Test

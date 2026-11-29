@@ -177,6 +177,29 @@ class RoundFinishTest {
         assertThat(fx.calls()).doesNotContain("push 5", "cleanup 5");
     }
 
+    /** new (2026-11-29): the English markers work like the Dutch ones, which a running session may still use */
+    @Test
+    void theEnglishMarkersWorkLikeTheDutchOnes() throws Exception {
+        running(60);
+        finish(60, "QUESTION: which port?", null);
+        assertThat(task(60).status()).isEqualTo("waiting");
+        assertThat(task(60).str("question")).isEqualTo("which port?");
+        running(61);
+        finish(61, "ANSWER: it is 8105", null);
+        assertThat(task(61).status()).isEqualTo("answered");
+        assertThat(task(61).str("answer")).isEqualTo("it is 8105");
+        running(62);
+        finish(62, "REFUSED: not allowed", null);
+        assertThat(task(62).status()).isEqualTo("refused");
+        running(63);
+        fx.commits = List.of("abc1234 one");
+        finish(63, "DONE: made it\n\nSKILL-PROPOSAL: my-skill\ndescription: does a thing\nsteps here", null);
+        assertThat(task(63).str("summary")).isEqualTo("made it");
+        assertThat(fx.calls()).contains("proposeSkill 63 my-skill");
+        assertThat(RoundFinisher.splitSkill("DONE: x\n\nSKILL-PROPOSAL: n\ndescription: d\nbody").proposal())
+                .containsExactly("n", "d", "body");
+    }
+
     // ---- finish_round: tests/test_inbox_followups.py
 
     /** test_capped_round_keeps_its_working_copy_for_continue */
@@ -321,7 +344,7 @@ class RoundFinishTest {
         finish(15, "I am not sure what to do", null);
         assertThat(task(15).status()).isEqualTo("failed");
         assertThat(task(15).str("summary")).isEqualTo("I am not sure what to do");
-        assertThat(task(15).str("note")).isEqualTo("Claude gaf geen KLAAR/ANTWOORD/VRAAG en maakte geen commits");
+        assertThat(task(15).str("note")).isEqualTo("Claude gaf geen DONE/ANSWER/QUESTION en maakte geen commits");
         assertThat(fx.calls()).contains("cleanup 15");
     }
 
@@ -335,7 +358,7 @@ class RoundFinishTest {
         assertThat(t.num("pr_number")).isEqualTo(77);
         assertThat(t.str("pr_url")).endsWith("/pull/77");
         assertThat(t.str("summary")).isEqualTo("made it");
-        assertThat(fx.lastBody).contains("made it", "**Taak** (via de homelab-inbox, #16):", "- abc1234 one",
+        assertThat(fx.lastBody).contains("made it", "**Task** (via the homelab inbox, #16):", "- abc1234 one",
                 "- def5678 two", "<!-- homelab-inbox task=16 -->");
         assertThat(fx.calls()).contains("open pr chrisfaber95/homelab inbox/16");
         assertThat(fx.notifications).containsExactly("Inbox 16: PR #77|made it|true");
@@ -491,7 +514,7 @@ class RoundFinishTest {
         store.update(119, TaskStore.fields("rounds", 0));
         flow.run(119);
         assertThat(fx.calls()).contains("prepare 119 homelab").noneMatch(c -> c.startsWith("behind") || c.startsWith("sync"));
-        assertThat(fx.prompts.get(0)).contains("scaffold it").startsWith("Taak voor de repo homelab:");
+        assertThat(fx.prompts.get(0)).contains("scaffold it").startsWith("Task for the repo homelab:");
     }
 
     // ---- run_round around it (no separate Python test; the paths finish_round depends on)

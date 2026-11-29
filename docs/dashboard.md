@@ -67,7 +67,7 @@ npm scripts (run in `frontend/`, install with `npm ci --ignore-scripts`):
 - `npm run test:e2e`: Playwright visual baseline (H-029), after `npm run build`. Loads every page tab and one task page
   at 390 and 1280 px against the screenshots in `e2e/baselines/`, with the API mocked from `e2e/fixtures.ts`, the clock
   pinned and animations off, and fails on a 404 for a stylesheet or font in the network log. `e2e/serve.mjs` serves
-  `dist/` and `/static/`. `npm run test:e2e:update` rewrites the baselines (only for a deliberate look change). On the
+  `dist/` under `/app/`. `npm run test:e2e:update` rewrites the baselines (only for a deliberate look change). On the
   box set `PLAYWRIGHT_CHROMIUM_PATH` to a `chrome-headless-shell`; CI runs `npx playwright install --with-deps chromium`.
 
 CI (`.github/workflows/ci.yml`, job `frontend`, on every pull request): `npm ci --ignore-scripts`, lint, typecheck,

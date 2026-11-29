@@ -1,0 +1,19 @@
+@use "breakpoints" as *;
+
+/* Panelen: twee kolommen op een groot scherm, één op de telefoon */
+.grid { display: grid; gap: 18px; margin-top: 32px; }
+.grid > div { display: grid; gap: 18px; align-content: start; }
+@media (min-width: $bp-lg) { .grid { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); } }
+/* One column: first what is running now, then the week, health and the services, the changes last. */
+@media (max-width: $bp-lg - 1px) {
+  .grid > div { display: contents; }
+  .sec-live { order: 1; } .sec-jobs { order: 2; } .sec-week { order: 3; } .sec-health { order: 4; }
+  .sec-services { order: 5; } .sec-changes { order: 6; }
+}
+.grid section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-panel);
+  padding: 18px 20px 20px; min-width: 0; }
+.grid section h2 { margin-top: 0; }
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px;
+  margin-bottom: 4px; }
+.section-head h2 { margin-bottom: 8px; }
+.section-head .note { margin: 0; font-size: 13px; }

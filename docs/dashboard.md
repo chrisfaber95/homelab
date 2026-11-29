@@ -40,13 +40,13 @@ alles behalve het meelopende log en de live lijst (die tonen dan de stand bij he
 
 Futuristisch, donker en blauw, naar de KITT-skin ("Co-pilot") van de claude-dashboard (keuze van de gebruiker,
 2026-10-26): bijna zwart met een blauwe gloed, doorschijnende panelen, kleine labels in JetBrains Mono en de rest in
-Space Grotesk (beide OFL, in `backend/src/main/ui-web/fonts`, dezelfde bestanden als de claude-dashboard). Blauw is het accent; rood
+Space Grotesk (beide OFL, in `frontend/src/styles/fonts`, dezelfde bestanden als de claude-dashboard). Blauw is het accent; rood
 betekent alleen "faalt". Onder de statuszin loopt een **scanner** (LED-segmenten met een heen en weer lopend licht):
 langzaam als het rustig is, snel zolang er iets draait, oker of rood als er iets aandacht vraagt of faalt.
 De staafjes van Deze week zijn LED-staafjes. Alleen donker, zoals de KITT-skin (de brief vroeg licht en donker; de
 gebruiker koos voor alleen donker). Animaties lopen altijd, zoals in de claude-dashboard, en raken alleen transform,
 opacity en background-position. Op de telefoon staan de panelen onder elkaar: nu bezig, jobs, deze week, gezondheid,
-wijzigingen. Stijl: `backend/src/main/ui-web/app.css`; de pagina's zijn TypeScript (`frontend/`); `web/`, `web/app.js` en `pages.py` bestaan niet meer.
+wijzigingen. Stijl: `frontend/src/styles/` (SCSS); de pagina's zijn TypeScript (`frontend/`); `web/`, `web/app.js` en `pages.py` bestaan niet meer.
 
 ## Frontend project (H-021)
 
@@ -54,7 +54,7 @@ wijzigingen. Stijl: `backend/src/main/ui-web/app.css`; de pagina's zijn TypeScri
 `package.json` and `package-lock.json`. Its types come from `backend/openapi.yaml` (`src/api/schema.d.ts`, generated).
 Every page is ported (H-022): `src/pages/` has one file per page (overview, jobs, job, tasks, task, briefs, memory, skills, search, ssh), each reading its JSON endpoint from `backend/openapi.yaml`.
 `src/main.ts` picks the page by path, `src/shell.ts` draws the header with the tabs, `src/format.ts` has the Dutch time
-texts (tests in `format.test.ts`). The stylesheet and fonts are `backend/src/main/ui-web/app.css` and `.../fonts` (moved from `web/` in H-028 X2; the jar carries them as `ui/web/`), loaded from `/static/`.
+texts (tests in `format.test.ts`). The stylesheet is SCSS in `frontend/src/styles/` (`app.scss` pulls in one partial per part of the page, in cascade order; the breakpoints are variables in `_breakpoints.scss`), the fonts are in `frontend/src/styles/fonts/`. `main.ts` imports it, so the Vite build emits a hashed CSS file and fonts under `/app/assets/`. The backend's own copy in `backend/src/main/ui-web/` (`/static/`) is only used by its error pages until H-029 removes it.
 Vite builds with `base: "/app/"` (the inbox serves the build under `/app/`).
 
 npm scripts (run in `frontend/`, install with `npm ci --ignore-scripts`):
@@ -159,7 +159,7 @@ from a failed build. The build needs network access to the npm registry.
   `backend/openapi.yaml`. `frontdoor/` has the CSRF token and the Tailscale owner check, `read/` and `core/` the data of every
   page and the routes. There is no HTML rendering except the small error page.
 - **Frontend:** TypeScript in `frontend/`, built once (`npm run build`, or `./mvnw -Pui package`) into `frontend/dist`; the backend serves
-  `index.html` for every page path and the assets under `/app/`. The stylesheet and fonts are in `backend/src/main/ui-web/`, under `/static/`.
+  `index.html` for every page path and the assets under `/app/`. The stylesheet and fonts are in `dist/assets/`, under `/app/`.
 - **Deploy:** the inbox is part of this repo, so `scripts/21-inbox.sh` is the deploy: one build (frontend, as a throwaway
   user), the unit `homelab-inbox-backend` serving the built UI. Host and port come from the environment: `INBOX_HOST` (default
   `::`, all interfaces; ufw and Tailscale limit who gets in) and `INBOX_PORT` (default `8105` from `config/inbox.conf`);

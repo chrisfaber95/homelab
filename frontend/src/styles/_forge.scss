@@ -1,0 +1,5 @@
+/* Forge (H-015): Start and Stop on the overview. */
+.forge-actions { display: flex; gap: 10px; }
+.forge-actions button { min-height: 44px; margin: 0; flex: 1; }
+.forge-actions button:disabled { opacity: 0.5; cursor: wait; }
+#forge-status.error { color: var(--crit); }

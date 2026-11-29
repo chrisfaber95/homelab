@@ -1,0 +1,20 @@
+/* homelab (F-024): één stijl voor alle pagina's van de inbox. Donker en blauw, naar de KITT-skin ("Co-pilot") van de
+   claude-dashboard: bijna zwart met een gloed, Space Grotesk en JetBrains Mono, doorschijnende panelen en een scanner.
+   Blauw is het accent; rood betekent alleen "faalt". Alleen donker, zoals de KITT-skin.
+   Animaties lopen altijd (keuze van de gebruiker, zoals in de claude-dashboard) en raken alleen transform, opacity en
+   background-position, zodat een pagina die de hele dag openstaat licht blijft. */
+@use "tokens";
+@use "base";
+@use "layout";
+@use "typography";
+@use "hero";
+@use "panels";
+@use "rows";
+@use "live";
+@use "timeline";
+@use "usage";
+@use "health";
+@use "forms";
+@use "briefs";
+@use "search";
+@use "forge";

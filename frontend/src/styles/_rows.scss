@@ -1,0 +1,19 @@
+/* Rijen: taken, runs, items */
+.row, .task { padding: 12px 0; border-top: 1px solid var(--line); }
+.row:last-child, .task:last-child { border-bottom: 1px solid var(--line); }
+.grid .row:last-child { border-bottom: 0; padding-bottom: 0; }
+.row-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.row-title > a:first-child, .row-title > b:first-child { font-weight: 600; }
+.row-meta { color: var(--muted); font-size: 13.5px; margin-top: 3px; }
+.row-meta span + span::before { content: "  /  "; white-space: pre; color: var(--idle); }
+.empty { color: var(--muted); padding: 12px 0; margin: 0; }
+
+/* Status in woorden, met kleur als hulp (nooit alleen kleur) */
+.st { font: 500 11px/1.6 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+.st.ok, .st.pr_open, .st.answered, .st.merged, .st.run-ok, .st.run-pr { color: var(--good); }
+.st.waiting, .st.capped, .st.run-held, .st.run-capped, .st.run-question, .st.warn { color: var(--warn); }
+.st.failed, .st.refused, .st.run-failed, .st.fail { color: var(--crit); }
+.st.running, .st.queued, .st.routed, .st.run-running, .st.run-queued { color: var(--accent-text); }
+.st.cancelled, .st.closed, .st.run-cancelled { color: var(--muted); }
+.kind { font: 500 11px/1.6 var(--font-mono); letter-spacing: 0.06em; color: var(--muted);
+  border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 8px; }

@@ -1,0 +1,27 @@
+@font-face { font-family: "Space Grotesk"; src: url("fonts/space-grotesk.woff2") format("woff2");
+  font-weight: 300 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --page: #04070c;
+  --surface: #0b111a;
+  --panel: rgba(120, 170, 255, 0.045);
+  --line: rgba(140, 180, 255, 0.1);
+  --line-strong: rgba(140, 180, 255, 0.2);
+  --ink: #eef3fa;
+  --ink-2: #c3cedc;
+  --muted: #8b9bb0;
+  --accent: #3d9bff;
+  --accent-text: #8cc4ff;
+  --accent-deep: #0a1a2e;
+  --glow: rgba(61, 155, 255, 0.16);
+  --good: #34d399;
+  --warn: #f5b62e;
+  --crit: #ff5a52;
+  --idle: #4a5a70;
+  --font-ui: "Space Grotesk", system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --radius-panel: 22px;
+}

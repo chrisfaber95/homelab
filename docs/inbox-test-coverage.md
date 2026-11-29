@@ -214,7 +214,7 @@ exit 2, no prompt or token in the command line, fixtures, `test_runner_contract`
 | `/`, `/memory`, `/search`, `/skills`, `/ssh` (`ported_index`; 503 without a build) | `thePagesAreTheBuiltIndex`, `thePagesAre503WithoutABuild` |
 | `/memory/e/{id}` (only for an entry that exists) | `aMemoryEntryHasItsPageOnlyWhenItExists` |
 | `/app/*` (`dist_asset`, never leaves `frontend/dist`) | `builtAssetsComeFromDistAndNeverLeaveIt` |
-| `/static/*` (`web/`: css, js, woff2) | `staticFilesAreTheStylesheetAndFontsOfWeb`, `theStylesheetAlsoComesFromTheJarWhenNoDirectoryHasIt` |
+| `/static/*` (removed in H-029: the stylesheet is built by the frontend) | `thereIsNoStaticRouteAnyMore`, `theNotFoundPageIsStyledWithoutALinkedStylesheet`, `ErrorPageTest` |
 
 ## Read routes, memory, session, ssh, forge, search, health (H-028 coverage check)
 

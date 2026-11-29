@@ -32,7 +32,6 @@
     ]
   },
   "exclude": [
-    "/static/{file}",
     "/api/session"
   ],
   "skip": [],

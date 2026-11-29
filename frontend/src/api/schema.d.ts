@@ -4,54 +4,6 @@
  */
 
 export interface paths {
-    "/static/{file}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A file from web/ (css, js, woff2)
-         * @description Matches `/static/((?:fonts/)?[A-Za-z0-9-]+\.(css|js|woff2))` on `url.path`; the file is `web/<group 1>`.
-         *     If the file does not exist the handler does NOT answer here: it falls through the remaining routes and ends in
-         *     the generic 404 page.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description e.g. app.css, app.js, fonts/x.woff2 */
-                    file: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The file. `Cache-Control: private, max-age=86400`. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "text/css; charset=utf-8": string;
-                        "text/javascript; charset=utf-8": string;
-                        "font/woff2": string;
-                    };
-                };
-                403: components["responses"]["PageForbidden"];
-                404: components["responses"]["PageNotFound"];
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/session": {
         parameters: {
             query?: never;

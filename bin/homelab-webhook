@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""homelab-webhook (H-030): the GitHub webhook receiver. Listens on localhost only; a later task points Tailscale
+Funnel at the one path. A webhook is only a hint: after the signature check the only thing taken from the payload is
+the repository name, and `homelab-deploy hint <repo>` makes the deploy loop ask GitHub itself for the commit on main
+and its CI. Never a commit, branch or CI result from the payload. docs/webhook.md.
+Settings (environment, set by the unit): WEBHOOK_PORT, WEBHOOK_SECRET_FILE, WEBHOOK_REPOS_CONF, WEBHOOK_DEPLOY_BIN."""
+import hashlib
+import hmac
+import json
+import os
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HOST = "127.0.0.1"  # localhost only; not configurable on purpose
+PATH = "/github-webhook"
+MAX_BODY = 256 * 1024  # GitHub caps payloads at 25 MB; the three events used here are far smaller
+EVENTS = {"ping", "push", "workflow_run"}  # push: repos without CI; workflow_run: repos with CI
+DEFAULTS = {
+    "WEBHOOK_PORT": "8140",
+    "WEBHOOK_SECRET_FILE": "/etc/homelab/webhook-secret",
+    "WEBHOOK_REPOS_CONF": "/srv/homelab/repos/homelab/config/repos.conf",
+    "WEBHOOK_DEPLOY_BIN": "/usr/local/bin/homelab-deploy",
+}
+
+
+def load_repos(path):
+    """{lowercase owner/repo: [names]} from config/repos.conf (lines `<name> <owner/repo> <kind>`)."""
+    repos = {}
+    for line in Path(path).read_text().splitlines():
+        parts = line.split("#", 1)[0].split()
+        if len(parts) == 3:
+            repos.setdefault(parts[1].lower(), []).append(parts[0])
+    return repos
+
+
+def signature_ok(secret, body, header):
+    expected = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.encode(), (header or "").encode())
+
+
+def deploy_hint(deploy_bin, name):
+    """The existing hint mechanism of homelab-deploy: carries only the repo name."""
+    subprocess.run([deploy_bin, "hint", name], check=True, timeout=30, capture_output=True)
+
+
+def make_server(port, secret, repos_conf, hint=None, deploy_bin=DEFAULTS["WEBHOOK_DEPLOY_BIN"]):
+    """`secret` is bytes; `hint(name)` defaults to the homelab-deploy call."""
+    hint = hint or (lambda name: deploy_hint(deploy_bin, name))
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "homelab-webhook"
+        sys_version = ""
+
+        def reply(self, code, text=""):
+            body = (text + "\n").encode() if text else b""
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = True
+
+        def log_message(self, fmt, *args):  # never the path, headers or body
+            sys.stderr.write(f"webhook: {self.command} -> {args[1] if len(args) > 1 else '-'}\n")
+
+        def do_POST(self):
+            if self.path != PATH:
+                return self.reply(404)
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                return self.reply(411)
+            if length < 0:
+                return self.reply(400)
+            if length > MAX_BODY:  # refused before reading any of the body
+                return self.reply(413, "body too large")
+            body = self.rfile.read(length)
+            if not signature_ok(secret, body, self.headers.get("X-Hub-Signature-256")):
+                return self.reply(401)
+            event = self.headers.get("X-GitHub-Event", "")
+            if event not in EVENTS:
+                return self.reply(400, "event not accepted")
+            if event == "ping":
+                return self.reply(200, "pong")
+            try:
+                full_name = json.loads(body)["repository"]["full_name"]
+                if not isinstance(full_name, str):
+                    raise TypeError
+                names = load_repos(repos_conf).get(full_name.lower(), [])
+            except (ValueError, KeyError, TypeError):
+                return self.reply(400, "no repository in payload")
+            except OSError:
+                return self.reply(503, "repo list not readable")
+            if not names:
+                return self.reply(200, "ignored")
+            for name in names:
+                try:
+                    hint(name)
+                except Exception as e:  # noqa: BLE001: report, never crash the receiver
+                    sys.stderr.write(f"webhook: hint for {name} failed: {type(e).__name__}\n")
+                    return self.reply(502, "hint failed")
+            return self.reply(202, "hint recorded")
+
+        def do_GET(self):
+            self.reply(404)
+
+        do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = do_GET
+
+    return ThreadingHTTPServer((HOST, port), Handler)
+
+
+def main():
+    env = {k: os.environ.get(k, v) for k, v in DEFAULTS.items()}
+    try:
+        secret = Path(env["WEBHOOK_SECRET_FILE"]).read_bytes().strip()
+    except OSError as e:
+        sys.exit(f"homelab-webhook: secret file not readable: {e.strerror}")
+    if not secret:
+        sys.exit("homelab-webhook: secret file is empty")
+    srv = make_server(int(env["WEBHOOK_PORT"]), secret, env["WEBHOOK_REPOS_CONF"], deploy_bin=env["WEBHOOK_DEPLOY_BIN"])
+    srv.timeout = 10
+    print(f"homelab-webhook: listening on {HOST}:{env['WEBHOOK_PORT']}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

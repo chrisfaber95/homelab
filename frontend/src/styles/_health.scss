@@ -1,0 +1,10 @@
+/* Gezondheid */
+.check { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 12px; padding: 9px 0;
+  border-top: 1px solid var(--line); font-size: 15px; }
+details { margin-top: 8px; }
+summary { cursor: pointer; color: var(--accent-text); font: 500 12px/1 var(--font-mono); letter-spacing: 0.12em;
+  text-transform: uppercase; padding: 10px 0; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 16px; margin: 6px 0 0;
+  font-size: 14.5px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }

@@ -1,0 +1,31 @@
+/* Formulieren en knoppen */
+form { margin: 10px 0; }
+label { display: block; font: 500 11px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--muted); margin: 14px 0 6px; }
+input, select, textarea { font: inherit; color: var(--ink); width: 100%; background: rgba(4, 8, 14, 0.7);
+  border: 1px solid var(--line-strong); border-radius: 14px; padding: 11px 14px; margin: 2px 0; }
+select { border-radius: 999px; }
+textarea { min-height: 8em; resize: vertical; }
+input::placeholder, textarea::placeholder { color: var(--idle); }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); outline: none;
+  box-shadow: 0 0 0 3px rgba(61, 155, 255, 0.18); }
+button, .button { font: 600 14px/1.2 var(--font-ui); letter-spacing: 0.01em; background: var(--ink); color: #071019;
+  border: 1px solid var(--ink); border-radius: 999px; padding: 11px 22px; margin: 8px 0; cursor: pointer;
+  text-decoration: none; display: inline-block; min-height: 44px; }
+button:hover, .button:hover { background: #ffffff; }
+button.ghost { background: transparent; color: var(--crit); border-color: rgba(255, 90, 82, 0.5); }
+button.ghost:hover { background: rgba(255, 90, 82, 0.1); }
+button.quiet, .button.quiet { background: var(--panel); color: var(--ink); border-color: var(--line-strong); }
+button.small, .button.small { font-size: 13px; padding: 4px 14px; min-height: 30px; margin: 0; }
+.linkbtn { background: none; border: 0; padding: 4px 0; margin: 0; min-height: 0; color: var(--accent-text);
+  font: 500 11.5px/1.3 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; }
+.linkbtn.danger { color: var(--crit); }
+.linkbtn:hover { background: none; color: var(--ink); }
+.linkbtn.danger:hover { color: #ff8a80; }
+.searchbar { display: flex; gap: 10px; align-items: center; }
+.searchbar input { flex: 1; border-radius: 999px; }
+.searchbar button { margin: 0; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 16px; margin: 10px 0 18px; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; }
+.error { color: var(--crit); font-weight: 600; }

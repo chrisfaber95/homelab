@@ -1,0 +1,17 @@
+/* Nu bezig */
+.live-item { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 12px; padding: 13px 0;
+  border-top: 1px solid var(--line); }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-top: 8px;
+  box-shadow: 0 0 10px var(--accent); animation: ping 1.4s ease-in-out infinite; }
+.live-actions { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 4px; }
+.live-actions form { margin: 0; }
+.log { grid-column: 1 / -1; margin-top: 12px; background: #02050a; border: 1px solid var(--line);
+  border-radius: 14px; padding: 12px 14px; font: 12.5px/1.6 var(--font-mono); max-height: 55vh; overflow: auto;
+  overflow-wrap: anywhere; color: var(--ink-2); }
+.log div { white-space: pre-wrap; padding: 1px 0; }
+.log time { color: var(--idle); margin-right: 10px; }
+.log .k-claude { color: var(--ink); }
+.log .k-tool { color: var(--accent-text); }
+.log .k-error { color: var(--crit); }
+.log .k-info, .log .k-result { color: var(--muted); }
+.log-end { color: var(--idle); }

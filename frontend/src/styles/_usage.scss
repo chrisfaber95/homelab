@@ -1,0 +1,18 @@
+/* Deze week: LED-staafjes */
+.use { padding: 15px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 16px; align-items: end; }
+.use-label { font: 500 11px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.use-value { font: 400 30px/1.15 var(--font-mono); letter-spacing: -0.02em; margin-top: 4px; }
+.use-value small { font: 400 12.5px/1 var(--font-ui); letter-spacing: 0; color: var(--muted); margin-left: 8px; }
+.bars { position: relative; display: grid; grid-template-columns: repeat(7, 16px); column-gap: 3px; height: 44px;
+  align-items: end; }
+.bars i { display: block; min-height: 2px; border-radius: 1px; background: repeating-linear-gradient(0deg,
+  var(--idle) 0 3px, transparent 3px 5px); }
+.bars i.today { background: repeating-linear-gradient(0deg, var(--accent) 0 3px, transparent 3px 5px);
+  filter: drop-shadow(0 0 4px rgba(61, 155, 255, 0.8)); }
+.bars .cap { position: absolute; left: -3px; right: -3px; border-top: 1px dashed var(--warn); opacity: 0.8; }
+.days { display: grid; grid-template-columns: repeat(7, 16px); column-gap: 3px; font: 400 9.5px/1.6 var(--font-mono);
+  color: var(--muted); text-align: center; }
+.saved { margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; grid-column: 1 / -1; color: var(--muted); }
+.saved li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.saved li b { color: var(--ink); font: 400 13.5px var(--font-mono); }

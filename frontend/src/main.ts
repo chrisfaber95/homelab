@@ -1,3 +1,4 @@
+import "./styles/app.scss";
 import { renderBrief, renderBriefs } from "./pages/briefs";
 import { renderDraft, renderJob, renderResearch, renderRun } from "./pages/job";
 import { renderJobs } from "./pages/jobs";

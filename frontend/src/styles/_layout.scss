@@ -1,0 +1,26 @@
+@use "breakpoints" as *;
+
+/* Kop: "/ HOMELAB" en de tabs */
+.top { max-width: 1240px; margin: 0 auto; padding: 18px 20px 0; display: flex; flex-wrap: wrap; align-items: flex-end;
+  column-gap: 36px; border-bottom: 1px solid var(--line); }
+.mark { font: 500 14px/1 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink);
+  text-decoration: none; padding: 8px 0 15px; }
+.mark::before { content: "/"; color: var(--accent-text); margin-right: 0.6em; }
+.tabs { display: flex; flex-wrap: wrap; column-gap: 22px; }
+.tabs a { font: 500 12px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted);
+  text-decoration: none; padding: 8px 0 14px; border-bottom: 2px solid transparent; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+@media (max-width: $bp-sm) {
+  .top { column-gap: 20px; padding-left: 16px; padding-right: 16px; }
+  .tabs { column-gap: 13px; }
+  .tabs a { font-size: 11px; letter-spacing: 0.08em; }
+  main { padding-left: 16px; padding-right: 16px; }
+  .grid section { padding: 16px 16px 18px; border-radius: 18px; }
+}
+
+main { max-width: 780px; }
+
+@media (min-width: $bp-xl) {
+  main { max-width: 1240px; margin: 0 auto; padding: 28px 20px 80px; }
+}

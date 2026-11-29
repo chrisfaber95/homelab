@@ -68,7 +68,10 @@ kit is in the repo and a new build doesn't add it twice.
   `config/inbox.conf` is empty). It gets the brief and the
   profiles of the brief's `repos` (only those in `config/repos.conf` plus `homelab`) and returns up to
   `PLAN_MAX_TASKS` tasks, each with its own acceptance criteria and optionally `after`. A brief that needs more
-  sets `max_tasks: N` in its frontmatter (`max_tasks: 0`: no limit), as the inbox migration briefs do. Criteria only you can check
+  sets `max_tasks: N` in its frontmatter (`max_tasks: 0`: no limit), as the inbox migration briefs do. Each task gets a
+  short `title` (at most 70 characters): the first line of its text, so its name on the page and in its PR title. A
+  task without one gets the first line of its text (after H-030, where every text began with the same reference to
+  the brief and every task had the same name). Criteria only you can check
   (hardware, a browser check) are listed on the build as "Needs you". If the brief is unclear, it asks one question
   on the page, like any inbox task. Tasks don't overlap: no two change the same file unless one comes `after` the
   other, and a change's docs go in the task that makes it (after H-029, where one task also did the docs task's work).

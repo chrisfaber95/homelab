@@ -594,25 +594,49 @@ class BriefsTest {
                 + kids.get(1).id() + " (other)");
     }
 
-    /** new (H-029 follow-up): each task is told about every other task of its build, by repo and first sentence */
+    /** new (H-029 follow-up): each task is told about every other task of its build, by repo and title */
     @Test
     void eachTaskIsToldAboutTheOtherTasks() {
         List<BriefParsing.PlannedTask> three = List.of(
-                new BriefParsing.PlannedTask("a", "homelab", "Move the styles. Then more detail.", List.of("c1"), null),
-                new BriefParsing.PlannedTask("b", "homelab", "Remove the old route.\nSecond line.", List.of("c2"), "a"),
-                new BriefParsing.PlannedTask("c", "other", "Update the docs. " + "x".repeat(300), List.of("c3"), "b"));
+                new BriefParsing.PlannedTask("a", "homelab", "Move the styles", "Move the styles. Then more detail.", List.of("c1"), null),
+                new BriefParsing.PlannedTask("b", "homelab", "Remove the old route", "Remove the old route.\nSecond line.", List.of("c2"), "a"),
+                new BriefParsing.PlannedTask("c", "other", "Update the docs", "Update the docs. " + "x".repeat(300), List.of("c3"), "b"));
         String forB = BriefRounds.siblings(three, three.get(1));
         assertThat(forB).startsWith("Do only this task:").contains("Don't do their work")
-                .contains("- (homelab) Move the styles.\n- (other) Update the docs.\n\n")
-                .doesNotContain("Remove the old route", "more detail");
-        assertThat(BriefRounds.siblings(three, three.get(0))).contains("- (homelab) Remove the old route.\n")
+                .contains("- (homelab) Move the styles\n- (other) Update the docs\n\n")
+                .doesNotContain("Remove the old route", "more detail", "xxx");
+        assertThat(BriefRounds.siblings(three, three.get(0))).contains("- (homelab) Remove the old route\n")
                 .doesNotContain("Move the styles");
-        String longOne = "y".repeat(300);
-        List<BriefParsing.PlannedTask> two = List.of(three.get(0),
-                new BriefParsing.PlannedTask("d", "other", longOne, List.of("c4"), null));
-        assertThat(BriefRounds.siblings(two, two.get(0))).contains("- (other) " + "y".repeat(200) + "\n")
-                .doesNotContain("y".repeat(201));
         assertThat(BriefRounds.siblings(List.of(three.get(0)), three.get(0))).isEmpty();
+    }
+
+    /** new (H-030): every text began with the same reference to the brief; the titles keep the names apart */
+    @Test
+    void theTitleIsTheNameOfEachTaskEvenWhenTheTextsBeginAlike() throws Exception {
+        long id = planTask();
+        String same = "Brief H-014 (product repo, homelab/briefs/H-014-first-playable.md): ";
+        fx.planAnswer = new ClaudeAnswer(true, plan("{\"tasks\":["
+                + "{\"id\":\"a\",\"repo\":\"homelab\",\"title\":\"Add the webhook receiver\",\"text\":\"" + same + "add it.\",\"criteria\":[\"c1\"]},"
+                + "{\"id\":\"b\",\"repo\":\"homelab\",\"title\":\"Gate the deploy on green CI\",\"text\":\"" + same + "gate it.\",\"criteria\":[\"c2\"]}]}"), "");
+        rounds.planTask(id);
+        List<Task> kids = store.children(id);
+        assertThat(kids.get(0).str("text")).startsWith("Add the webhook receiver\n\n" + same + "add it.")
+                .contains("The other tasks:\n- (homelab) Gate the deploy on green CI\n\n");
+        assertThat(kids.get(1).str("text")).startsWith("Gate the deploy on green CI\n\n")
+                .contains("- (homelab) Add the webhook receiver\n");
+        assertThat(fx.systems.get(0)).contains("\"title\": \"what this task does, at most 70 characters")
+                .contains("neither title nor text starts with the brief's id");
+    }
+
+    /** new (H-030): a missing title falls back to the text's first line; a title is one line of at most 70 characters */
+    @Test
+    void aMissingTitleIsTheFirstLineAndATitleIsCut() {
+        BriefParsing.Plan p = BriefParsing.parsePlan(plan("{\"tasks\":["
+                + "{\"id\":\"a\",\"repo\":\"homelab\",\"text\":\"Do this\\nand more\",\"criteria\":[\"c\"]},"
+                + "{\"id\":\"b\",\"repo\":\"homelab\",\"title\":\"  two\\n lines " + "t".repeat(80) + "\",\"text\":\"x\",\"criteria\":[\"c\"]}]}"),
+                List.of("homelab"), 6);
+        assertThat(p.tasks().get(0).title()).isEqualTo("Do this");
+        assertThat(p.tasks().get(1).title()).startsWith("two lines ttt").hasSize(70);
     }
 
     /** new: a brief with max_tasks 0 tells the planner to make as many tasks as it needs */

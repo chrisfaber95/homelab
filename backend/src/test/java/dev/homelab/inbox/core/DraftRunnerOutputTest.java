@@ -56,7 +56,7 @@ class DraftRunnerOutputTest {
     @Test
     void aResultWithoutAJobBlockIsAFailure() {
         assertThatThrownBy(() -> DraftRunnerOutput.jobFile(result(false, "geen blok"), 0, ""))
-                .hasMessage("Claude gaf geen job-bestand terug");
+                .hasMessage("Claude gave no job file back");
     }
 
     @Test

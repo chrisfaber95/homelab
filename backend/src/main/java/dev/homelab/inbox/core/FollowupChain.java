@@ -25,7 +25,9 @@ import org.slf4j.LoggerFactory;
 public class FollowupChain implements Followups {
 
     /** The note on a follow-up that {@link #settleRouted()} cancelled (live data: the page and the revive match it). */
-    static final String FOLLOWUP_NOTE = "niet gestart: de voorgaande taak";
+    static final String FOLLOWUP_NOTE = "not started: the previous task";
+    /** The note of before 2026-11-29, still on cancelled follow-ups in the database. */
+    static final String FOLLOWUP_NOTE_NL = "niet gestart: de voorgaande taak";
     static final String CONTINUE_NOTE = "The task before this one stopped early and the user continued it, so this task "
             + "is back in the queue. Check `git status` and `git log` first, then continue where you left off and end "
             + "with DONE: (or QUESTION:/REFUSED:).";
@@ -70,7 +72,7 @@ public class FollowupChain implements Followups {
     }
 
     private static boolean cancelledFollowup(Task k, boolean automatic) {
-        return k.status().equals("cancelled") && k.has("note") && k.str("note").startsWith(FOLLOWUP_NOTE)
+        return k.status().equals("cancelled") && k.has("note") && (k.str("note").startsWith(FOLLOWUP_NOTE) || k.str("note").startsWith(FOLLOWUP_NOTE_NL))
                 && !(automatic && k.num("no_auto_revive") != 0);
     }
 
@@ -205,7 +207,7 @@ public class FollowupChain implements Followups {
             }
             String summary = String.join("\n", lines);
             store.update(p.id(), TaskStore.fields("ended", store.now(), "summary", summary));
-            notifier.notify(TaskActions.label(p) + ": klaar", summary, pageBase + "/task/" + p.id());
+            notifier.notify(TaskActions.label(p) + ": done", summary, pageBase + "/task/" + p.id());
             try {
                 history.remember(p.id());
             } catch (RuntimeException e) {

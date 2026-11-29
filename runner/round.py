@@ -37,9 +37,9 @@ def stream_lines(ev):
     """What happens in a stream-json event of Claude Code, as readable log lines: (kind, text)."""
     kind = ev.get("type")
     if kind == "system" and ev.get("subtype") == "init":
-        return [("info", f"sessie gestart, model {ev.get('model', '?')}")]
+        return [("info", f"session started, model {ev.get('model', '?')}")]
     if kind == "result":
-        return [("info", f"ronde klaar na {ev.get('num_turns', '?')} beurten, "
+        return [("info", f"round done after {ev.get('num_turns', '?')} turns, "
                          f"{round((ev.get('duration_ms') or 0) / 1000)} s")]
     out = []
     for b in (ev.get("message") or {}).get("content") or [] if kind in ("assistant", "user") else []:
@@ -53,8 +53,8 @@ def stream_lines(ev):
             c = b.get("content")
             txt = (c if isinstance(c, str) else " ".join(x.get("text", "") for x in c or [] if isinstance(x, dict))).strip()
             n = len(txt.splitlines())
-            first = txt.splitlines()[0][:200] if txt else "(leeg)"
-            out.append(("error" if b.get("is_error") else "result", first + (f" (+{n - 1} regels)" if n > 1 else "")))
+            first = txt.splitlines()[0][:200] if txt else "(empty)"
+            out.append(("error" if b.get("is_error") else "result", first + (f" (+{n - 1} lines)" if n > 1 else "")))
     return out
 
 

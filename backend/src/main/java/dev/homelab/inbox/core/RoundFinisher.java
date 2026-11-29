@@ -90,7 +90,7 @@ public class RoundFinisher {
     static String firstLine(String text) {
         String s = text == null ? "" : text.strip();
         if (s.isEmpty()) {
-            return "taak";
+            return "task";
         }
         String line = s.lines().findFirst().orElse("");
         return line.length() > 70 ? line.substring(0, 70) : line;
@@ -130,7 +130,7 @@ public class RoundFinisher {
      * @param cache the path of the service's copy of the repo
      * @param text what Claude answered, without its memory blocks
      * @param permissionDenials the number of actions auto mode refused
-     * @param capped the limit the round stopped at ("80 beurten", "geannuleerd", ...), or null
+     * @param capped the limit the round stopped at ("80 turns", "cancelled", ...), or null
      */
     public void finish(long taskId, String cache, String text, int permissionDenials, String capped) {
         Task t = store.get(taskId).orElseThrow();
@@ -145,11 +145,11 @@ public class RoundFinisher {
             List<String> p = split.proposal();
             background.execute(() -> after.proposeSkill(t, p.get(0), p.get(1), p.get(2)));
         }
-        String note = permissionDenials > 0 ? permissionDenials + " actie(s) geweigerd door auto mode" : null;
+        String note = permissionDenials > 0 ? permissionDenials + " action(s) refused by auto mode" : null;
         String label = TaskActions.label(t);
         String url = pageUrl(taskId);
         try {
-            if ("geannuleerd".equals(capped)) {
+            if ("cancelled".equals(capped)) {
                 store.update(taskId, TaskStore.fields("status", "cancelled", "ended", store.now(), "note", note));
                 if (!t.has("pr_number")) {
                     copies.cleanup(taskId);
@@ -173,28 +173,28 @@ public class RoundFinisher {
                     research.deliver(t, body, url); // only when the file asks for it
                     return; // a job reports only what the user needs; the result is on the page
                 }
-                notifier.notify("Inbox " + taskId + ": antwoord", body, url, false);
+                notifier.notify("Inbox " + taskId + ": answer", body, url, false);
                 return;
             }
             if (kind.equals("QUESTION") && capped == null) {
                 store.update(taskId, TaskStore.fields("status", "waiting", "question", body, "note", note));
                 notes.note("claude", "inbox", "question", body, url, "task:" + taskId);
-                notifier.notify(label + ": vraag", body, url, false);
+                notifier.notify(label + ": question", body, url, false);
                 return;
             }
             if (kind.equals("REFUSED") && capped == null) {
                 store.update(taskId, TaskStore.fields("status", "refused", "summary", body, "ended", store.now(),
                         "note", note));
                 copies.cleanup(taskId);
-                notifier.notify(label + ": geweigerd", body, url);
+                notifier.notify(label + ": refused", body, url);
                 return;
             }
             if (run != null) { // a research run that hit its limit: nothing is pushed, whatever the working copy holds
                 copies.cleanup(taskId);
                 store.update(taskId, TaskStore.fields("status", "capped", "ended", store.now(),
-                        "note", "gestopt bij " + capped + (note != null ? "; " + note : "")));
-                notifier.notify(label + ": gestopt bij " + capped,
-                        run.mode() + "-onderzoek niet afgerond", url);
+                        "note", "stopped at " + capped + (note != null ? "; " + note : "")));
+                notifier.notify(label + ": stopped at " + capped,
+                        run.mode() + " research not finished", url);
                 return;
             }
             List<String> commits = pushes.push(taskId, cache);
@@ -202,10 +202,10 @@ public class RoundFinisher {
                 // The working copy stays: Continue on the page carries on in it, uncommitted work included.
                 // sweepCapped removes it when nobody continued the task for CAPPED_KEEP_DAYS.
                 store.update(taskId, TaskStore.fields("status", "capped", "ended", store.now(),
-                        "note", "gestopt bij " + capped + (commits.isEmpty() ? "" : "; branch inbox/" + taskId + " gepusht")
+                        "note", "stopped at " + capped + (commits.isEmpty() ? "" : "; branch inbox/" + taskId + " pushed")
                                 + (note != null ? "; " + note : "")));
-                notifier.notify(label + ": gestopt bij " + capped,
-                        commits.isEmpty() ? "geen commits" : commits.size() + " commit(s) op inbox/" + taskId, url);
+                notifier.notify(label + ": stopped at " + capped,
+                        commits.isEmpty() ? "no commits" : commits.size() + " commit(s) on inbox/" + taskId, url);
                 return;
             }
             if (commits.isEmpty()) {
@@ -214,9 +214,9 @@ public class RoundFinisher {
                 }
                 store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(),
                         "summary", orElse(body, cut(text, 500)),
-                        "note", "Claude gaf geen DONE/ANSWER/QUESTION en maakte geen commits"
+                        "note", "Claude gave no DONE/ANSWER/QUESTION and made no commits"
                                 + (note != null ? "; " + note : "")));
-                notifier.notify(label + " mislukt", orElse(body, text), url);
+                notifier.notify(label + " failed", orElse(body, text), url);
                 return;
             }
             String slug = repos.list().get(t.repo());
@@ -228,7 +228,7 @@ public class RoundFinisher {
                     background.execute(() -> after.reviewPr(taskId, cache));
                     return;
                 }
-                notifier.notify(label + ": PR #" + t.num("pr_number") + " bijgewerkt", summary, t.str("pr_url"));
+                notifier.notify(label + ": PR #" + t.num("pr_number") + " updated", summary, t.str("pr_url"));
                 return;
             }
             String prBody = summary + "\n\n**Task** (via the homelab inbox, #" + taskId + "):\n> "
@@ -248,8 +248,8 @@ public class RoundFinisher {
         } catch (RuntimeException e) {
             log.warn("task {} finish: {}", taskId, e.toString());
             store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(),
-                    "note", cut("afronden mislukt: " + e.getMessage(), 500)));
-            notifier.notify(label + " mislukt", String.valueOf(e.getMessage()), url);
+                    "note", cut("finishing failed: " + e.getMessage(), 500)));
+            notifier.notify(label + " failed", String.valueOf(e.getMessage()), url);
         }
     }
 
@@ -265,7 +265,7 @@ public class RoundFinisher {
             String shown = orElse(body, text);
             store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(), "summary", cut(shown, 500),
                     "note", "the research run gave no report (ANSWER:)" + (note != null ? "; " + note : "")));
-            notifier.notify(TaskActions.label(t) + " mislukt", orElse(cut(shown, 500), "no report"), url);
+            notifier.notify(TaskActions.label(t) + " failed", orElse(cut(shown, 500), "no report"), url);
             return;
         }
         OffsetDateTime started = OffsetDateTime.parse(t.has("started") ? t.str("started") : run.created());

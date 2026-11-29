@@ -80,12 +80,12 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
             Share.write(dir, prompt, system);
             Finished o = runScript("route.py", taskId, ROUTE_TIMEOUT);
             if (o.timedOut()) {
-                return new RouteAnswer("", true, "de router duurde langer dan " + ROUTE_TIMEOUT.toSeconds() + " s");
+                return new RouteAnswer("", true, "the router took longer than " + ROUTE_TIMEOUT.toSeconds() + " s");
             }
             JsonNode ev = resultEvent(o.stdout());
             if (ev == null) {
                 String err = o.stderr().strip();
-                return new RouteAnswer("", true, err.isEmpty() ? "de route-runner gaf geen resultaat" : err);
+                return new RouteAnswer("", true, err.isEmpty() ? "the route runner gave no result" : err);
             }
             String stderr = ev.path("stderr").asString("");
             return new RouteAnswer(ev.path("text").asString(""), ev.path("is_error").asBoolean(true),

@@ -279,7 +279,7 @@ class FrontDoorTest {
         Reply r = get("/ssh");
         assertThat(r.status()).isEqualTo(403);
         assertThat(r.contentType()).isEqualTo("text/html;charset=utf-8");
-        assertThat(r.body()).contains("Alleen vanaf je eigen apparaten op het tailnet.");
+        assertThat(r.body()).contains("Only from your own devices on the tailnet.");
     }
 
     @Test
@@ -371,14 +371,14 @@ class FrontDoorTest {
         Map<String, String> form = Map.of("Content-Type", "application/x-www-form-urlencoded");
         Reply ok = call("POST", "/tasks", form, "csrf=" + token() + "&repo=nope&text=", true);
         assertThat(ok.status()).isEqualTo(400);  // through the door: the task route answers its "choose a repo" page (H-028 W2a)
-        assertThat(ok.body()).contains("Kies een repo uit de lijst");
+        assertThat(ok.body()).contains("Choose a repo from the list");
         Reply bad = call("POST", "/tasks", form, "repo=x", true);
         assertThat(bad.status()).isEqualTo(403);
         assertThat(bad.header("Content-Type")).contains("text/html");
-        assertThat(bad.body()).contains("Verlopen formulier");
+        assertThat(bad.body()).contains("Expired form");
         Reply origin = call("POST", "/tasks", form, "csrf=" + token(), false);
         assertThat(origin.status()).isEqualTo(403);
-        assertThat(origin.body()).contains("Verkeerde herkomst");
+        assertThat(origin.body()).contains("Wrong origin");
     }
 
     @Test
@@ -445,10 +445,10 @@ class FrontDoorTest {
     void theHistoryIsNewestFirstWithStatuses() throws Exception {
         String other = "{\"kind\": \"other\", \"at\": \"x\", \"summary\": \"sshkey mention\"}";
         // A garbled line makes the whole log unreadable, like the page: the history is empty.
-        Files.writeString(log, String.join("\n", entry(1, ""), entry(2, ", \"ok\": false, \"result\": \"mislukt\""),
+        Files.writeString(log, String.join("\n", entry(1, ""), entry(2, ", \"ok\": false, \"result\": \"failed\""),
                 entry(3, ", \"result\": \"aangevraagd, wacht op bevestiging\""), other, "not json {\"sshkey\""));
         assertThat(ssh().get("history").size()).isZero();
-        Files.writeString(log, String.join("\n", entry(1, ""), entry(2, ", \"ok\": false, \"result\": \"mislukt\""),
+        Files.writeString(log, String.join("\n", entry(1, ""), entry(2, ", \"ok\": false, \"result\": \"failed\""),
                 entry(3, ", \"result\": \"aangevraagd, wacht op bevestiging\""), other));
         JsonNode history = ssh().get("history");
         assertThat(IntStream.range(0, history.size()).mapToObj(i -> history.get(i).get("summary").asString()).toList())
@@ -508,13 +508,13 @@ class FrontDoorTest {
     @Test
     void postRefusalWithoutAMessageSaysMislukt() throws Exception {
         adminAnswer = "{\"ok\": false}";
-        assertThat(error(postKey("name=pc&key=x"), 400)).isEqualTo("mislukt");
+        assertThat(error(postKey("name=pc&key=x"), 400)).isEqualTo("failed");
     }
 
     @Test
     void postWhenHomelabAdminDoesNotAnswerIsA400() throws Exception {
         adminAnswer = "not json";
-        assertThat(error(postKey("name=pc&key=x"), 400)).startsWith("homelab-admin antwoordt niet");
+        assertThat(error(postKey("name=pc&key=x"), 400)).startsWith("homelab-admin doesn't answer");
     }
 
     @Test

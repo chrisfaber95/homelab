@@ -26,20 +26,20 @@ export async function renderTask(main: HTMLElement, id: string): Promise<TaskDet
   if (t.source) {
     parts.push(muted(`Sent from ${capitalize(t.source)}${t.is_build ? ", approved there (two-step confirm)" : ""}.`));
   }
-  parts.push(el("h2", { text: "Taak" }), pre(t.text));
+  parts.push(el("h2", { text: "Task" }), pre(t.text));
   if (t.question) {
-    parts.push(el("h2", { text: "Vraag van Claude" }), pre(t.question));
-    if (t.status === "waiting") parts.push(post("answer", answerBox("Jouw antwoord"), "Antwoorden"));
+    parts.push(el("h2", { text: "Question from Claude" }), pre(t.question));
+    if (t.status === "waiting") parts.push(post("answer", answerBox("Your answer"), "Answer"));
   }
   if (t.answer) {
-    parts.push(el("h2", { text: "Antwoord" }), pre(t.answer));
+    parts.push(el("h2", { text: "Answer" }), pre(t.answer));
     if (t.status === "answered" && t.actions.answer) {
-      parts.push(post("answer", answerBox("Reageren op dit antwoord"), "Reactie sturen"));
+      parts.push(post("answer", answerBox("Reply to this answer"), "Send reply"));
     }
   }
   if (t.parent) {
-    parts.push(muted("Onderdeel van ", link(`/task/${t.parent}`, `bericht #${t.parent}`), t.reason ? `: ${t.reason}` : "",
-      ...(t.after_task ? [". Start pas na ", link(`/task/${t.after_task}`, `#${t.after_task}`)] : []), "."));
+    parts.push(muted("Part of ", link(`/task/${t.parent}`, `message #${t.parent}`), t.reason ? `: ${t.reason}` : "",
+      ...(t.after_task ? [". Starts only after ", link(`/task/${t.after_task}`, `#${t.after_task}`)] : []), "."));
   }
   if (t.criteria.length) {
     parts.push(el("h2", { text: "Acceptance criteria" }), el("ul", {}, ...t.criteria.map((c) => el("li", { text: c }))));
@@ -64,14 +64,14 @@ export async function renderTask(main: HTMLElement, id: string): Promise<TaskDet
       el("p", {}, t.handoff.startsWith("http") ? link(t.handoff, t.handoff) : t.handoff));
   }
   if (t.children.length) {
-    parts.push(el("h2", { text: t.is_build ? "Planned tasks" : "Doorgestuurd naar" }),
+    parts.push(el("h2", { text: t.is_build ? "Planned tasks" : "Routed to" }),
       ...t.children.map((k) => taskRow(k, tz)));
   }
   if (t.summary) parts.push(el("h2", { text: t.summary_title }), pre(t.summary));
   if (t.note) parts.push(muted(t.note));
-  parts.push(muted(`${t.turns} beurten in ${t.rounds} ronde(s), ${t.model}. `
-    + `Grens per ronde: ${String(t.max_turns)} beurten of ${String(t.max_minutes)} minuten.`));
-  if (t.actions.cancel) parts.push(post("cancel", [], "Annuleren", "ghost"));
+  parts.push(muted(`${t.turns} turns in ${t.rounds} round(s), ${t.model}. `
+    + `Limit per round: ${String(t.max_turns)} turns or ${String(t.max_minutes)} minutes.`));
+  if (t.actions.cancel) parts.push(post("cancel", [], "Cancel", "ghost"));
   if (t.actions.retry) {
     parts.push(post("retry", [el("label", { for: "note", text: t.retry_hint }), el("textarea", { name: "note", id: "note" })],
       t.retry_label));

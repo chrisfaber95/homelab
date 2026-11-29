@@ -26,6 +26,6 @@ class NotFoundAdvice {
                     .header("Cache-Control", "no-store").body(json.writeValueAsString(Map.of("error", "Not found.")));
         }
         return ResponseEntity.status(404).header("Content-Type", "text/html; charset=utf-8")
-                .header("Cache-Control", "no-store").body(ErrorPage.html("niet gevonden", "<p>Niet gevonden.</p>"));
+                .header("Cache-Control", "no-store").body(ErrorPage.html("not found", "<p>Not found.</p>"));
     }
 }

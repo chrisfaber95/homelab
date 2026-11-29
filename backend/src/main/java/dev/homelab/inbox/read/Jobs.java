@@ -61,12 +61,12 @@ public class Jobs {
 
     private static Map<String, String> kinds() {
         Map<String, String> m = new LinkedHashMap<>(); // a plain map: a null kind is looked up, and may not throw
-        m.put("box-report", "boxrapport");
-        m.put("repo-chore", "repo-klus");
+        m.put("box-report", "box report");
+        m.put("repo-chore", "repo chore");
         m.put("digest", "digest");
         m.put("script", "script");
-        m.put("repo-watch", "repo-waker");
-        m.put("research", "onderzoek");
+        m.put("repo-watch", "repo watch");
+        m.put("research", "research");
         return java.util.Collections.unmodifiableMap(m);
     }
 
@@ -188,15 +188,15 @@ public class Jobs {
     /** jobs.parse_job, as far as the overview needs the result; throws IllegalArgumentException with the reason. */
     public Job parse(String name, String text, Set<String> repos, Set<String> skills) {
         if (!NAME.matcher(name).matches()) {
-            throw new IllegalArgumentException("de naam mag alleen kleine letters, cijfers en streepjes hebben");
+            throw new IllegalArgumentException("the name may only have lowercase letters, digits and dashes");
         }
         if (!text.startsWith("---\n")) {
-            throw new IllegalArgumentException("het bestand begint niet met een kop tussen --- en ---");
+            throw new IllegalArgumentException("the file doesn't start with a header between --- and ---");
         }
         String afterOpen = text.substring(4);
         int close = afterOpen.indexOf("\n---");
         if (close < 0) {
-            throw new IllegalArgumentException("de kop sluit niet af met ---");
+            throw new IllegalArgumentException("the header doesn't end with ---");
         }
         String head = afterOpen.substring(0, close);
         String rest = afterOpen.substring(close + 4);
@@ -204,23 +204,23 @@ public class Jobs {
         try {
             loaded = new Yaml(new SafeConstructor(new LoaderOptions())).load(head);
         } catch (RuntimeException e) {
-            throw new IllegalArgumentException("de kop is geen geldige YAML: " + e.getMessage());
+            throw new IllegalArgumentException("the header is not valid YAML: " + e.getMessage());
         }
         if (loaded == null) {
             loaded = new LinkedHashMap<>();
         }
         if (!(loaded instanceof Map<?, ?> raw)) {
-            throw new IllegalArgumentException("de kop is geen lijst van velden");
+            throw new IllegalArgumentException("the header is not a list of fields");
         }
         Map<String, Object> meta = new LinkedHashMap<>();
         raw.forEach((k, v) -> meta.put(Text.pyStr(k), v));
         List<String> unknown = meta.keySet().stream().filter(k -> !FIELDS.contains(k)).sorted().toList();
         if (!unknown.isEmpty()) {
-            throw new IllegalArgumentException("onbekende velden: " + String.join(", ", unknown));
+            throw new IllegalArgumentException("unknown fields: " + String.join(", ", unknown));
         }
         Object metaName = meta.get("name");
         if (metaName != null && !Objects.equals(metaName, name)) {
-            throw new IllegalArgumentException("name (" + metaName + ") is niet gelijk aan de bestandsnaam (" + name + ")");
+            throw new IllegalArgumentException("name (" + metaName + ") is not the same as the file name (" + name + ")");
         }
         String when = Text.truthy(meta.get("when")) ? Text.pyStr(meta.get("when")).strip() : "";
         String schedule = Text.truthy(meta.get("schedule")) ? Text.pyStr(meta.get("schedule")) : "";
@@ -239,24 +239,24 @@ public class Jobs {
 
         Cron cron = new Cron(schedule);
         if (!(kind instanceof String k) || !KINDS.containsKey(k)) {
-            throw new IllegalArgumentException("kind moet een van " + String.join(", ", KINDS.keySet()) + " zijn");
+            throw new IllegalArgumentException("kind must be one of " + String.join(", ", KINDS.keySet()));
         }
         if (!"local".equals(model) && !"claude".equals(model)) {
-            throw new IllegalArgumentException("model moet local of claude zijn");
+            throw new IllegalArgumentException("model must be local or claude");
         }
         if (instruction.isEmpty()) {
-            throw new IllegalArgumentException("de instructie onder de kop ontbreekt");
+            throw new IllegalArgumentException("the instruction below the header is missing");
         }
         if (repo != null && !repos.contains(repo)) {
-            throw new IllegalArgumentException("repo " + repo + " staat niet in de lijst (F-018) en is niet homelab");
+            throw new IllegalArgumentException("repo " + repo + " is not in the list (F-018) and is not homelab");
         }
         if (k.equals("repo-chore") && (!"claude".equals(model) || repo == null)) {
-            throw new IllegalArgumentException("een repo-klus draait op Claude en heeft een repo nodig");
+            throw new IllegalArgumentException("a repo-chore runs on Claude and needs a repo");
         }
         if (k.equals("script")) {
             String path = Text.truthy(script) ? Text.pyStr(script) : "";
             if (!SCRIPT.matcher(path).matches() || path.contains("..")) {
-                throw new IllegalArgumentException("script moet een pad in de repo zijn, bijvoorbeeld scripts/iets.sh");
+                throw new IllegalArgumentException("script must be a path in the repo, for example scripts/something.sh");
             }
         }
         String scriptPath = Text.truthy(script) ? Text.pyStr(script) : null;
@@ -265,46 +265,46 @@ public class Jobs {
                 scriptPath, asList(meta.get("args")), sources, deliver, Text.truthy(mode) ? Text.pyStr(mode) : null,
                 instruction);
         if (k.equals("digest") && sources.isEmpty()) {
-            throw new NeedsInput("een digest heeft sources nodig (URL's of github:eigenaar/repo)", partial);
+            throw new NeedsInput("a digest needs sources (URLs or github:owner/repo)", partial);
         }
         if (k.equals("repo-watch") && sources.isEmpty()) {
-            throw new NeedsInput("een repo-waker heeft sources nodig (github:eigenaar/repo, een of meer)", partial);
+            throw new NeedsInput("a repo-watch needs sources (github:owner/repo, one or more)", partial);
         }
         if (k.equals("repo-watch") && !sources.stream().allMatch(s -> s.startsWith("github:"))) {
-            throw new IllegalArgumentException("een repo-waker bekijkt alleen GitHub-repo's: github:eigenaar/repo");
+            throw new IllegalArgumentException("a repo-watch only watches GitHub repos: github:owner/repo");
         }
         for (String s : sources) {
             if (!SOURCE.matcher(s).matches()) {
-                throw new IllegalArgumentException("bron " + s + " is geen http(s)-URL of github:eigenaar/repo");
+                throw new IllegalArgumentException("source " + s + " is not an http(s) URL or github:owner/repo");
             }
         }
         if (!skillList.isEmpty() && !"claude".equals(model)) {
-            throw new IllegalArgumentException("skills gelden alleen voor Claude-jobs (model: claude)");
+            throw new IllegalArgumentException("skills only apply to Claude jobs (model: claude)");
         }
         List<String> missing = skillList.stream().filter(s -> !skills.contains(s)).toList();
         if (!missing.isEmpty()) {
-            throw new IllegalArgumentException("skill(s) " + String.join(", ", missing) + " staan (nog) niet op main");
+            throw new IllegalArgumentException("skill(s) " + String.join(", ", missing) + " aren't on main (yet)");
         }
         if (!DELIVER.contains(deliver)) {
-            throw new IllegalArgumentException("deliver moet een van " + String.join(", ", DELIVER) + " zijn");
+            throw new IllegalArgumentException("deliver must be one of " + String.join(", ", DELIVER));
         }
         if (k.equals("research")) {
             String m = Text.truthy(mode) ? Text.pyStr(mode) : "quick";
             if (!RESEARCH_MODES.contains(m)) {
-                throw new IllegalArgumentException("mode moet een van " + String.join(", ", RESEARCH_MODES) + " zijn");
+                throw new IllegalArgumentException("mode must be one of " + String.join(", ", RESEARCH_MODES));
             }
             if (!"claude".equals(model)) {
-                throw new IllegalArgumentException("een onderzoek draait op Claude (model: claude)");
+                throw new IllegalArgumentException("research runs on Claude (model: claude)");
             }
             if (name.equals(RESEARCH_JOB)) {
-                throw new IllegalArgumentException("de naam " + RESEARCH_JOB + " is voor vragen van de pagina en uit de chat");
+                throw new IllegalArgumentException("the name " + RESEARCH_JOB + " is for questions from the page and the chat");
             }
         } else if (mode != null) {
-            throw new IllegalArgumentException("mode geldt alleen voor kind: research");
+            throw new IllegalArgumentException("mode only applies to kind: research");
         }
         if (!deliver.equals("page") && !k.equals("research") && !instruction.contains(NOTHING_MARKER)) {
-            throw new IllegalArgumentException("een job met deliver: " + deliver + " noemt in zijn instructie wat "
-                    + "'niets te melden' is en antwoordt dan met " + NOTHING_MARKER + " als eerste regel");
+            throw new IllegalArgumentException("a job with deliver: " + deliver + " says in its instruction what "
+                    + "'nothing to report' is and then answers with " + NOTHING_MARKER + " as the first line");
         }
         Long mins = null;
         if (minutes != null) {
@@ -315,7 +315,7 @@ public class Jobs {
                 mins = ((Number) minutes).longValue();
             }
             if (mins == null || mins < 0) {
-                throw new IllegalArgumentException("minutes is een heel aantal minuten (0 of meer)");
+                throw new IllegalArgumentException("minutes is a whole number of minutes (0 or more)");
             }
         }
         String finalMode = k.equals("research") ? (Text.truthy(mode) ? Text.pyStr(mode) : "quick") : null;

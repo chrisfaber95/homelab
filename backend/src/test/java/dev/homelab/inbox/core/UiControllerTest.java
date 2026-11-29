@@ -153,7 +153,7 @@ class UiControllerTest {
         for (String path : PAGES) {
             Reply r = get(path);
             assertThat(r.status()).as(path).isEqualTo(503);
-            assertThat(r.body()).contains("De frontend is niet gebouwd (frontend/dist ontbreekt).");
+            assertThat(r.body()).contains("The frontend isn't built (frontend/dist is missing).");
         }
         assertThat(get("/app/assets/index-abc.js").status()).isEqualTo(404);
     }
@@ -210,6 +210,6 @@ class UiControllerTest {
     void theNotFoundPageIsStyledWithoutALinkedStylesheet() throws Exception {
         Reply r = get("/static/app.css");
         assertThat(r.status()).isEqualTo(404);
-        assertThat(r.body()).contains("niet gevonden").contains("<style>").doesNotContain("rel=\"stylesheet\"");
+        assertThat(r.body()).contains("not found").contains("<style>").doesNotContain("rel=\"stylesheet\"");
     }
 }

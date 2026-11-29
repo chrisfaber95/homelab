@@ -68,7 +68,7 @@ class TaskPagesTest {
         assertThat(history).extracting(r -> r.get("id")).containsExactly(done);
         Map<String, Object> row = history.get(0);
         assertThat(row.get("pr_number")).isEqualTo(7);
-        assertThat(row.get("status_text")).isEqualTo("gemerged");
+        assertThat(row.get("status_text")).isEqualTo("merged");
         assertThat(row.get("what")).isEqualTo("Doe iets nuttigs");
         assertThat(row.get("label")).isEqualTo("Inbox " + done);
         assertThat(body.get("refresh")).isEqualTo(true);
@@ -107,7 +107,7 @@ class TaskPagesTest {
         assertThat(actions(failed).get("cancel")).isEqualTo(false);
         assertThat(detail(task("capped")).get("retry_label")).isEqualTo("Continue");
         Map<String, Object> refused = detail(task("refused", "summary", "nee"));
-        assertThat(refused.get("summary_title")).isEqualTo("Reden");
+        assertThat(refused.get("summary_title")).isEqualTo("Reason");
         assertThat(refused.get("summary")).isEqualTo("nee");
         assertThat((String) refused.get("retry_hint")).startsWith("Why it is fine");
         Map<String, Object> queued = detail(task("queued"));
@@ -123,7 +123,7 @@ class TaskPagesTest {
         CoreFixture.insert(db, parent, "brief", "routed");
         long pre = task("refused", "parent", "" + parent);
         long follow = task("cancelled", "parent", "" + parent, "after_task", "" + pre, "note",
-                "niet gestart: de voorgaande taak #" + pre + " was geweigerd");
+                "not started: the previous task #" + pre + " was refused");
         assertThat(detail(follow).get("blocked_by")).isEqualTo(pre);
         assertThat(actions(detail(follow)).get("retry")).isEqualTo(false);
         assertThat(actions(detail(pre)).get("accept")).isEqualTo(true);

@@ -230,7 +230,7 @@ public class BriefRounds {
             String why = String.valueOf(e.getMessage());
             store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(),
                     "note", BriefParsing.cut(why, 500)));
-            notifier.notify(TaskActions.label(t) + " mislukt", why, pageUrl(taskId));
+            notifier.notify(TaskActions.label(t) + " failed", why, pageUrl(taskId));
         }
     }
 

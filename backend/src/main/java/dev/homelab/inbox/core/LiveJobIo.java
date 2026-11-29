@@ -68,7 +68,7 @@ final class LiveJobIo implements JobIo {
     public ScriptResult runScript(String repo, String script, List<String> args, long runId) throws IOException {
         String slug = git.repos().get(repo);
         if (slug == null) {
-            throw new IOException("onbekende repo " + repo);
+            throw new IOException("unknown repo " + repo);
         }
         git.refresh(repo, slug);
         List<Object> cmd = new ArrayList<>(List.of("script", "j" + runId, repo, script));
@@ -99,7 +99,7 @@ final class LiveJobIo implements JobIo {
         try {
             return Gh.JSON.readTree(o.stdout()).path("choices").path(0).path("message").path("content").asString("").strip();
         } catch (RuntimeException e) {
-            throw new IOException("LLM-helper: geen geldig antwoord", e);
+            throw new IOException("LLM helper: no valid answer", e);
         }
     }
 }

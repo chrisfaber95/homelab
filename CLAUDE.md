@@ -14,7 +14,8 @@ part load automatically from `.claude/rules/` when you work on that part.
 
 - Language: write everything new in English (docs, CLAUDE.md, CHECKLIST, comments, UI text, messages, commit
   messages, PRs). Existing Dutch text stays as it is; don't translate it unless asked. Rewriting a section anyway?
-  Then write it in English. The inbox's prompts and PR texts are English since 2026-11-29: Claude ends with `DONE:`,
+  Then write it in English. The inbox's prompts, PR texts, page texts and notifications (and those of
+  `homelab-admin` and `homelab-monitor`) are English since 2026-11-29: Claude ends with `DONE:`,
   `ANSWER:`, `QUESTION:` or `REFUSED:` and writes `MEMORY:` and `SKILL-PROPOSAL:` blocks, and the parsers still accept
   the Dutch ones (`KLAAR:`, `GEHEUGEN:`, ...). Keep stored words and routes (`voorkeuren/`, `feiten/`, `algemeen`,
   `/taken`, ...) unchanged: live data depends on them.

@@ -61,10 +61,10 @@ final class LiveSkills {
                             + t.id() + "). Once merged, tasks and jobs use this skill; until then they don't. Claude can't "
                             + "merge it itself.\n\n<!-- homelab-inbox skill -->");
             tasks.addSkillPr(name, t.id(), pr.url());
-            notifier.notify("Skill-voorstel: " + name, description.strip(), pr.url());
+            notifier.notify("Skill proposal: " + name, description.strip(), pr.url());
         } catch (IOException | RuntimeException e) {
             log.warn("skill-voorstel {}: {}", name, e.toString());
-            notifier.notify("Skill-voorstel " + name + " mislukt", String.valueOf(e.getMessage()), pageBase + "/task/" + t.id());
+            notifier.notify("Skill proposal " + name + " failed", String.valueOf(e.getMessage()), pageBase + "/task/" + t.id());
         }
     }
 }

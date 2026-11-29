@@ -23,11 +23,11 @@ public class TaskActions {
 
     static final String LEARN_HINT = "If any of this is a correction that holds for later tasks too, save it as a "
             + "preference (MEMORY: preference ...).";
-    static final Map<String, String> STATUS_NL = Map.ofEntries(Map.entry("queued", "in de rij"),
-            Map.entry("running", "bezig"), Map.entry("waiting", "wacht op jou"), Map.entry("pr_open", "PR open"),
-            Map.entry("answered", "beantwoord"), Map.entry("capped", "gestopt bij limiet"),
-            Map.entry("cancelled", "geannuleerd"), Map.entry("failed", "mislukt"), Map.entry("refused", "geweigerd"),
-            Map.entry("merged", "gemerged"), Map.entry("closed", "PR gesloten"), Map.entry("routed", "doorgestuurd"));
+    static final Map<String, String> STATUS_NL = Map.ofEntries(Map.entry("queued", "queued"),
+            Map.entry("running", "running"), Map.entry("waiting", "waiting for you"), Map.entry("pr_open", "PR open"),
+            Map.entry("answered", "answered"), Map.entry("capped", "stopped at a limit"),
+            Map.entry("cancelled", "cancelled"), Map.entry("failed", "failed"), Map.entry("refused", "refused"),
+            Map.entry("merged", "merged"), Map.entry("closed", "PR closed"), Map.entry("routed", "routed"));
     private static final int TEXT_LIMIT = 8000;
 
     private final TaskStore store;
@@ -80,19 +80,19 @@ public class TaskActions {
             store.update(t.id(), TaskStore.fields("status", "queued", "answer", null, "pending_input",
                     "The user's answer to your question:\n\n" + reply + "\n\nGo on with the task. Don't ask another "
                             + "question; where needed, make a reasonable assumption and name it. " + LEARN_HINT,
-                    "mem_source", "jouw antwoord in " + label(t).toLowerCase(), "mem_link", pageUrl(t.id())));
+                    "mem_source", "your answer in " + label(t).toLowerCase(), "mem_link", pageUrl(t.id())));
         } else {
             // A follow-up on an answer: same session, new working copy.
             store.update(t.id(), TaskStore.fields("status", "queued", "question", t.str("answer"), "answer", null,
                     "ended", null, "reprepare", 1, "pending_input",
                     "The user's reply to your answer:\n\n" + reply + "\n\nGo on with the task. Where needed, make a "
                             + "reasonable assumption and name it. " + LEARN_HINT,
-                    "mem_source", "jouw reactie in " + label(t).toLowerCase(), "mem_link", pageUrl(t.id())));
+                    "mem_source", "your reply in " + label(t).toLowerCase(), "mem_link", pageUrl(t.id())));
         }
         return true;
     }
 
-    /** A running task is stopped (its round ends as "geannuleerd"); any other task is cancelled right away. */
+    /** A running task is stopped (its round ends as "cancelled"); any other task is cancelled right away. */
     public synchronized void cancel(Task t) {
         if (t.status().equals("running")) {
             cancellations.request(t.id());

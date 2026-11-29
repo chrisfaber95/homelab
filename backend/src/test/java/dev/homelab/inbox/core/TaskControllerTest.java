@@ -205,7 +205,7 @@ class TaskControllerTest {
         assertThat(body.get("repos").valueStream().map(JsonNode::asString).toList()).contains("alpha", "homelab").isSorted();
         assertThat(body.get("queue").valueStream().map(r -> r.get("id").asLong()).toList()).containsExactly(queued, waiting);
         assertThat(body.get("history").valueStream().map(r -> r.get("id").asLong()).toList()).containsExactly(done);
-        assertThat(body.get("history").get(0).get("status_text").asString()).isEqualTo("gemerged");
+        assertThat(body.get("history").get(0).get("status_text").asString()).isEqualTo("merged");
         assertThat(body.get("refresh").asBoolean()).isTrue();
         assertThat(body.get("timezone").asString()).isEqualTo("Europe/Amsterdam");
     }
@@ -258,7 +258,7 @@ class TaskControllerTest {
         for (String path : List.of("/taken", "/task/" + id)) {
             Reply r = get(path);
             assertThat(r.status()).as(path).isEqualTo(503);
-            assertThat(r.body()).contains("De frontend is niet gebouwd (frontend/dist ontbreekt).");
+            assertThat(r.body()).contains("The frontend isn't built (frontend/dist is missing).");
         }
         Files.createDirectories(DIR.resolve("frontend/dist"));
         Files.writeString(DIR.resolve("frontend/dist/index.html"), "<!doctype html><title>homelab</title>");
@@ -276,7 +276,7 @@ class TaskControllerTest {
         for (String path : List.of("/task/99999999", "/task/" + id + "?x=1")) {
             Reply r = get(path);
             assertThat(r.status()).as(path).isEqualTo(404);
-            assertThat(r.body()).contains("<p>Niet gevonden.</p>");
+            assertThat(r.body()).contains("<p>Not found.</p>");
         }
     }
 
@@ -305,7 +305,7 @@ class TaskControllerTest {
         for (String form : List.of("repo=nope&text=x", "repo=alpha&text=%20%20", "text=x", "repo=alpha")) {
             Reply r = post("/tasks", form);
             assertThat(r.status()).as(form).isEqualTo(400);
-            assertThat(r.body()).as(form).contains("Kies een repo uit de lijst en beschrijf de taak.");
+            assertThat(r.body()).as(form).contains("Choose a repo from the list and describe the task.");
         }
         assertThat(count()).isZero();
     }
@@ -398,7 +398,7 @@ class TaskControllerTest {
         long parent = task("routed");
         long first = task("failed", "parent", String.valueOf(parent));
         long second = task("cancelled", "parent", String.valueOf(parent), "after_task", String.valueOf(first), "note",
-                FollowupChain.FOLLOWUP_NOTE + " #" + first + " was mislukt");
+                FollowupChain.FOLLOWUP_NOTE + " #" + first + " was failed");
         assertRedirect(post("/task/" + first + "/accept", ""), "/task/" + first);
         assertThat(column(first, "accepted")).isEqualTo("1");
         assertThat(column(second, "status")).isEqualTo("queued");
@@ -435,7 +435,7 @@ class TaskControllerTest {
         for (String path : List.of("/task/99999999/cancel", "/task/" + id + "/explode", "/task/" + id + "/cancel?x=1")) {
             Reply r = post(path, "");
             assertThat(r.status()).as(path).isEqualTo(404);
-            assertThat(r.body()).as(path).contains("<p>Niet gevonden.</p>");
+            assertThat(r.body()).as(path).contains("<p>Not found.</p>");
         }
         assertThat(column(id, "status")).isEqualTo("queued");
     }
@@ -451,7 +451,7 @@ class TaskControllerTest {
         for (String path : paths) {
             Reply r = send("POST", path, "repo=alpha&text=x&answer=x", true, false);
             assertThat(r.status()).as(path).isEqualTo(403);
-            assertThat(r.body()).as(path).contains("Verlopen formulier; ververs de pagina.");
+            assertThat(r.body()).as(path).contains("Expired form; reload the page.");
             Reply wrong = send("POST", path, "csrf=0000&repo=alpha&text=x&answer=x", true, false);
             assertThat(wrong.status()).as(path + " wrong token").isEqualTo(403);
         }
@@ -465,7 +465,7 @@ class TaskControllerTest {
         for (String path : List.of("/tasks", "/task/" + id + "/cancel", "/task/" + id + "/retry")) {
             Reply r = send("POST", path, "repo=alpha&text=x", false, true);
             assertThat(r.status()).as(path).isEqualTo(403);
-            assertThat(r.body()).as(path).contains("Verkeerde herkomst.");
+            assertThat(r.body()).as(path).contains("Wrong origin.");
         }
         assertThat(column(id, "status")).isEqualTo("queued");
         assertThat(count()).isEqualTo(1);

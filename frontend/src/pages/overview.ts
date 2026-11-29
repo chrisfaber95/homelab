@@ -3,7 +3,7 @@
 import { csrfToken, getJson, postForm } from "../api/client";
 import type { components } from "../api/schema";
 import { el, meta, type Child } from "../dom";
-import { clockTime, dayLabel, dayTime, elapsed, minutesNl } from "../format";
+import { clockTime, dayLabel, dayTime, elapsed, minutesText } from "../format";
 import { LogView } from "../log";
 
 type Overview = components["schemas"]["Overview"];
@@ -15,7 +15,7 @@ interface Live {
 }
 
 const POLL_LIVE = 2500; // ms; a finished run disappears within a few seconds
-const CHECK_NL: Record<string, string> = { OK: "in orde", WARN: "let op", FAIL: "faalt" };
+const CHECK_TEXT: Record<string, string> = { OK: "fine", WARN: "attention", FAIL: "fails" };
 
 const section = (cls: string, head: Child[], ...body: Child[]): HTMLElement =>
   el("section", { class: cls }, el("div", { class: "section-head" }, ...head), ...body);
@@ -29,21 +29,21 @@ export async function renderOverview(main: HTMLElement): Promise<void> {
   const live = new LiveSection(d.live.items, d.live.queued);
 
   const hero = el("section", { class: `hero ${d.status.class}${d.live.items.length ? " busy" : ""}` },
-    el("div", { class: "state-label", text: `Status om ${clockTime(new Date(d.status.at), tz)}` }),
+    el("div", { class: "state-label", text: `Status at ${clockTime(new Date(d.status.at), tz)}` }),
     el("h1", { text: d.status.sentence }), el("div", { class: "scanner", "aria-hidden": "true" }),
     el("p", { id: "activity", text: d.status.activity }));
   main.replaceChildren(hero,
     el("div", { class: "grid" },
       el("div", {}, live.root,
-        section("sec-jobs", [el("h2", { text: "Jobs" }), note("Zeven dagen terug, 24 uur vooruit. ", link("/jobs", "Alle jobs"))],
+        section("sec-jobs", [el("h2", { text: "Jobs" }), note("Seven days back, 24 hours ahead. ", link("/jobs", "All jobs"))],
           timeline(d.timeline)),
-        section("sec-changes", [el("h2", { text: "Wijzigingen op de box" }), note("de laatste vijf, via homelab-admin")],
+        section("sec-changes", [el("h2", { text: "Changes on the box" }), note("the last five, via homelab-admin")],
           ...changes(d.changes, tz))),
       el("div", {},
         section("sec-services", [el("h2", { text: "Services" }), note("only over Tailscale")], ...services(d.services)),
         forge(d.forge_link), discord(d.switches, csrf), kitt(d.switches, csrf),
-        section("sec-week", [el("h2", { text: "Deze week" }), note("de laatste 7 dagen")], ...usage(d.usage)),
-        el("section", { class: "sec-health" }, el("h2", { text: "Gezondheid" }), ...health(d.health, tz)))));
+        section("sec-week", [el("h2", { text: "This week" }), note("the last 7 days")], ...usage(d.usage)),
+        el("section", { class: "sec-health" }, el("h2", { text: "Health" }), ...health(d.health, tz)))));
   live.start(hero);
   forgeControls();
 }
@@ -57,8 +57,8 @@ class LiveSection {
 
   constructor(items: LiveItem[], queued: number) {
     this.root = el("section", { id: "live", class: "sec-live" },
-      el("div", { class: "section-head" }, el("h2", { text: "Nu bezig" }),
-        note(this.queued, " ", link("/taken#nieuw", "Taak sturen"))), this.list);
+      el("div", { class: "section-head" }, el("h2", { text: "Running now" }),
+        note(this.queued, " ", link("/taken#nieuw", "Send task"))), this.list);
     this.render(items, queued);
   }
 
@@ -87,20 +87,20 @@ class LiveSection {
 
   private cancelForm(url: string | null): HTMLElement {
     // Not everything can be cancelled from here: forge has its own Start/Stop.
-    if (!url) return el("span", { class: "note", text: "eigen dienst: zie Forge hieronder" });
+    if (!url) return el("span", { class: "note", text: "own service: see Forge below" });
     const form = el("form", { method: "post", action: url }, el("input", { type: "hidden", name: "csrf", value: "" }),
-      el("button", { class: "linkbtn danger", text: "Annuleren" }));
+      el("button", { class: "linkbtn danger", text: "Cancel" }));
     void csrfToken().then((t) => form.querySelector("input")?.setAttribute("value", t));
     return form;
   }
 
   private row(it: LiveItem): HTMLElement {
-    const toggle = el("button", { class: "linkbtn", type: "button", "aria-expanded": "false", text: "Log tonen" });
+    const toggle = el("button", { class: "linkbtn", type: "button", "aria-expanded": "false", text: "Show log" });
     const node = el("div", { class: "live-item", "data-key": it.key, "data-started": it.started },
       el("span", { class: "pulse", "aria-hidden": "true" }),
       el("div", {},
         el("div", { class: "row-title" }, link(it.url, it.title), el("span", { text: it.what })),
-        meta(it.repo, it.model, el("span", {}, "bezig sinds ", el("span", { class: "elapsed", text: elapsed(it.started) }))),
+        meta(it.repo, it.model, el("span", {}, "running for ", el("span", { class: "elapsed", text: elapsed(it.started) }))),
         el("div", { class: "live-actions" }, toggle, this.cancelForm(it.cancel))));
     toggle.addEventListener("click", () => {
       const shown = this.open.get(it.key);
@@ -108,7 +108,7 @@ class LiveSection {
         shown.stop();
         this.open.delete(it.key);
         node.querySelector(".log")?.remove();
-        toggle.textContent = "Log tonen";
+        toggle.textContent = "Show log";
         toggle.setAttribute("aria-expanded", "false");
       } else {
         const box = el("div", { class: "log", role: "log", "aria-live": "polite" });
@@ -116,7 +116,7 @@ class LiveSection {
         const view = new LogView(it.key, box);
         this.open.set(it.key, view);
         view.start();
-        toggle.textContent = "Log verbergen";
+        toggle.textContent = "Hide log";
         toggle.setAttribute("aria-expanded", "true");
       }
     });
@@ -141,42 +141,42 @@ class LiveSection {
     for (const n of [...this.list.children]) if (!nodes.includes(n as HTMLElement)) n.remove();
     nodes.forEach((n, i) => { if (this.list.children[i] !== n) this.list.insertBefore(n, this.list.children[i] ?? null); });
     if (!items.length) {
-      this.list.append(el("p", { class: "empty", text: "Niets bezig. Taken en jobs verschijnen hier zodra ze starten." }));
+      this.list.append(el("p", { class: "empty", text: "Nothing running. Tasks and jobs show up here as soon as they start." }));
     }
-    this.queued.textContent = queued ? `${queued} in de rij` : "";
+    this.queued.textContent = queued ? `${queued} queued` : "";
   }
 }
 
 function timeline(t: Overview["timeline"]): HTMLElement {
   if (!t.lanes.length) {
-    return el("p", { class: "empty" }, "Nog geen jobs. ", link("/jobs", "Maak een job"),
-      " en hij verschijnt hier met zijn runs en zijn volgende keren.");
+    return el("p", { class: "empty" }, "No jobs yet. ", link("/jobs", "Make a job"),
+      " and it shows up here with its runs and its next times.");
   }
   const left = (x: number): string => `left:${x.toFixed(2)}%`;
   const days = t.ticks.filter((k) => k.day).map((k) => el("i", { class: "tl-day", style: left(k.x) }));
   const rows = t.lanes.map((lane) => {
-    const sub = lane.state === "deleted" ? "verwijderd" : lane.state === "error" ? "fout in het bestand"
-      : lane.state === "paused" ? "gepauzeerd" : `${lane.model === "local" ? "lokaal" : "Claude"}, ${lane.when ?? ""}`;
+    const sub = lane.state === "deleted" ? "deleted" : lane.state === "error" ? "error in the file"
+      : lane.state === "paused" ? "paused" : `${lane.model === "local" ? "local" : "Claude"}, ${lane.when ?? ""}`;
     const marks = lane.marks.map((m) => el("a", {
       class: `mk ${m.status}`, style: left(m.x), href: m.link, title: m.label, "aria-label": m.label }));
     return el("div", { class: "tl-row" },
       el("div", { class: "tl-name" }, link(`/job/${lane.name}`, lane.name), el("small", { text: sub })),
       el("div", { class: "tl-lane" }, ...days.map((n) => n.cloneNode() as HTMLElement), el("i", { class: "tl-now" }), ...marks));
   });
-  const legend = [["ok", "gelukt"], ["pr", "PR"], ["failed", "mislukt"], ["held", "wacht of vraag"],
-    ["running", "bezig"], ["plan", "gepland"]] as const;
+  const legend = [["ok", "succeeded"], ["pr", "PR"], ["failed", "failed"], ["held", "waiting or question"],
+    ["running", "running"], ["plan", "planned"]] as const;
   return el("div", {},
     el("div", { class: "tl" },
       el("div", { class: "tl-scale", "aria-hidden": "true" },
         ...t.ticks.map((k) => el("span", { style: left(k.x), text: k.label })),
-        el("span", { class: "now", style: `left:${t.now_x}%`, text: "nu" })), ...rows),
+        el("span", { class: "now", style: `left:${t.now_x}%`, text: "now" })), ...rows),
     el("div", { class: "legend" }, ...legend.map(([k, v]) => el("span", {}, el("i", { class: `mk ${k}` }), v))));
 }
 
 function changes(list: Overview["changes"], tz: string): HTMLElement[] {
-  if (!list.length) return [el("p", { class: "empty", text: "Nog geen wijzigingen." })];
+  if (!list.length) return [el("p", { class: "empty", text: "No changes yet." })];
   return list.map((c) => el("div", { class: "row" },
-    el("div", { class: "row-title" }, el("span", { class: `st ${c.ok ? "ok" : "fail"}`, text: c.ok ? "ok" : "fout" }),
+    el("div", { class: "row-title" }, el("span", { class: `st ${c.ok ? "ok" : "fail"}`, text: c.ok ? "ok" : "error" }),
       el("span", { text: c.text })),
     meta(when(c.at, tz), c.user, c.reason)));
 }
@@ -267,7 +267,7 @@ function bars(values: number[], days: string[], cap?: number): HTMLElement {
   const cols = values.map((v, i) => el("i", {
     ...(i === values.length - 1 ? { class: "today" } : {}), style: `height:${(v / top * 100).toFixed(0)}%`,
     title: `${dayLabel(days[i] ?? "").short}: ${v}` }));
-  const capLine = cap ? [el("span", { class: "cap", style: `bottom:${(cap / top * 100).toFixed(0)}%`, title: `daglimiet ${cap}` })] : [];
+  const capLine = cap ? [el("span", { class: "cap", style: `bottom:${(cap / top * 100).toFixed(0)}%`, title: `daily limit ${cap}` })] : [];
   return el("div", {},
     el("div", { class: "bars", "aria-hidden": "true" }, ...cols, ...capLine),
     el("div", { class: "days", "aria-hidden": "true" }, ...days.map((d) => el("span", { text: dayLabel(d).weekday }))));
@@ -281,17 +281,17 @@ function usage(u: Overview["usage"]): HTMLElement[] {
   const small = (text: string): HTMLElement => el("small", { text });
   const rows = [
     u.llm === null
-      ? use("Lokaal model", [small("de helper is niet bereikbaar")])
-      : use("Lokaal model", [String(sum(u.llm)), small(`calls, vandaag ${last(u.llm)}`)], bars(u.llm, u.days)),
-    use("Claude voor jobs", [String(sum(u.claude_jobs)), small(`runs, vandaag ${last(u.claude_jobs)} van ${u.cap}`)],
+      ? use("Local model", [small("the helper is not reachable")])
+      : use("Local model", [String(sum(u.llm)), small(`calls, today ${last(u.llm)}`)], bars(u.llm, u.days)),
+    use("Claude for jobs", [String(sum(u.claude_jobs)), small(`runs, today ${last(u.claude_jobs)} of ${u.cap}`)],
       bars(u.claude_jobs, u.days, u.cap)),
-    use("Claude voor jouw taken", [String(sum(u.inbox)), small(`taken, vandaag ${last(u.inbox)}`)], bars(u.inbox, u.days)),
+    use("Claude for your tasks", [String(sum(u.inbox)), small(`tasks, today ${last(u.inbox)}`)], bars(u.inbox, u.days)),
   ];
   const kinds = Object.entries(u.saved_minutes).sort((a, b) => b[1] - a[1]);
-  rows.push(use("Tijd bespaard door jobs", [minutesNl(kinds.reduce((a, [, v]) => a + v, 0))],
+  rows.push(use("Time saved by jobs", [minutesText(kinds.reduce((a, [, v]) => a + v, 0))],
     kinds.length
-      ? el("ul", { class: "saved" }, ...kinds.map(([k, v]) => el("li", {}, el("span", { text: k }), el("b", { text: minutesNl(v) }))))
-      : el("p", { class: "saved" }, "Telt gelukte runs van jobs met ", el("code", { text: "minutes" }), " in hun bestand.")));
+      ? el("ul", { class: "saved" }, ...kinds.map(([k, v]) => el("li", {}, el("span", { text: k }), el("b", { text: minutesText(v) }))))
+      : el("p", { class: "saved" }, "Counts successful runs of jobs with ", el("code", { text: "minutes" }), " in their file.")));
   return rows;
 }
 
@@ -301,19 +301,19 @@ function health(h: Overview["health"], tz: string): HTMLElement[] {
   const bad = checks.filter(([, c]) => c.status !== "OK");
   const checkRow = ([name, c]: (typeof checks)[number]): HTMLElement =>
     el("div", { class: "check" },
-      el("span", { class: `st ${c.status === "OK" ? "ok" : c.status.toLowerCase()}`, text: CHECK_NL[c.status] ?? c.status }),
-      el("div", {}, el("b", { text: name }), meta(c.text, c.since ? `sinds ${when(c.since, tz)}` : "")));
-  const out: HTMLElement[] = [note(`${checks.length - bad.length} van ${checks.length} checks in orde, laatst gecontroleerd ${h.last ? when(h.last, tz) : "nooit"}. Alleen lezen.`)];
+      el("span", { class: `st ${c.status === "OK" ? "ok" : c.status.toLowerCase()}`, text: CHECK_TEXT[c.status] ?? c.status }),
+      el("div", {}, el("b", { text: name }), meta(c.text, c.since ? `since ${when(c.since, tz)}` : "")));
+  const out: HTMLElement[] = [note(`${checks.length - bad.length} of ${checks.length} checks fine, last checked ${h.last ? when(h.last, tz) : "never"}. Read only.`)];
   out.push(...bad.map(checkRow));
-  if (checks.length) out.push(el("details", {}, el("summary", { text: "Alle checks" }), ...checks.map(checkRow)));
+  if (checks.length) out.push(el("details", {}, el("summary", { text: "All checks" }), ...checks.map(checkRow)));
   const facts: [string, Child[]][] = h.deploys.map((d) => [d.name, [
-    el("span", { class: `st ${d.ok ? "ok" : "fail"}`, text: d.ok === null ? "nog niet" : d.ok ? "ok" : "mislukt" }),
+    el("span", { class: `st ${d.ok ? "ok" : "fail"}`, text: d.ok === null ? "not yet" : d.ok ? "ok" : "failed" }),
     `, ${(d.sha ?? "-").slice(0, 7)}, ${when(d.at, tz)}`,
     ...(d.sync_error ? [el("br"), el("span", { class: "error", text: d.sync_error })] : [])]]);
   const b = h.backup;
-  facts.push(["Backup", b ? [el("span", { class: `st ${b.ok ? "ok" : "fail"}`, text: b.ok ? "ok" : "mislukt" }),
-    `, ${when(b.at, tz)}; ${Math.floor(b.free_bytes / 2 ** 30)} GB vrij (${String(b.free_pct ?? "?")}%)`] : ["nog geen"]]);
-  out.push(el("h3", { text: "Deploys en backup" }),
+  facts.push(["Backup", b ? [el("span", { class: `st ${b.ok ? "ok" : "fail"}`, text: b.ok ? "ok" : "failed" }),
+    `, ${when(b.at, tz)}; ${Math.floor(b.free_bytes / 2 ** 30)} GB free (${String(b.free_pct ?? "?")}%)`] : ["none yet"]]);
+  out.push(el("h3", { text: "Deploys and backup" }),
     el("dl", { class: "facts" }, ...facts.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", {}, ...v)])));
   return out;
 }

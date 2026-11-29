@@ -174,7 +174,7 @@ def health():
     code, out = run(["/usr/local/bin/homelab-health"], timeout=120, check=False)
     failing = [l for l in out.splitlines() if l.startswith("FAIL")]
     if code != 0:
-        notify("Health check faalt na een wijziging", "\n".join(failing) or out[-500:], priority=4)
+        notify("Health check fails after a change", "\n".join(failing) or out[-500:], priority=4)
     return code == 0, failing
 
 
@@ -474,13 +474,13 @@ def guarded(cid, kind, summary, cmd, pending, revert_dir, env=None):
     if code != 0:
         errors = restore(snap, None) if network else []
         entry["result"] += "; teruggezet" if network else ""
-        notify(f"Wijziging {cid} mislukt", f"{summary}\n{entry['result'][-400:]}", priority=4)
+        notify(f"Change {cid} failed", f"{summary}\n{entry['result'][-400:]}", priority=4)
     elif network:
         ok, why = still_reachable()
         if not ok:
             errors = restore(snap, revert_dir)
             entry.update(ok=False, result=f"teruggedraaid: {why}" + (f" ({'; '.join(errors)})" if errors else ""))
-            notify(f"Wijziging {cid} teruggedraaid", f"{summary}\n{why}. De vorige configuratie staat terug.",
+            notify(f"Change {cid} rolled back", f"{summary}\n{why}. The previous configuration is back.",
                    priority=5)
         else:
             key = secrets.token_urlsafe(24)
@@ -489,10 +489,10 @@ def guarded(cid, kind, summary, cmd, pending, revert_dir, env=None):
             pending[cid] = {"key": key, "deadline": deadline, "summary": summary}
             entry["result"] = f"wacht op bevestiging tot {deadline}"
             url = f"http://{CONF['TAILNET_NAME']}:{CONF['CONFIRM_PORT']}/confirm/{cid}/{key}"
-            notify(f"Bevestig {cid} binnen {int(CONF['CONFIRM_SECONDS']) // 60} min",
-                   f"{summary}\nDe firewall of het netwerk is veranderd. Werkt SSH naar homelab nog? Bevestig dan. "
-                   f"Zonder bevestiging gaat alles vanzelf terug.\nVia SSH: sudo homelab-admin confirm {cid}",
-                   actions=[{"action": "http", "label": "Bevestig", "url": url, "method": "POST", "clear": True}],
+            notify(f"Confirm {cid} within {int(CONF['CONFIRM_SECONDS']) // 60} min",
+                   f"{summary}\nThe firewall or the network changed. Does SSH to homelab still work? Then confirm. "
+                   f"Without a confirmation everything goes back by itself.\nVia SSH: sudo homelab-admin confirm {cid}",
+                   actions=[{"action": "http", "label": "Confirm", "url": url, "method": "POST", "clear": True}],
                    priority=5)
     h_ok, failing = health()
     entry.update(health_ok=h_ok, health_failing=failing)
@@ -504,7 +504,7 @@ def finish_pending(pending, cid, confirmed_by=None):
     item = pending.pop(cid)
     if confirmed_by:
         record(kind="confirmed", change=cid, summary=item["summary"], user=confirmed_by, ok=True)
-        notify(f"{cid} bevestigd", item["summary"], priority=2)
+        notify(f"{cid} confirmed", item["summary"], priority=2)
         return
     change_dir = REPO / "changes" / cid
     errors = restore(STATE / "snapshots" / cid, change_dir if change_dir.is_dir() else None)
@@ -512,7 +512,7 @@ def finish_pending(pending, cid, confirmed_by=None):
     record(kind="rollback", change=cid, summary=item["summary"], ok=not errors,
            result="niet bevestigd binnen de tijd; teruggedraaid" + (f" ({'; '.join(errors)})" if errors else ""),
            health_ok=h_ok, health_failing=failing)
-    notify(f"{cid} teruggedraaid", f"{item['summary']}\nNiet op tijd bevestigd: de vorige configuratie staat terug.",
+    notify(f"{cid} rolled back", f"{item['summary']}\nNot confirmed in time: the previous configuration is back.",
            priority=5)
 
 
@@ -685,8 +685,8 @@ def notify_new_prs():
         if pr["user"]["login"].lower() != owner:
             continue
         if pr["number"] not in seen["seen"]:
-            notify(f"PR #{pr['number']}: {pr['title']}"[:120], "Klaar om te bekijken; mergen = goedkeuren.",
-                   click=pr["html_url"], actions=[{"action": "view", "label": "Openen", "url": pr["html_url"]}])
+            notify(f"PR #{pr['number']}: {pr['title']}"[:120], "Ready to review; merging = approving.",
+                   click=pr["html_url"], actions=[{"action": "view", "label": "Open", "url": pr["html_url"]}])
             seen["seen"].append(pr["number"])
     seen["seen"] = seen["seen"][-200:]
     save_state("prs", seen)
@@ -702,27 +702,27 @@ def daily_summary():
     lines = []
     for e in entries:
         what = e.get("change") or " ".join([e.get("action", e["kind"]), *e.get("args", [])])
-        lines.append(f"{'ok' if e.get('ok') else 'FOUT'} {e['kind']}: {what}")
+        lines.append(f"{'ok' if e.get('ok') else 'ERROR'} {e['kind']}: {what}")
     unrecorded = unrecorded_changes()
     try:
         waiting = sorted(p.name for p in apt_cache() if p.is_upgradable and HANDWORK_RE.match(p.name))
     except Exception:
         waiting = []
-    body = (f"{len(entries)} wijziging(en) in 24 uur:\n" + "\n".join(lines[-15:])) if entries else "Niets veranderd."
+    body = (f"{len(entries)} change(s) in 24 hours:\n" + "\n".join(lines[-15:])) if entries else "Nothing changed."
     if unrecorded:
-        body += f"\nNog niet in de repo: {'; '.join(unrecorded)}"
+        body += f"\nNot in the repo yet: {'; '.join(unrecorded)}"
     checks = {}
     try:
         checks = json.loads((Path(CONF.get("MONITOR_DIR", "/var/lib/homelab/monitor")) / "checks.json").read_text())
     except (OSError, ValueError):
         pass
-    failing = [f"{n} ({c['status']} sinds {datetime.fromisoformat(c['since']).astimezone():%d-%m %H:%M})"
+    failing = [f"{n} ({c['status']} since {datetime.fromisoformat(c['since']).astimezone():%d-%m %H:%M})"
                for n, c in sorted(checks.items()) if c.get("status") != "OK"]
     if failing:
-        body += f"\nChecks niet in orde: {'; '.join(failing)}"
+        body += f"\nChecks not fine: {'; '.join(failing)}"
     if waiting:
-        body += f"\nKernel/NVIDIA-updates wachten op jou: {' '.join(waiting[:8])}"
-    notify("homelab: dagoverzicht", body, priority=2)
+        body += f"\nKernel/NVIDIA updates wait for you: {' '.join(waiting[:8])}"
+    notify("homelab: daily summary", body, priority=2)
     save_state("summary", {"date": local.date().isoformat()})
 
 
@@ -857,11 +857,11 @@ def key_request(req, user):
                result=f"aangevraagd vanaf {device}, wacht op bevestiging ({fp})")
     url = f"http://{CONF['TAILNET_NAME']}:{CONF['CONFIRM_PORT']}/confirm/{kid}/{secret}"
     minutes = int(CONF["CONFIRM_SECONDS"]) // 60
-    notify(f"Nieuwe SSH-sleutel voor {target}: bevestig binnen {minutes} min",
-           f"Naam: {label}\n{fp}\nAangevraagd op de homelab-pagina vanaf {device}.\n"
-           f"Vergelijk de vingerafdruk met ssh-keygen -lf <bestand>.pub. Heb jij dit niet gedaan? Niet bevestigen: "
-           f"dan gebeurt er niets.\nVia SSH: sudo homelab-admin confirm {kid}",
-           actions=[{"action": "http", "label": "Bevestig", "url": url, "method": "POST", "clear": True}],
+    notify(f"New SSH key for {target}: confirm within {minutes} min",
+           f"Name: {label}\n{fp}\nRequested on the homelab page from {device}.\n"
+           f"Compare the fingerprint with ssh-keygen -lf <file>.pub. Didn't do this yourself? Don't confirm: "
+           f"then nothing happens.\nVia SSH: sudo homelab-admin confirm {kid}",
+           actions=[{"action": "http", "label": "Confirm", "url": url, "method": "POST", "clear": True}],
            priority=5)
     return kid, fp, deadline
 
@@ -902,7 +902,7 @@ def confirm_key(kid, by):
             ok, result = False, f"mislukt: {e}"
         record(kind="sshkey", change=kid, summary=item["summary"], ok=ok, user=by,
                result=f"{result} ({item['fingerprint']})")
-    notify(f"{item['summary']}: {'toegevoegd' if ok else 'mislukt'}", f"{item['fingerprint']}\n{result}",
+    notify(f"{item['summary']}: {'added' if ok else 'failed'}", f"{item['fingerprint']}\n{result}",
            priority=2 if ok else 4)
     return ok
 

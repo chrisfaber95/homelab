@@ -46,7 +46,7 @@ class RecoveryTest {
         new Recovery(store, ON, fakes, fakes).recover();
         Task t = task(1);
         assertThat(t.status()).isEqualTo("failed");
-        assertThat(t.str("note")).isEqualTo("onderbroken door een herstart");
+        assertThat(t.str("note")).isEqualTo("interrupted by a restart");
         assertThat(t.has("ended")).isTrue();
         assertThat(fakes.calls()).contains("stop 1");
     }

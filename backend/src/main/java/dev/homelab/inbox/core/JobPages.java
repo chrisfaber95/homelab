@@ -23,10 +23,10 @@ import java.util.function.Supplier;
  */
 public class JobPages {
 
-    static final List<String> DAYS_NL = List.of("ma", "di", "wo", "do", "vr", "za", "zo");
-    static final Map<String, String> RUN_NL = Map.of("queued", "in de rij", "running", "bezig", "ok", "ok", "failed",
-            "mislukt", "held", "wacht op limiet", "question", "vraag", "pr", "PR", "capped", "gestopt bij limiet",
-            "cancelled", "geannuleerd");
+    static final List<String> DAYS_NL = List.of("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun");
+    static final Map<String, String> RUN_NL = Map.of("queued", "queued", "running", "running", "ok", "ok", "failed",
+            "failed", "held", "waiting for the limit", "question", "question", "pr", "PR", "capped", "stopped at a limit",
+            "cancelled", "cancelled");
 
     private final JobEngine engine;
     private final JobRuns runs;
@@ -54,7 +54,7 @@ public class JobPages {
     static String firstLine(String text) {
         String t = text == null ? "" : text.strip();
         if (t.isEmpty()) {
-            return "taak";
+            return "task";
         }
         String line = t.lines().findFirst().orElse("");
         return line.length() > 70 ? line.substring(0, 70) : line;
@@ -76,7 +76,7 @@ public class JobPages {
     String dayTime(ZonedDateTime when) {
         ZonedDateTime d = when.withZoneSameInstant(tz());
         long delta = d.toLocalDate().toEpochDay() - clock.instant().atZone(tz()).toLocalDate().toEpochDay();
-        String word = delta == 0 ? "vandaag" : delta == 1 ? "morgen" : delta == -1 ? "gisteren" : null;
+        String word = delta == 0 ? "today" : delta == 1 ? "tomorrow" : delta == -1 ? "yesterday" : null;
         if (word == null) {
             word = DAYS_NL.get(d.getDayOfWeek().getValue() - 1)
                     + (Math.abs(delta) < 7 ? "" : " " + d.format(DateTimeFormatter.ofPattern("dd-MM")));
@@ -91,7 +91,7 @@ public class JobPages {
     }
 
     private static String model(String m) {
-        return "local".equals(m) ? "lokaal" : "Claude";
+        return "local".equals(m) ? "local" : "Claude";
     }
 
     private String jobLink(String name) {
@@ -173,7 +173,7 @@ public class JobPages {
             m.put("kind", Jobs.KINDS.get(job.kind()));
             m.put("model", model(job.model()));
             m.put("when", job.when().isEmpty() ? job.schedule() : job.when());
-            m.put("next", job.paused() ? "gepauzeerd" : dayTime(job.cron().nextAfter(clock.instant(), tz())));
+            m.put("next", job.paused() ? "paused" : dayTime(job.cron().nextAfter(clock.instant(), tz())));
             m.put("paused", job.paused());
             m.put("last", status == null ? null : RUN_NL.getOrDefault(status, ""));
             jobList.add(m);

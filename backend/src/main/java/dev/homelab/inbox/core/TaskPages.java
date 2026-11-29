@@ -73,7 +73,7 @@ public class TaskPages {
         }
         String text = t.str("text") == null ? "" : t.str("text").strip();
         if (text.isEmpty()) {
-            return "taak";
+            return "task";
         }
         String first = text.lines().findFirst().orElse("");
         return first.length() > 70 ? first.substring(0, 70) : first;
@@ -154,7 +154,7 @@ public class TaskPages {
         m.put("build_left_nothing", isBuild && filled(t, "brief") && briefs.buildLeftNothing(t));
         m.put("children", store.children(t.id()).stream().map(this::row).toList());
         m.put("summary", t.str("summary"));
-        m.put("summary_title", t.status().equals("refused") ? "Reden" : "Samenvatting");
+        m.put("summary_title", t.status().equals("refused") ? "Reason" : "Summary");
         m.put("note", t.str("note"));
         m.put("turns", t.numOrNull("turns"));
         m.put("rounds", t.numOrNull("rounds"));

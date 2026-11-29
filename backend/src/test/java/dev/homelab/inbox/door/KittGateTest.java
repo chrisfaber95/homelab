@@ -115,7 +115,7 @@ class KittGateTest {
 
     @Test
     void theBoxItselfIsRefused() throws Exception {
-        owner.verdicts.put("127.0.0.1", new Verdict(false, "niet vanaf de box zelf"));
+        owner.verdicts.put("127.0.0.1", new Verdict(false, "not from the box itself"));
         assertThat(send("GET", "/v1/x", null).statusCode()).isEqualTo(403);
         assertThat(send("POST", "/v1/x", "{}").statusCode()).isEqualTo(403);
         assertThat(seen).isEmpty();

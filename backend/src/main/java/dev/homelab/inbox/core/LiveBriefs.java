@@ -145,7 +145,7 @@ final class LiveBriefs implements ProductRepo, BriefGitHub, Diffs, RepoProfiles,
             Files.createDirectories(f.getParent());
             Files.writeString(f, text, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new IllegalStateException("schrijven mislukt: " + e.getMessage(), e);
+            throw new IllegalStateException("write failed: " + e.getMessage(), e);
         }
     }
 

@@ -84,7 +84,7 @@ public class AgentCatalogue {
         if (agent.isEmpty() || agent.get().error() != null) {
             return Optional.empty();
         }
-        return Optional.of(runs.insertReadyDraft(tasks.now(), "Agent aanzetten: " + name, jobText(agent.get())));
+        return Optional.of(runs.insertReadyDraft(tasks.now(), "Switch on agent: " + name, jobText(agent.get())));
     }
 
     public static String draftName(String text) {

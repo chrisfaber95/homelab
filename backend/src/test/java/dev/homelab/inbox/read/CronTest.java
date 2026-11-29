@@ -28,9 +28,9 @@ class CronTest {
 
     @Test
     void badSchedulesAreRefusedWithTheDutchReason() {
-        assertThatThrownBy(() -> new Cron("61 7 * * *")).hasMessage("'61' valt buiten 0-59");
-        assertThatThrownBy(() -> new Cron("* * *")).hasMessageContaining("5 velden");
-        assertThatThrownBy(() -> new Cron("x * * * *")).hasMessage("'x' is geen geldig schemaveld");
+        assertThatThrownBy(() -> new Cron("61 7 * * *")).hasMessage("'61' is outside 0-59");
+        assertThatThrownBy(() -> new Cron("* * *")).hasMessageContaining("5 fields");
+        assertThatThrownBy(() -> new Cron("x * * * *")).hasMessage("'x' is not a valid schedule field");
     }
 
     @Test

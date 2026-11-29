@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** The memory writes against a local bare repository standing in for DATA_REPO (REMOTE_HOMELAB_DATA, as in the Python tests). */
 class MemoryWriterTest {
 
-    private static final Author CHRIS = new Author("chrisfaber95 (via de pagina)", "homelab-inbox@homelab");
+    private static final Author CHRIS = new Author("chrisfaber95 (via the page)", "homelab-inbox@homelab");
     private static final String FAKE_TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4";
 
     @TempDir Path tmp;
@@ -115,45 +115,45 @@ class MemoryWriterTest {
     void addEditAndDeleteFromThePageCommitInTheOwnersName() throws Exception {
         imported();
         String go = writer.add(Map.of("kind", "feiten", "about", "kitt", "name", " nieuw ", "text", "Een \"feit\"\r\nregel 2 é"),
-                "door jou op de pagina vanaf telefoon", CHRIS);
+                "by you on the page from telefoon", CHRIS);
         assertThat(go).isEqualTo("/memory/e/feiten/kitt/nieuw");
         String text = onRemote("feiten/kitt/nieuw.md");
-        assertThat(text).startsWith("---\nover: \"kitt\"\ntoegevoegd: \"20").contains("\nbron: \"door jou toegevoegd\"\n---\nEen \"feit\"\nregel 2 é\n")
+        assertThat(text).startsWith("---\nover: \"kitt\"\ntoegevoegd: \"20").contains("\nbron: \"added by you\"\n---\nEen \"feit\"\nregel 2 é\n")
                 .doesNotContain("link:");
-        assertThat(lastCommit()).isEqualTo("chrisfaber95 (via de pagina) <homelab-inbox@homelab>\n"
-                + "geheugen: feiten/kitt/nieuw nieuw (door jou op de pagina vanaf telefoon)");
+        assertThat(lastCommit()).isEqualTo("chrisfaber95 (via the page) <homelab-inbox@homelab>\n"
+                + "memory: feiten/kitt/nieuw new (by you on the page from telefoon)");
         assertThatThrownBy(() -> writer.add(Map.of("kind", "feiten", "about", "kitt", "name", "nieuw", "text", "x"), "w", CHRIS))
-                .hasMessage("feiten/kitt/nieuw bestaat al; bewerk dat item");
+                .hasMessage("feiten/kitt/nieuw already exists; edit that item");
 
         assertThat(writer.edit("feiten/kitt/nieuw", Map.of("text", "Aangepast"), "w", CHRIS)).isEqualTo("/memory/e/feiten/kitt/nieuw");
-        assertThat(onRemote("feiten/kitt/nieuw.md")).contains("bron: \"door jou toegevoegd\"").endsWith("---\nAangepast\n");
+        assertThat(onRemote("feiten/kitt/nieuw.md")).contains("bron: \"added by you\"").endsWith("---\nAangepast\n");
         assertThat(writer.edit("feiten/box/oud", Map.of("text", "Nieuw"), "w", CHRIS)).isEqualTo("/memory/e/feiten/box/oud");
         assertThat(onRemote("feiten/box/oud.md")).contains("toegevoegd: \"2026-11-01T10:00:00+00:00\"")
-                .contains("bron: \"inbox 5, bewerkt door jou\"");
+                .contains("bron: \"inbox 5, edited by you\"");
 
         assertThat(writer.delete("feiten/box/oud", "w", CHRIS)).isEqualTo("/memory");
         assertThat(onRemote("feiten/box/oud.md")).isNull();
-        assertThat(lastCommit()).endsWith("geheugen: feiten/box/oud gewist (w)");
+        assertThat(lastCommit()).endsWith("memory: feiten/box/oud deleted (w)");
         assertThatThrownBy(() -> writer.delete("feiten/box/oud", "w", CHRIS)).isInstanceOfSatisfying(Refused.class,
                 e -> assertThat(e.status()).isEqualTo(404));
-        assertThatThrownBy(() -> writer.edit("feiten/box/weg", Map.of("text", "x"), "w", CHRIS)).hasMessage("Niet gevonden.");
+        assertThatThrownBy(() -> writer.edit("feiten/box/weg", Map.of("text", "x"), "w", CHRIS)).hasMessage("Not found.");
     }
 
     @Test
     void thePageRulesAreThoseOfThePythonCode() {
         imported();
         assertThatThrownBy(() -> writer.add(Map.of("kind", "geschiedenis", "about", "box", "name", "x", "text", "t"), "w", CHRIS))
-                .hasMessageStartingWith("kies voorkeur of feit");
+                .hasMessageStartingWith("choose preference or fact");
         assertThatThrownBy(() -> writer.add(Map.of("kind", "feiten", "about", "onbekend", "name", "x", "text", "t"), "w", CHRIS))
-                .hasMessageStartingWith("kies voorkeur of feit");
+                .hasMessageStartingWith("choose preference or fact");
         assertThatThrownBy(() -> writer.add(Map.of("kind", "feiten", "about", "box", "name", "Hoofd", "text", "t"), "w", CHRIS))
-                .hasMessageStartingWith("kies voorkeur of feit");
+                .hasMessageStartingWith("choose preference or fact");
         assertThatThrownBy(() -> writer.add(Map.of("kind", "feiten", "about", "box", "name", "x", "text", "  "), "w", CHRIS))
-                .hasMessage("de tekst is leeg");
+                .hasMessage("the text is empty");
         assertThatThrownBy(() -> writer.add(Map.of("kind", "feiten", "about", "box", "name", "x", "text", "a".repeat(4001)), "w", CHRIS))
-                .hasMessage("hooguit 4000 tekens");
+                .hasMessage("at most 4000 characters");
         assertThatThrownBy(() -> writer.add(Map.of("kind", "feiten", "about", "box", "name", "x", "text", "token " + FAKE_TOKEN), "w", CHRIS))
-                .hasMessageStartingWith("dit lijkt een token");
+                .hasMessageStartingWith("this looks like it holds a token");
     }
 
     @Test
@@ -166,27 +166,27 @@ class MemoryWriterTest {
                 new Block("feit", "box", "leeg", ""),
                 new Block("feit", "box", "lang", "a".repeat(1501)),
                 new Block("feit", "box", "geheim", "password: hunter2hunter2")), "inbox 7", "http://x/task/7", "taak 7");
-        assertThat(notes).containsExactly("2 item(s) in het geheugen bewaard", "x: onbekend onderwerp nergens",
-                "leeg: leeg of langer dan 1500 tekens", "lang: leeg of langer dan 1500 tekens",
-                "geheim: niet bewaard, het lijkt een geheim te bevatten");
+        assertThat(notes).containsExactly("2 item(s) saved to memory", "x: unknown topic nergens",
+                "leeg: empty or longer than 1500 characters", "lang: empty or longer than 1500 characters",
+                "geheim: not saved, it looks like it holds a secret");
         assertThat(onRemote("voorkeuren/algemeen/kort.md")).contains("bron: \"inbox 7\"", "link: \"http://x/task/7\"");
         assertThat(onRemote("feiten/box/oud.md")).contains("toegevoegd: \"2026-11-01T10:00:00+00:00\"", "Bijgewerkt feit");
         assertThat(lastCommit()).isEqualTo("Claude (homelab-inbox) <noreply@anthropic.com>\n"
-                + "geheugen: voorkeuren/algemeen/kort, feiten/box/oud (Claude, taak 7; bron: inbox 7)");
-        assertThat(writer.learned(List.of(new Block("feit", "nergens", "x", "t")), "s", "l", "t")).containsExactly("x: onbekend onderwerp nergens");
+                + "memory: voorkeuren/algemeen/kort, feiten/box/oud (Claude, taak 7; source: inbox 7)");
+        assertThat(writer.learned(List.of(new Block("feit", "nergens", "x", "t")), "s", "l", "t")).containsExactly("x: unknown topic nergens");
     }
 
     @Test
     void historyIsScrubbedKeepsTheFirstDateAndSkipsAnEntryTheUserErased() throws Exception {
         imported();
         MemoryWriter.Task t = new MemoryWriter.Task(9, "2026-11-17T08:00:00+00:00", "homelab", "Inbox 9", "inbox 9", "http://x/task/9",
-                "gemerged", "https://github.com/x/y/pull/1", "", "Titel", "Vraag met " + FAKE_TOKEN, "Gedaan", false);
+                "merged", "https://github.com/x/y/pull/1", "", "Titel", "Vraag met " + FAKE_TOKEN, "Gedaan", false);
         assertThat(writer.history(t)).isTrue();
         String text = onRemote("geschiedenis/2026-11/taak-9.md");
         assertThat(text).contains("over: \"homelab\"", "toegevoegd: \"2026-11-17T08:00:00+00:00\"", "bron: \"Inbox 9\"",
-                "status: \"gemerged\"", "pr: \"https://github.com/x/y/pull/1\"").doesNotContain("job:", FAKE_TOKEN)
+                "status: \"merged\"", "pr: \"https://github.com/x/y/pull/1\"").doesNotContain("job:", FAKE_TOKEN)
                 .endsWith("---\n# Titel\n\nGevraagd:\nVraag met [verborgen]\n\nResultaat:\nGedaan\n");
-        assertThat(lastCommit()).endsWith("geheugen: geschiedenis inbox 9 (gemerged)");
+        assertThat(lastCommit()).endsWith("memory: history inbox 9 (merged)");
         // the user erases it on the page; a later update (remembered = true) leaves it erased
         writer.delete("geschiedenis/2026-11/taak-9", "w", CHRIS);
         assertThat(writer.history(new MemoryWriter.Task(9, t.created(), t.repo(), t.label(), t.labelLower(), t.link(), t.statusNl(),
@@ -232,4 +232,16 @@ class MemoryWriterTest {
         assertThat(onRemote("README.md")).startsWith("# memory");
         assertThat(onRemote("voorkeuren/algemeen/eerste.md")).contains("hoi");
     }
+
+    /** new (2026-11-29): an edit marks the source once, in English, and leaves the Dutch marks of older entries alone */
+    @Test
+    void anEditMarksTheSourceOnceAndKeepsTheDutchMarks() {
+        assertThat(MemoryWriter.editedSource("inbox 5")).isEqualTo("inbox 5, edited by you");
+        assertThat(MemoryWriter.editedSource("")).isEqualTo("-, edited by you");
+        assertThat(MemoryWriter.editedSource("inbox 5, edited by you")).isEqualTo("inbox 5, edited by you");
+        assertThat(MemoryWriter.editedSource("added by you")).isEqualTo("added by you");
+        assertThat(MemoryWriter.editedSource("inbox 5, bewerkt door jou")).isEqualTo("inbox 5, bewerkt door jou");
+        assertThat(MemoryWriter.editedSource("door jou toegevoegd")).isEqualTo("door jou toegevoegd");
+    }
+
 }

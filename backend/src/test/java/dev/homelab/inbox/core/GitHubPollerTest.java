@@ -200,7 +200,7 @@ class GitHubPollerTest {
                 "pr_number", "68", "pr_url", "u");
         for (long[] p : new long[][] {{75, 74}, {76, 75}}) {
             CoreFixture.insert(db, p[0], "homelab", "cancelled", "ended", "2026-10-31T19:00:00+00:00", "parent", "70",
-                    "after_task", String.valueOf(p[1]), "note", "niet gestart: de voorgaande taak #74 was geweigerd");
+                    "after_task", String.valueOf(p[1]), "note", "not started: the previous task #74 was refused");
         }
         hub.pr = json("{\"state\":\"closed\",\"merged\":true}");
     }
@@ -427,13 +427,13 @@ class GitHubPollerTest {
         check(42);
         Task t = t(42);
         assertThat(t.status()).isEqualTo("queued");
-        assertThat(t.str("pending_input")).startsWith("Review comments on the PR:\n\n- please rename it\n\n- why? (bij a.ts:7)")
+        assertThat(t.str("pending_input")).startsWith("Review comments on the PR:\n\n- please rename it\n\n- why? (at a.ts:7)")
                 .contains("end with DONE: again").contains(TaskActions.LEARN_HINT);
         assertThat(t.str("last_comment_at")).isEqualTo("2026-10-31T14:05:00+00:00");
         assertThat(t.has("ended")).isFalse();
         assertThat(t.has("review_ok")).isFalse();
         assertThat(t.str("mem_link")).isEqualTo("http://c1");
-        assertThat(t.str("mem_source")).isEqualTo("jouw PR-commentaar op PR #13 (inbox 42)");
+        assertThat(t.str("mem_source")).isEqualTo("your PR comment on PR #13 (inbox 42)");
         assertThat(hub.merged()).isFalse();
     }
 

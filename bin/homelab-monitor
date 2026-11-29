@@ -107,7 +107,7 @@ def update(checks, results, rounds):
         c = checks.get(name) or {"status": "OK", "since": t, "fails": 0, "notified": False}
         if status == "OK":
             if c["notified"]:
-                messages.append((f"homelab: {name} weer in orde", text, 3))
+                messages.append((f"homelab: {name} fine again", text, 3))
             if c["status"] != "OK":
                 c["since"] = t
             c.update(status="OK", text=text, fails=0, notified=False)
@@ -121,7 +121,7 @@ def update(checks, results, rounds):
         checks[name] = c
     for name in [n for n in checks if n not in results]:
         if checks[name]["notified"]:
-            messages.append((f"homelab: {name} weer in orde", "de check is er niet meer", 3))
+            messages.append((f"homelab: {name} fine again", "the check no longer exists", 3))
         del checks[name]
     return messages
 

@@ -215,7 +215,7 @@ class JobEngineTest {
         assertThat(t.numOrNull("pr_number")).isNull();
         assertThat(t.str("note")).contains("gave no report");
         assertThat(fx.pushes).hasSize(1);
-        assertThat(fx.pushes.get(0).title()).endsWith("mislukt");
+        assertThat(fx.pushes.get(0).title()).endsWith("failed");
         assertThat(fx.calls()).noneMatch(c -> c.startsWith("merge"));
     }
 
@@ -256,7 +256,7 @@ class JobEngineTest {
         }
         assertThat(fx.pushes).isEmpty();
         assertThat(fx.notes).isEmpty();
-        assertThat(fx.calls()).contains("log r4 info niets te melden: niets bezorgd");
+        assertThat(fx.calls()).contains("log r4 info nothing to report: nothing delivered");
     }
 
     @Test // (written from jobs.deliver_result: an empty result and a missing job deliver nothing)
@@ -291,7 +291,7 @@ class JobEngineTest {
         assertThat(run(id).get("started")).isNotNull();
         assertThat(fx.pushes).hasSize(1);
         assertThat(fx.pushes.get(0).url()).isEqualTo("http://h:8105/run/" + id);
-        assertThat(fx.calls()).contains("log r" + id + " info boxrapport: tekst verzamelen");
+        assertThat(fx.calls()).contains("log r" + id + " info box report: gathering text");
     }
 
     @Test // LocalRun.test_failure_notification_unchanged
@@ -303,7 +303,7 @@ class JobEngineTest {
         assertThat(run(id).get("status")).isEqualTo("failed");
         assertThat(run(id).get("note")).isEqualTo("boom");
         assertThat(fx.pushes).hasSize(1);
-        assertThat(fx.pushes.get(0).title()).isEqualTo("Job demo mislukt");
+        assertThat(fx.pushes.get(0).title()).isEqualTo("Job demo failed");
         assertThat(fx.pushes.get(0).limit()).isEqualTo(300);
         assertThat(fx.pushes.get(0).url()).isEqualTo("http://h:8105/job/demo");
     }
@@ -325,7 +325,7 @@ class JobEngineTest {
         fx.overview = "x".repeat(9500);
         long id = localRun(job);
         engine().runLocal(id, job);
-        assertThat(fx.calls()).contains("log r" + id + " info afgekapt op 9000 tekens");
+        assertThat(fx.calls()).contains("log r" + id + " info cut off at 9000 characters");
     }
 
     // ---- the scheduler ----
@@ -407,10 +407,10 @@ class JobEngineTest {
         long dropped = insertRun(job, "queued");
         e.startClaude(dropped, job);
         assertThat(run(held).get("status")).isEqualTo("held");
-        assertThat((String) run(held).get("note")).isEqualTo("daglimiet van 1 Claude-runs bereikt; draait morgen");
+        assertThat((String) run(held).get("note")).isEqualTo("daily limit of 1 Claude runs reached; runs tomorrow");
         assertThat(runs.run(dropped)).isEmpty();
         assertThat(fx.pushes).hasSize(1);
-        assertThat(fx.pushes.get(0).title()).isEqualTo("Jobs: daglimiet Claude bereikt");
+        assertThat(fx.pushes.get(0).title()).isEqualTo("Jobs: daily Claude limit reached");
         assertThat(fx.pushes.get(0).url()).isEqualTo("http://h:8105/jobs");
     }
 
@@ -426,7 +426,7 @@ class JobEngineTest {
         engine().releaseHeld();
         assertThat(run(held).get("status")).isEqualTo("claude");
         assertThat(run(gone).get("status")).isEqualTo("cancelled");
-        assertThat(run(gone).get("note")).isEqualTo("job weg, gepauzeerd of met een fout");
+        assertThat(run(gone).get("note")).isEqualTo("job gone, paused or with an error");
         assertThat(run(today).get("status")).isEqualTo("held");
         assertThat(taskOfRun(held).status()).isEqualTo("queued");
     }
@@ -462,7 +462,7 @@ class JobEngineTest {
         long id = insertRun(job, "queued");
         engine().runJob(id, job);
         assertThat(run(id).get("status")).isEqualTo("failed");
-        assertThat(fx.pushes.get(0).title()).isEqualTo("Job rep mislukt");
+        assertThat(fx.pushes.get(0).title()).isEqualTo("Job rep failed");
     }
 
     // ---- gather ----
@@ -477,7 +477,7 @@ class JobEngineTest {
         long id = insertRun(digest, "queued");
         engine().runLocal(id, digest);
         assertThat(run(id).get("status")).isEqualTo("failed");
-        assertThat((String) run(id).get("note")).contains("geen enkele bron");
+        assertThat((String) run(id).get("note")).contains("not a single source");
     }
 
     @Test // (written from jobs.gather: a script that did not run (code 65) is an error, any other exit code is output)

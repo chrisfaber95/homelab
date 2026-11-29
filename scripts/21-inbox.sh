@@ -150,6 +150,11 @@ if [[ ! -s $BUILT/index.html ]]; then
   echo "The frontend build did not produce a non-empty $BUILT/index.html." >&2
   exit 1
 fi
+# H-029: the stylesheet and both fonts come from the frontend build; the backend serves no styling of its own.
+for pat in '*.css' 'space-grotesk-*.woff2' 'jetbrains-mono-*.woff2'; do
+  compgen -G "$BUILT/assets/$pat" >/dev/null \
+    || { echo "The frontend build has no $pat in $BUILT/assets." >&2; exit 1; }
+done
 install -d -m 755 "$DEST/frontend"
 rsync -rt --delete --no-owner --no-group --chmod=D755,F644 "$BUILT/" "$DEST/frontend/dist/"
 chown -R root:root "$DEST/frontend"

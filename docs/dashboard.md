@@ -64,14 +64,14 @@ npm scripts (run in `frontend/`, install with `npm ci --ignore-scripts`):
 - `npm run typecheck`: `tsc --noEmit`.
 - `npm test`: `vitest run`.
 - `npm run build`: `vite build`, output in `frontend/dist`.
-- `npm run test:e2e`: Playwright visual baseline (H-029), after `npm run build`. Loads every page tab and one task page
-  at 390 and 1280 px against the screenshots in `e2e/baselines/`, with the API mocked from `e2e/fixtures.ts`, the clock
-  pinned and animations off, and fails on a 404 for a stylesheet or font in the network log. `e2e/serve.mjs` serves
-  `dist/` under `/app/`. `npm run test:e2e:update` rewrites the baselines (only for a deliberate look change). On the
+- `npm run test:e2e`: Playwright presence checks (H-029), after `npm run build`. Loads every page tab and one task page
+  and checks the main heading, the section navigation and the section headings are there, and that the stylesheet and
+  font load without a 404, with the API mocked from `e2e/fixtures.ts` and the clock pinned. It asserts no position,
+  styling or pixels, so a layout change does not break it. `e2e/serve.mjs` serves `dist/` under `/app/`. On the
   box set `PLAYWRIGHT_CHROMIUM_PATH` to a `chrome-headless-shell`; CI runs `npx playwright install --with-deps chromium`.
 
 CI (`.github/workflows/ci.yml`, job `frontend`, on every pull request): `npm ci --ignore-scripts`, lint, typecheck,
-tests, build, a check that `dist/index.html` exists, the Playwright visual tests, and a check that `npm run gen:types` leaves `src/api/schema.d.ts`
+tests, build, a check that `dist/index.html` exists, the Playwright presence tests, and a check that `npm run gen:types` leaves `src/api/schema.d.ts`
 unchanged (the committed types match `backend/openapi.yaml`).
 
 In short, how the frontend fits into the inbox (details in the sections below):

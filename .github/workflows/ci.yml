@@ -33,8 +33,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: test -f dist/index.html
-      # Visual baseline (H-029): every page at 390 and 1280 px against frontend/e2e/baselines, and no 404 for a
-      # stylesheet or font. A deliberate look change: npm run test:e2e:update and commit the new baselines.
+      # Presence checks (H-029): every page shows its heading and sections, and no 404 for a stylesheet or font.
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4

@@ -186,11 +186,17 @@ def ci_gate(repo, at=None):
         return {**out, "status": "none", "detail": "no CI"}
     data = api_json(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100") or {}
     runs = [r for r in data.get("workflow_runs", []) if r.get("head_sha") == sha and r.get("head_branch") == "main"]
+    if not runs:
+        # A repo whose CI runs only on pull requests (forge, kitt, pixel-quest) never has a run on main: gate the
+        # merge commit on the CI of the pull request it came from, on that PR's head commit.
+        pr_runs, pr = pull_request_runs(repo, sha)
+        if pr_runs:
+            runs, out["detail"] = pr_runs, f"CI of PR #{pr}: "
     red = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") in RED]
     if red:
         r = red[0]
         return {**out, "status": "failed", "url": r.get("html_url"),
-                "detail": f"{r.get('name')}: {r.get('conclusion')}"}
+                "detail": f"{out['detail']}{r.get('name')}: {r.get('conclusion')}"}
     open_runs = [r for r in runs if r.get("status") != "completed"]
     if open_runs or not runs:
         committed = datetime.fromisoformat(branch["commit"]["commit"]["committer"]["date"].replace("Z", "+00:00"))
@@ -198,8 +204,21 @@ def ci_gate(repo, at=None):
         if (at - committed).total_seconds() > CI_TIMEOUT:
             return {**out, "status": "timeout", "url": url, "detail": "CI not finished 30 minutes after the commit"}
         return {**out, "status": "waiting", "url": url,
-                "detail": f"{len(open_runs)} run(s) busy" if open_runs else "no run started yet"}
-    return {**out, "detail": f"{len(runs)} run(s) passed"}
+                "detail": f"{out['detail']}{len(open_runs)} run(s) busy" if open_runs else "no run started yet"}
+    return {**out, "detail": f"{out['detail']}{len(runs)} run(s) passed"}
+
+
+def pull_request_runs(repo, sha):
+    """The Actions runs of the pull request that `sha` merged (its head commit): (runs, PR number), or ([], None)."""
+    pulls = api_json(f"repos/{repo}/commits/{sha}/pulls") or []
+    pr = next((p for p in pulls if isinstance(p, dict) and p.get("merge_commit_sha") == sha
+               and p.get("head", {}).get("sha")), None)
+    if not pr:
+        return [], None
+    head = pr["head"]["sha"]
+    data = api_json(f"repos/{repo}/actions/runs?head_sha={head}&event=pull_request&per_page=100") or {}
+    runs = [r for r in data.get("workflow_runs", []) if r.get("head_sha") == head and r.get("event") == "pull_request"]
+    return runs, pr.get("number")
 
 
 def notify(title, message):

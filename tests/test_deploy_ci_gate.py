@@ -30,9 +30,21 @@ def run(conclusion=None, status=None, sha="a" * 40, name="ci", url="https://gith
             "status": status or ("completed" if conclusion else "in_progress"), "conclusion": conclusion}
 
 
+PR_HEAD = "c" * 40
+
+
+def pr(number=7, merged="a" * 40, head=PR_HEAD):
+    return {"number": number, "merge_commit_sha": merged, "head": {"sha": head}}
+
+
+def pr_run(conclusion=None, status=None, sha=PR_HEAD, name="ci"):
+    return {**run(conclusion, status, sha=sha, name=name), "head_branch": "feature", "event": "pull_request"}
+
+
 class FakeGitHub:
-    def __init__(self, sha="a" * 40, age=5, workflows=True, runs=()):
+    def __init__(self, sha="a" * 40, age=5, workflows=True, runs=(), pulls=(), pr_runs=()):
         self.sha, self.age, self.workflows, self.runs = sha, age, workflows, list(runs)
+        self.pulls, self.pr_runs = list(pulls), list(pr_runs)
 
     def __call__(self, path):
         if path.endswith("/branches/main"):
@@ -40,6 +52,11 @@ class FakeGitHub:
         if "/contents/.github/workflows" in path:
             assert f"ref={self.sha}" in path  # looks at the commit it found, not at a name
             return [{"name": "ci.yml"}] if self.workflows else None
+        if f"/commits/{self.sha}/pulls" in path:
+            return self.pulls
+        if "/actions/runs" in path and "event=pull_request" in path:
+            assert f"head_sha={PR_HEAD}" in path  # the PR's head commit, not the merge commit
+            return {"workflow_runs": self.pr_runs}
         if "/actions/runs" in path:
             assert f"head_sha={self.sha}" in path
             return {"workflow_runs": self.runs}
@@ -79,6 +96,24 @@ class Gate(unittest.TestCase):
         other = run("failure", sha="b" * 40)
         pr = {**run("failure"), "head_branch": "feature"}
         self.assertEqual(self.gate(runs=[other, pr, run("success")])["status"], "ok")
+
+    def test_ci_only_on_pull_requests_uses_the_prs_runs(self):
+        # forge, kitt, pixel-quest: `on: pull_request` only, so main's merge commit never gets a run of its own
+        g = self.gate(age=600, pulls=[pr()], pr_runs=[pr_run("success")])
+        self.assertEqual(g["status"], "ok")
+        self.assertIn("PR #7", g["detail"])
+        self.assertEqual(self.gate(age=600, pulls=[pr()], pr_runs=[pr_run("failure")])["status"], "failed")
+        self.assertEqual(self.gate(age=5, pulls=[pr()], pr_runs=[pr_run()])["status"], "waiting")
+
+    def test_pr_runs_only_of_the_pr_that_made_this_commit(self):
+        other = pr(merged="d" * 40)  # GitHub also lists a PR that merely contains the commit
+        self.assertEqual(self.gate(age=31, pulls=[other])["status"], "timeout")
+        stray = pr_run("failure", sha="e" * 40)
+        self.assertEqual(self.gate(pulls=[pr()], pr_runs=[stray, pr_run("success")])["status"], "ok")
+
+    def test_runs_on_main_win_over_the_pr(self):
+        g = self.gate(runs=[run("success")], pulls=[pr()], pr_runs=[pr_run("failure")])
+        self.assertEqual(g["status"], "ok")
 
     def test_not_a_github_repo(self):
         with self.assertRaises(hd.StepError):

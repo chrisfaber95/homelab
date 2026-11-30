@@ -102,8 +102,9 @@ het script opnieuw.
   holding only the name; any local user may drop one, only the loop reads it). A name that is not in
   `config/repos.conf` changes nothing (exit 1). A hint never carries a commit or CI result: the box asks GitHub for
   everything itself. A webhook receiver (a later task of H-030) calls it; the 10-minute poll catches a lost hint. Per
-  repo the state file holds `last_hint_at` and `last_check` (`at`, `sha`, `trigger` = `hint` or `poll`), so a health
-  check can tell whether a new commit was announced or only found by the poll.
+  repo the state file holds `last_hint_at`, `last_check` (`at`, `sha`, `trigger` = `hint` or `poll`) and `last_found` (the same fields, for the
+  first check that saw the current commit), so `homelab-health` (`webhook-miss`, `docs/monitor.md`) can tell whether a
+  new commit was announced or only found by the poll.
 - Een gewijzigde commit van een `compose`- of `service`-repo wordt een release: `git archive` naar
   `/srv/homelab/releases/<naam>/<commit>`, daar bouwen, en dan `current` naar die release laten wijzen.
 - **Build mislukt**: er verandert niets, de vorige versie draait door. Na 30 minuten probeert de box het één keer per

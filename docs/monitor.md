@@ -13,6 +13,8 @@
 | `llm` | de LLM-helper (F-017) antwoordt |
 | `deploy` | de sync-lus van F-018 loopt en geen sync of deploy faalt |
 | `svc:<naam>` | elke gedeployde service of compose-repo draait (compose: alle containers `running`, niet `unhealthy`) |
+| `webhook` | the GitHub webhook receiver (`homelab-webhook.service`, H-030) runs; FAIL when it is stopped, WARN when it is not installed |
+| `webhook-miss` | WARN when a repo got a new `main` commit that only the 10-minute poll of `homelab-deploy` found: no webhook hint at or after the moment of the find (`last_found` and `last_hint_at` in the repo's state file, `docs/projects.md`). Clears when a later commit is announced by a webhook |
 | `backup`, `backup-disk` | de laatste geslaagde backup is jonger dan 26 uur; de backupmap bestaat en heeft minstens 10% vrij |
 
 ## Meldingen

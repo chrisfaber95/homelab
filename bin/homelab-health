@@ -28,6 +28,38 @@ report() { # report OK|WARN|FAIL <check> <tekst>
   return 0
 }
 
+# --- Webhook (H-030): the receiver's unit runs, and no new main commit was found by the poll only.
+# A hint is only a hint, so a miss costs at most one poll interval; this check makes a lost webhook visible.
+# State files come from homelab-deploy: `last_found` (the first check that saw the commit: at, sha, trigger) and
+# `last_hint_at`. A commit found by the poll with no hint at or after that moment was never announced.
+STATE_DIR="${STATE_DIR:-/srv/homelab/state}"
+check_webhook() {
+  local active
+  active=$(systemctl is-active homelab-webhook.service 2>/dev/null)
+  if [[ $active == active ]]; then
+    report OK webhook "homelab-webhook draait"
+  elif [[ $(systemctl show -p LoadState --value homelab-webhook.service 2>/dev/null) == not-found ]]; then
+    report WARN webhook "homelab-webhook.service is niet geïnstalleerd (scripts/29-webhook.sh)"
+  else
+    report FAIL webhook "homelab-webhook draait niet (${active:-onbekend}); alleen de poll deployt nog"
+  fi
+  local missed=() f
+  for f in "$STATE_DIR"/*.json; do
+    [[ -e $f && $(basename "$f") != _* ]] || continue
+    jq -e '.last_found.trigger == "poll" and ((.last_hint_at // "") < .last_found.at)' "$f" >/dev/null 2>&1 &&
+      missed+=("$(jq -r '"\(.name // "?") \(.last_found.sha[0:7])"' "$f")")
+  done
+  if (( ${#missed[@]} )); then
+    report WARN webhook-miss "geen webhook voor een nieuwe main-commit, alleen de poll vond hem: ${missed[*]}"
+  else
+    report OK webhook-miss "elke nieuwe main-commit is door een webhook aangekondigd (of er is er geen)"
+  fi
+}
+if [[ ${HEALTH_ONLY:-} == webhook ]]; then
+  check_webhook
+  exit "$failed"
+fi
+
 # --- Driver en GPU
 if ! gpu=$(timeout 15 nvidia-smi --query-gpu=name,memory.total,memory.used,driver_version \
              --format=csv,noheader,nounits 2>&1); then
@@ -136,7 +168,6 @@ if [[ -r "$CONFDIR/llm.conf" ]]; then
 fi
 
 # --- Gedeployde diensten (F-018): de sync-lus, en per service of compose-repo of hij draait
-STATE_DIR=/srv/homelab/state
 if [[ -d $STATE_DIR ]] && command -v homelab-deploy >/dev/null; then
   if out=$(timeout 15 homelab-deploy status 2>&1); then
     report OK deploy "sync en laatste deploys in orde"
@@ -168,6 +199,10 @@ if [[ -d $STATE_DIR ]] && command -v homelab-deploy >/dev/null; then
       fi
     fi
   done
+fi
+
+if [[ -d $STATE_DIR ]]; then
+  check_webhook
 fi
 
 # --- Task inbox (F-021): since H-028 the Java backend is the inbox

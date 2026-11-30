@@ -243,6 +243,10 @@ def apply_gate(name, state, gate, trigger):
     """Record what the gate found in `state`; True when state["synced_sha"] may move to the gate's commit."""
     state["ci"] = {"sha": gate["sha"], "status": gate["status"], "url": gate["url"], "detail": gate["detail"],
                    "at": now()}
+    previous = state.get("last_check")
+    if previous and previous.get("sha") != gate["sha"]:
+        # The first check that saw this commit: homelab-health compares its trigger with last_hint_at.
+        state["last_found"] = {"at": now(), "sha": gate["sha"], "trigger": trigger}
     state["last_check"] = {"at": now(), "sha": gate["sha"], "trigger": trigger}
     if gate["status"] == "failed" and state.get("notified_sha") != gate["sha"]:
         if notify(f"CI failed: {name}", f"{name} {gate['sha'][:7]} not deployed ({gate['detail']}). "

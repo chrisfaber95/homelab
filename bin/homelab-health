@@ -143,6 +143,10 @@ if [[ -d $STATE_DIR ]] && command -v homelab-deploy >/dev/null; then
   else
     report FAIL deploy "$(grep -E 'FOUT|LOOPT|nooit|mislukt' <<<"$out" | head -3 | tr -s ' ' | paste -sd';')"
   fi
+  # A compose status is written once per sync round, so it may be one POLL_SECONDS old (600 since H-030): allow
+  # that plus five minutes for a round that is busy with a deploy.
+  poll=$(jq -r '.poll_seconds // 0' "$STATE_DIR/_loop.json" 2>/dev/null); [[ $poll =~ ^[0-9]+$ ]] || poll=0
+  fresh=$(( poll + 300 ))
   for f in "$STATE_DIR"/*.json; do
     name=$(basename "$f" .json)
     [[ $name == _* ]] && continue
@@ -155,7 +159,7 @@ if [[ -d $STATE_DIR ]] && command -v homelab-deploy >/dev/null; then
       fi
     elif [[ $kind == compose ]]; then
       at=$(jq -r '.running_at // empty' "$f")
-      if [[ -z $at ]] || (( $(date +%s) - $(date -d "$at" +%s) > 300 )); then
+      if [[ -z $at ]] || (( $(date +%s) - $(date -d "$at" +%s) > fresh )); then
         report FAIL "svc:$name" "geen recente status van homelab-deploy"
       elif [[ $(jq -r .running "$f") == true ]]; then
         report OK "svc:$name" "$(jq -r .running_detail "$f")"

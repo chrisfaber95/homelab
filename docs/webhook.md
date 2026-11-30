@@ -45,4 +45,4 @@ install -m 600 -o homelab-webhook -g homelab-webhook /dev/stdin /etc/homelab/web
 systemctl restart homelab-webhook.service
 ```
 
-GitHub's webhook settings: content type `application/json`, the same secret, events `push` and `workflow_run`.
+`scripts/30-github-webhooks.sh` sets the hooks on GitHub for every repo in `config/repos.conf` (`docs/projects.md`). Settings it applies: content type `application/json`, the same secret, events `push` and `workflow_run`.

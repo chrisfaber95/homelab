@@ -164,6 +164,18 @@ Er is geen apart rollback-commando: wat draait is altijd een commit op `main`, o
   that the funnel config is exactly that one handler. Check by hand: `tailscale serve status --json` has one
   `AllowFunnel` key (`:443`) with one handler `/github-webhook`; `homelab-exposure` on the box reports it. Off: run
   `changes/0014-webhook-funnel/revert.sh`.
+- **Webhooks on GitHub (H-030):** `scripts/30-github-webhooks.sh` creates or updates the webhook on every repo in
+  `config/repos.conf` (a repo listed twice gets one): URL `https://<node>.ts.net/github-webhook` (from `tailscale status`),
+  content type `json`, the secret of `/etc/homelab/webhook-secret` (never printed or put in a command line), events
+  `push` and `workflow_run` (what the receiver accepts), active, SSL verification on. It reads each repo's hooks first and
+  only creates or patches when something differs, so a second run changes nothing; GitHub never returns a secret, so a
+  rotated secret is noticed through a hash in `/var/lib/homelab/github-webhooks.state` (root, 0600). Run:
+  `sudo bash /var/lib/homelab/repo/scripts/30-github-webhooks.sh`. Its `homelab-rerun` line lists `config/repos.conf`, so
+  after a merge that adds a repo `homelab-admin` runs it again and the new repo gets its hook (the very first run is a
+  baseline only, run it by hand once, after `changes/0013-webhook-secret`). Test: `tests/test_github_webhooks.py` (fake API).
+- **A second token for this**, never the deploy token: `/etc/homelab/github-webhook-token` (root, 0600, first line), a
+  fine-grained token on all repos in `config/repos.conf` with **Webhooks: Read and write** and **Metadata: Read-only**
+  (nothing else). The read-only deploy token above can't manage hooks (GitHub answers 403/404 and the script fails per repo).
 - The red-CI ntfy message uses `/etc/homelab/deploy-ntfy-token` (`changes/0012-deploy-ntfy-token`).
 
 ## claude-dashboard

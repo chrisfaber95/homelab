@@ -21,6 +21,10 @@ interface Edit {
   clients: Record<string, { switch: boolean; home_control: boolean }>;
 }
 
+/** Read the card again: called by the overview when its stream delivers state. */
+export const syncHome = (): void => refreshCard();
+let refreshCard: () => void = () => {};
+
 const note = (text: string): HTMLElement => el("p", { class: "note", text });
 
 async function post(path: string, body: Record<string, unknown>): Promise<{ ok: boolean; error: string }> {
@@ -88,13 +92,11 @@ export function homeCard(haLink: string | undefined): HTMLElement {
       : [note("Nothing on the card yet. Use Edit to tick items.")]));
   };
 
-  if (typeof EventSource !== "undefined") {
-    const es = new EventSource(`/api/home/events?client=${CLIENT}`);
-    es.addEventListener("state", (e) => render(JSON.parse((e as MessageEvent<string>).data) as HomeState));
-    es.addEventListener("error", () => { /* EventSource reconnects by itself; the next state event refreshes the card */ });
-  } else {
-    void getJson<HomeState>(`/api/home/state?client=${CLIENT}`).then(render);
-  }
+  // The card is on the overview, whose one stream (src/stream.ts: a tab holds one) is the live list. So the card is
+  // read again whenever that stream delivers state (on every connect and change) instead of having its own stream; the
+  // backend has no home state in the overview stream yet, so a light switched elsewhere shows at the next such event.
+  refreshCard = (): void => { void getJson<HomeState>(`/api/home/state?client=${CLIENT}`).then(render).catch(() => { /* the next event retries */ }); };
+  refreshCard();
 
   // Edit mode: everything Home Assistant knows of the five kinds, by area, with the two ticks; and the switches.
   const tick = (label: string, on: boolean, change: (v: boolean) => Promise<void>): HTMLElement => {

@@ -1,10 +1,10 @@
 // The task page ("/task/<id>"): the task, its derived facts, the forms that apply and the live log.
-// Data from GET /api/tasks/<id>; the log keeps polling GET /api/log/t<id> (no server-sent events).
+// Data from GET /api/tasks/<id>; the log is pushed on GET /api/stream/log/t<id>, and the page is drawn again when it is done.
 import { csrfToken, getJson } from "../api/client";
 import type { components } from "../api/schema";
 import { el, type Child } from "../dom";
 import { LogView } from "../log";
-import { postFormEl, reloadWhile, taskRow } from "./tasks";
+import { postFormEl, taskRow } from "./tasks";
 
 type TaskDetail = components["schemas"]["TaskDetail"];
 
@@ -89,7 +89,7 @@ export async function renderTask(main: HTMLElement, id: string): Promise<TaskDet
   const log = el("div", { class: "log", role: "log", "data-key": `t${t.id}` });
   parts.push(el("h2", { text: "Log" }), log);
   main.replaceChildren(...parts.filter((p): p is Node | string => Boolean(p)));
-  new LogView(`t${t.id}`, log).start();
-  reloadWhile(t.refresh);
+  // A task that is still active ends its log with `done`: draw the page again so it shows the final state (no reload).
+  new LogView(`t${t.id}`, log, t.refresh ? () => void renderTask(main, id) : undefined).start();
   return t;
 }

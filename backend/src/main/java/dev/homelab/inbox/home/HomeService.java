@@ -179,7 +179,9 @@ public class HomeService {
         try {
             states = ha.states();
         } catch (Unreachable e) {
-            return new Result(200, new LinkedHashMap<>(Map.of("reachable", false, "areas", List.of(), "missing", List.of())));
+            Map<String, Object> down = new LinkedHashMap<>(Map.of("reachable", false, "areas", List.of(), "missing", List.of()));
+            down.put("clients", clientSwitches());
+            return new Result(200, down);
         }
         Map<String, String> area = areas(true);
         Map<String, List<Map<String, Object>>> byArea = new TreeMap<>();
@@ -215,7 +217,19 @@ public class HomeService {
         body.put("areas", areaList);
         body.put("missing", missing);
         body.put("home_control", policy.homeControl(client));
+        body.put("clients", clientSwitches());
         return new Result(200, body);
+    }
+
+    /** Per client (kitt, homelab, discord) the runtime switch and whether its home control is on, for the switches on the homelab page. */
+    private Map<String, Object> clientSwitches() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String c : List.of("kitt", "homelab", "discord")) {
+            if (policy.known(c)) {
+                out.put(c, new LinkedHashMap<>(Map.of("switch", store.switchOn(c), "home_control", policy.homeControl(c))));
+            }
+        }
+        return out;
     }
 
     /** Ticks or unticks an item. Only the five kinds, and only items Home Assistant knows (unticking always works). */

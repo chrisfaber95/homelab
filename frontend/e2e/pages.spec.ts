@@ -3,11 +3,11 @@
 // pixels, so a deliberate layout change does not break them. The API is mocked with fixtures (fixtures.ts) and the
 // clock is pinned.
 import { expect, test, type Page } from "@playwright/test";
-import { API, LOG, NOW } from "./fixtures";
+import { API, HOME_STATE, LOG, NOW } from "./fixtures";
 
 // `heading` is the expected h1 (a string is an exact name, a RegExp a match).
 const PAGES: { name: string; path: string; heading: string | RegExp; sections?: string[] }[] = [
-  { name: "overview", path: "/", heading: /\S/, sections: ["Jobs", "Services", "Health"] },
+  { name: "overview", path: "/", heading: /\S/, sections: ["Jobs", "Services", "Health", "Home"] },
   { name: "jobs", path: "/jobs", heading: "Jobs" },
   { name: "tasks", path: "/taken", heading: "Tasks" },
   { name: "briefs", path: "/briefs", heading: "Briefs" },
@@ -24,6 +24,9 @@ async function mockApi(page: Page): Promise<string[]> {
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/api/log/")) return route.fulfill({ json: LOG });
+    if (url.pathname === "/api/home/events") {
+      return route.fulfill({ contentType: "text/event-stream", body: `event: state\ndata: ${JSON.stringify(HOME_STATE)}\n\n` });
+    }
     const body = API[url.pathname];
     if (body === undefined) {
       unmocked.push(url.pathname);

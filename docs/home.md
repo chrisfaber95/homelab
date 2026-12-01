@@ -58,10 +58,14 @@ No confirm is asked (Chris's choice of 2026-11-13); the per-client switch is the
   devices), `items` (per item its state, area, `card` tick; lights also `supports_brightness`, `supports_colour`,
   `brightness`, `rgb`; sensors `unit`) and `home_control` for that client.
 - `GET /api/home/events?client=<name>`: the same as server-sent events (`event: state`): one at once, then one on every
-  change. The backend asks Home Assistant for the states every `HOME_POLL_MS` (1000 ms) while at least one client listens
-  and pushes the difference, so a change made in Home Assistant's page, the phone app or the f1-dashboard reaches a client
-  within about 1.5 s (poll plus request) and clients need no polling or reload. After an action from a client the state is
-  pushed at once. Nobody listening: no polling.
+  change. Nothing polls: while at least one client listens, the backend holds one websocket to Home Assistant
+  (`/api/websocket`, authenticated with the home token, subscribed to `state_changed`). When a ticked item changes it
+  re-reads the states (events for other items are ignored; bursts are merged within 100 ms) and pushes the result, so a
+  change made in Home Assistant's page, the phone app or the f1-dashboard reaches clients in well under a second and
+  clients need no polling or reload. After an action from a client the state is pushed at once. After every
+  (re)connect the state is re-read, so nothing is lost; if the websocket drops, clients are told (`reachable: false` when
+  Home Assistant is down) and the backend reconnects with a pause of 2 s growing to 30 s. When the last client leaves, the
+  websocket is closed.
 - Home Assistant down: `reachable: false`, no items, and the rest of the backend works as before.
 
 ## Clients and home control

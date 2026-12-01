@@ -7,9 +7,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -30,7 +27,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>{@code GET /api/home/state?client=} the ticked items and the header (reachable, lights on, unavailable).</li>
  *   <li>{@code GET /api/home/events?client=} the same as server-sent events: one {@code state} event at once and one
- *       whenever something changes in Home Assistant (checked every {@code HOME_POLL_MS}, 1 s; only while someone listens).</li>
+ *       whenever Home Assistant reports a change of a ticked item (its websocket, {@link HaEvents}; open only while
+ *       someone listens, no polling).</li>
  *   <li>{@code GET /api/home/items?client=} edit mode: everything pickable by area, with the ticks and the missing items.</li>
  *   <li>{@code POST /api/home/pick} {@code {client, item, shown, card}}.</li>
  *   <li>{@code POST /api/home/action} {@code {client, item, action, value | rgb}}.</li>
@@ -45,16 +43,15 @@ public class HomeController {
     private record Listener(String client, SseEmitter emitter) {}
 
     private final HomeService service;
-    private final Settings settings;
     private final JsonMapper json;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
-    private ScheduledExecutorService poller;
+    private final HaEvents events;
     private String last = "";
 
-    public HomeController(HomeService service, Settings settings, JsonMapper json) {
+    public HomeController(HomeService service, Settings settings, JsonMapper json, HomeStoreHolder store) {
         this.service = service;
-        this.settings = settings;
         this.json = json;
+        this.events = new HaEvents(settings, json, id -> store.get().picked().containsKey(id), () -> push(false));
     }
 
     private ResponseEntity<Object> answer(Result r) {
@@ -104,34 +101,30 @@ public class HomeController {
             return emitter;
         }
         Listener l = new Listener(client, emitter);
-        emitter.onCompletion(() -> listeners.remove(l));
-        emitter.onTimeout(() -> listeners.remove(l));
-        emitter.onError(e -> listeners.remove(l));
+        emitter.onCompletion(() -> left(l));
+        emitter.onTimeout(() -> left(l));
+        emitter.onError(e -> left(l));
         emitter.send(SseEmitter.event().name("state").data(json.writeValueAsString(first.body())));
         listeners.add(l);
-        startPoller();
+        events.start();
         return emitter;
     }
 
-    private synchronized void startPoller() {
-        if (poller == null) {
-            poller = Executors.newSingleThreadScheduledExecutor(r -> {
-                Thread t = new Thread(r, "home-poller");
-                t.setDaemon(true);
-                return t;
-            });
-            poller.scheduleWithFixedDelay(() -> tick(false), settings.homePollMs(), settings.homePollMs(), TimeUnit.MILLISECONDS);
+    private void left(Listener l) {
+        listeners.remove(l);
+        if (listeners.isEmpty()) {
+            events.stop();  // nobody listens: no websocket to Home Assistant either
         }
     }
 
     private void refreshSoon() {
-        if (poller != null && !listeners.isEmpty()) {
-            poller.execute(() -> tick(true));
+        if (!listeners.isEmpty()) {
+            push(true);
         }
     }
 
-    /** Asks for the state; sends it to every listener when it changed (or when {@code force}). */
-    synchronized void tick(boolean force) {
+    /** Reads the state; sends it to every listener when it changed (or when {@code force}). */
+    synchronized void push(boolean force) {
         if (listeners.isEmpty()) {
             return;
         }
@@ -157,9 +150,7 @@ public class HomeController {
 
     @PreDestroy
     void stop() {
-        if (poller != null) {
-            poller.shutdownNow();
-        }
+        events.shutdown();
         listeners.forEach(l -> l.emitter().complete());
     }
 }

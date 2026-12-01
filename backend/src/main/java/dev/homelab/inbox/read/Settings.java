@@ -211,11 +211,6 @@ public class Settings {
         return Path.of(env.getOrDefault("HOME_DIR", runnerHome().resolve("home").toString()));
     }
 
-    /** How often the home module asks Home Assistant for changes while a client listens (ms). */
-    public int homePollMs() {
-        return Math.max(100, confInt("HOME_POLL_MS", 1000));
-    }
-
     public String searchUrl() {
         return stripSlash(conf("SEARCH_URL", "http://127.0.0.1:8019"));
     }

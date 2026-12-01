@@ -260,11 +260,10 @@ Other keys under `/api/log/` are 404 `{"error": "Not found."}`; a `from` that is
 `backend/src/main/java/dev/homelab/inbox/read/`; it is a port of `overview.py`, the log branch of `server.py`, `forge.py`
 (read half) and `jobs.parse_job`/`Cron`, with the same Dutch sentences.
 
-**Where it reads (and why SQLite, not PostgreSQL).** The PostgreSQL `inbox` database is a one-off import and nothing writes to it
-yet, so reading it would show stale running tasks, runs and logs. `InboxDb` is therefore a bridge: each table's queries move to
-PostgreSQL when that table's writer moves to Java (M4, H-026), and the class goes when the last one has. No store is switched: Python is still the only writer of every table, so Java reads **the live files of
-the Python inbox, read-only**, not the PostgreSQL copy (that one is a one-off import and is stale as soon as Python writes).
-`inbox.db` is opened with sqlite-jdbc read-only (`InboxDb`), `logs/`, `jobs-repo/jobs/*.md`, `repos/homelab/skills/`,
+**Where it reads.** Tasks, job runs and skill proposals come from the PostgreSQL `inbox` database (`InboxDb`, over the datasource of the
+conversation store), where the Java inbox has written them since the cut-over. The old SQLite `inbox.db` is frozen and is not read any more
+(reading it left "Running now" empty); `LiveFromPostgresTest` fails if `/api/live` reads tasks from it. If the database is unreachable the
+read routes answer with an error instead of an empty list. The files `logs/`, `jobs-repo/jobs/*.md`, `repos/homelab/skills/`,
 `new-repos.json`, the monitor and deploy state, `changes.jsonl` and `backup.json` are read from the same paths as Python,
 and forge (`FORGE_URL`) and the LLM helper (`LLM_URL`) are asked over HTTP with the same timeouts. Settings come from the installed
 `*.conf` files (`INBOX_CONFIG_DIR`, set in the unit, default `/usr/local/lib/homelab/config`) with the same environment overrides.
@@ -316,7 +315,7 @@ the same words as Python's. The code is in `read/` (`MemoryReader`, `SkillsServi
 
 **Where it reads.** Like M1, from the live files of the Python inbox, read-only, not from PostgreSQL (nothing writes there yet): the
 `memory-repo` clone (`<RUNNER_HOME>/memory-repo`, the `memory` branch of `DATA_REPO`) on each request, where Python keeps the entries in memory
-between writes; `repos/homelab/skills/`; the job files for the `jobs` of a skill; and `skill_prs` in `inbox.db` through `InboxDb`. Differences
+between writes; `repos/homelab/skills/`; the job files for the `jobs` of a skill; and `skill_prs` from PostgreSQL through `InboxDb`. Differences
 that are known and not bugs: Java sees a change of the clone as soon as the files are written, Python after its reload (a few ms to seconds
 later, once a write finished); a hand-edited front matter with an unquoted date **and time** with a `T` is shown as written, Python shows
 `datetime` with a space (a plain date, and the quoted values the inbox writes, are the same).

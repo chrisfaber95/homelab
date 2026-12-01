@@ -104,10 +104,6 @@ public class Settings {
         return env.get(key);
     }
 
-    public Path inboxDb() {
-        return runnerHome().resolve("inbox.db");
-    }
-
     public Path logsDir() {
         return runnerHome().resolve("logs");
     }

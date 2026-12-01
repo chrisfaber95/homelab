@@ -21,9 +21,10 @@ individually checkable and tickable.
 ## Live updates: push, not polling
 
 Chris's choice (2026-12-01): when code needs to show or react to changing data (status, progress, logs, chat,
-dashboards), push it to the client over a WebSocket instead of polling with a timer or repeated requests.
+dashboards), push it to the client over server-sent events (SSE) instead of polling with a timer or repeated requests. Use a
+WebSocket only when the client also needs to send a live stream (for example an interactive terminal).
 
-- Use the WebSocket setup the repo already has (search for it first) before adding a new one.
+- Use the SSE or WebSocket setup the repo already has (search for it first) before adding a new one.
 - Polling only when push is impossible: an external API without push/webhooks, or a one-off wait in a script or
   test. Then say why in a comment and in the PR description.
 - Reconnect with backoff on the client, and send the current state on (re)connect so nothing is missed.

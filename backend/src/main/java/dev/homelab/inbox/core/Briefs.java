@@ -1,5 +1,6 @@
 package dev.homelab.inbox.core;
 
+import dev.homelab.inbox.push.ChangeBus;
 import dev.homelab.inbox.core.BriefParsing.Brief;
 import dev.homelab.inbox.core.Effects.BriefGitHub;
 import dev.homelab.inbox.core.Effects.NewRepos;
@@ -44,6 +45,7 @@ public class Briefs {
     private final Settings settings;
     private final Clock clock;
 
+    private ChangeBus changes = ChangeBus.NONE;
     private Instant loadedAt;
     private List<Brief> cached = List.of();
 
@@ -113,6 +115,11 @@ public class Briefs {
         return store.builds(briefId).stream().filter(b -> !buildLeftNothing(b)).findFirst();
     }
 
+    /** Where a status change says so (the push streams listen); none until the service wires it. */
+    public void changes(ChangeBus changes) {
+        this.changes = changes;
+    }
+
     /** Approve or park a draft: commit the new status to main of the product repo. */
     public synchronized void setStatus(String briefId, String status, String why) {
         Brief b = byId(briefId, Duration.ZERO).orElse(null);
@@ -121,6 +128,7 @@ public class Briefs {
         }
         product.commitToMain(b.path(), BriefParsing.withStatus(b.text(), status), briefId + ": " + status + " (" + why + ")");
         forget();
+        changes.publish(ChangeBus.Kind.BRIEF, briefId);
     }
 
     /** Approving a brief for a new project adds its repo to the inbox's list. */

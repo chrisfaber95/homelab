@@ -598,7 +598,7 @@ export interface paths {
         };
         /**
          * What runs now ("Running now") and the activity sentence
-         * @description Polled by the page every few seconds. Content type is plain `application/json` (no charset).
+         * @description The current list, once. The same data is pushed on `GET /api/stream/overview`. Content type is plain `application/json` (no charset).
          */
         get: {
             parameters: {
@@ -784,6 +784,208 @@ export interface paths {
                 403: components["responses"]["ApiForbidden"];
                 404: components["responses"]["ApiNotFound"];
                 502: components["responses"]["ForgeUnreachable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/log/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of the log of a task (t<id>) or a job run (r<id>)
+         * @description Server-sent events that carry the same log as `GET /api/log/{key}`, pushed. Same access as the task page: the tailnet owner
+         *     only (403 `{"error": ...}` otherwise, nothing is streamed).
+         *
+         *     Events (the `id` of every event is the line count after it, so it is also the resume position):
+         *
+         *     - `lines`: `{"lines": [LogLine, ...], "next": <int>}`. New lines, in order, at most 500 per event.
+         *     - `done`: `{"next": <int>, "done": true, "detail": <task or run page data, or null>}`. The task or run is finished
+         *       and every line has been sent; the stream is then closed by the server and the client must not reconnect.
+         *     - `error`: `{"error": "..."}` when the log could not be read; the stream is closed.
+         *
+         *     On connect the stream sends every line from the resume position at once (all lines on a first connect), then each
+         *     new line as it is written, then `done`. After a dropped connection the client sets `Last-Event-ID` to the `id` of
+         *     the last event it got (a browser's `EventSource` does this by itself; `?from=<n>` does the same for a client
+         *     that cannot set the header) and receives exactly the lines after it: none twice, none missing. A task that
+         *     already finished sends its lines (after the resume position) and `done` at once. Only `t<digits>` and
+         *     `r<digits>` keys exist; forge's log (`f1`) is not pushed (404).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description same as Last-Event-ID; the header wins */
+                    from?: number;
+                };
+                header?: {
+                    /** @description id of the last event received; the line to resume from */
+                    "Last-Event-ID"?: number;
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                /** @description `Last-Event-ID` is not a number. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["ApiForbidden"];
+                404: components["responses"]["ApiNotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of the overview's live list ("Running now" and the activity sentence)
+         * @description Server-sent events that carry the data of `GET /api/live`, pushed. Access as the overview page. One `state` event with the
+         *     body of `GET /api/live` (`items`, `queued`, `activity`) at once on connect, and another whenever a task or job run
+         *     is created or changes, or a job file changes, and the data differs from the last event. No `id`: after a
+         *     reconnect the first event is the current state.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                403: components["responses"]["ApiForbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of the tasks page
+         * @description Server-sent events for the Tasks page. Access as the page. One `state` event with the body of `GET /api/tasks` at
+         *     once on connect, and another whenever a task is created or changes status (or any other column) and the data
+         *     differs from the last event. After a reconnect the first event is the current state.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                403: components["responses"]["ApiForbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of the jobs page (jobs, runs and job drafts)
+         * @description Server-sent events for the Jobs page. Access as the page. One `state` event with the body of `GET /api/jobs-page` at
+         *     once on connect, and another whenever a job run, a job draft (also when it becomes ready or failed), a job file
+         *     or a task changes and the data differs from the last event. After a reconnect the first event is the current state.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                403: components["responses"]["ApiForbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/briefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of the briefs page (brief status and builds)
+         * @description Server-sent events for the Briefs page. Access as the page. One `state` event with the body of `GET /api/briefs` at
+         *     once on connect, and another whenever a brief changes status through the inbox, or a task (a build and its tasks)
+         *     changes, and the data differs from the last event. After a reconnect the first event is the current state.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                403: components["responses"]["ApiForbidden"];
             };
         };
         put?: never;
@@ -1187,8 +1389,8 @@ export interface paths {
          * What the task page (/task/<id>) renders, as JSON, with the log so far
          * @description Added for the page port (H-022 F10). Matched on `url.path`. Unknown id: 404 `{"error": "Not found."}`.
          *     `actions` says which forms the page shows (answer, cancel, retry, accept, attended); the POSTs stay the form
-         *     routes of `/task/{id}/{action}`. `log` holds the first 2000 lines and `next`; the page keeps polling
-         *     `GET /api/log/t<id>?from=<next>` until `done` (no server-sent events).
+         *     routes of `/task/{id}/{action}`. `log` holds the first 2000 lines and `next`; the lines after that, and the
+         *     final state, are pushed on `GET /api/stream/log/t<id>` (resume from `next` with `Last-Event-ID`).
          */
         get: {
             parameters: {
@@ -3948,6 +4150,20 @@ export interface components {
             };
             content: {
                 "text/html; charset=utf-8": string;
+            };
+        };
+        /**
+         * @description A server-sent event stream (`text/event-stream`). The connection stays open; every event has a name and a JSON
+         *     `data` line, and a `:keep-alive` comment line goes down every stream every 10 s (see `docs/dashboard.md`, "Push
+         *     streams"). The server sends nothing on a timer but the comment: events come from the changes themselves.
+         */
+        SseStream: {
+            headers: {
+                "Cache-Control"?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "text/event-stream": string;
             };
         };
         /** @description Caller is not the tailnet owner or comes from the box itself: `{"error": "Only from your own devices on the tailnet."}`. */

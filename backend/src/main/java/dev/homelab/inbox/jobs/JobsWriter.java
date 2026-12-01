@@ -1,5 +1,6 @@
 package dev.homelab.inbox.jobs;
 
+import dev.homelab.inbox.push.ChangeBus;
 import dev.homelab.inbox.read.Jobs;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,10 +37,17 @@ public class JobsWriter {
 
     private final JobsRepo repo;
     private final Jobs jobs;
+    private ChangeBus changes = ChangeBus.NONE;
 
     public JobsWriter(JobsRepo repo, Jobs jobs) {
         this.repo = repo;
         this.jobs = jobs;
+    }
+
+    /** Where a saved, paused or deleted job says so (the push streams listen); wired by Spring. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void changes(ChangeBus changes) {
+        this.changes = changes;
     }
 
     private static void checkName(String name) {
@@ -66,7 +74,11 @@ public class JobsWriter {
                 throw new Refused(400, String.valueOf(e.getMessage()));
             }
         }
-        return repo.update(name, current -> text, message);
+        boolean changed = repo.update(name, current -> text, message);
+        if (changed) {
+            changes.publish(ChangeBus.Kind.JOB, name);
+        }
+        return changed;
     }
 
     /** {@code set_paused}: the header without its {@code paused:} lines, plus {@code paused: true} when pausing. */
@@ -90,7 +102,7 @@ public class JobsWriter {
     public boolean pause(String name, boolean paused, String message) {
         checkName(name);
         message(message);
-        return repo.update(name, current -> {
+        boolean changed = repo.update(name, current -> {
             if (current == null) {
                 throw new Refused(404, "Not found.");
             }
@@ -101,5 +113,9 @@ public class JobsWriter {
             }
             return setPaused(current, paused);
         }, message);
+        if (changed) {
+            changes.publish(ChangeBus.Kind.JOB, name);
+        }
+        return changed;
     }
 }

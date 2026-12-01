@@ -34,6 +34,11 @@ const brief = (id: string, title: string, status: string, actions: string[], bui
   id, title, status, priority: "should", repos: ["homelab"], project: "homelab", path: `homelab/${id}.md`, build, actions,
 });
 
+const homeState = {
+  reachable: true, lights_on: 1, unavailable: [], home_control: true,
+  items: [{ id: "light.desk", name: "Desk", kind: "light", area: "Office", card: true, state: "on", available: true, on: true }],
+};
+
 const overview = {
   status: { sentence: "All fine, one task is running.", class: "ok", at: NOW, timezone: "Europe/Amsterdam", activity: "Claude is working on inbox #274" },
   live: {
@@ -87,11 +92,20 @@ const memory = {
   ],
 };
 
+export const HOME_STATE = homeState;
+
 export const API: Record<string, unknown> = {
   "/api/session": { csrf_token: "test-token" },
   "/api/overview": overview,
   "/api/live": { ...overview.live, activity: overview.status.activity },
   "/api/forge": { running: false },
+  "/api/home/state": homeState,
+  "/api/home/items": {
+    reachable: true, home_control: true, missing: [],
+    areas: [{ area: "Office", items: [{ id: "light.desk", name: "Desk", kind: "light", shown: true, card: true }] }],
+    clients: { kitt: { switch: true, home_control: true }, homelab: { switch: true, home_control: true },
+      discord: { switch: false, home_control: false } },
+  },
   "/api/jobs-page": {
     claude_runs_today: 2, claude_cap: 5, timezone: "Europe/Amsterdam", refresh: false,
     drafts: [{ id: 7, status: "ready", request: "Every Monday, summarise the week" }],

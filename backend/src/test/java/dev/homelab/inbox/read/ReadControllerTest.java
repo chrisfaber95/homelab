@@ -2,6 +2,7 @@ package dev.homelab.inbox.read;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.homelab.inbox.core.CoreFixture;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -41,6 +42,20 @@ class ReadControllerTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("inbox.config-dir", DIR::toString);
+        r.add("spring.datasource.url", () -> {
+            try {
+                return CoreFixture.url();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        r.add("spring.datasource.username", () -> {
+            try {
+                return CoreFixture.user();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
     }
 
     @Value("${local.server.port}")

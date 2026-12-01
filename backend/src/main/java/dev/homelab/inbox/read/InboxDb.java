@@ -1,7 +1,6 @@
 package dev.homelab.inbox.read;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import dev.homelab.inbox.conversation.ConversationDb;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -12,36 +11,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
-import org.sqlite.SQLiteConfig;
 
 /**
- * Read-only access to the Python inbox's {@code inbox.db} (H-024 M1). Why SQLite when the target is PostgreSQL: the
- * PostgreSQL {@code inbox} database is only a one-off import (B5) and nothing writes to it yet; the queue, job runs and
- * switches that these routes show are still written by the Python inbox into SQLite. Reading PostgreSQL now would show
- * stale "Nu bezig" and log state. This class is a bridge: when the owning store moves to Java (M4 conversation and
- * {@code kv}, H-026 tasks and job runs) the matching queries here are replaced by PostgreSQL repositories, and this
- * class goes away with the last one. The connection is opened read-only with a busy timeout, one per query, and nothing here
- * can write. A missing file or a missing table reads as "no rows", as an empty inbox would.
+ * Read-only access to the PostgreSQL {@code inbox} database for the overview, live and log reads. Tasks, job runs and
+ * skill proposals have been written there since the H-028 cut-over; the old SQLite {@code inbox.db} is frozen and must
+ * not be read (it made "Running now" empty). One short connection per query, over the same datasource as the
+ * conversation store; nothing here writes. When the database is unreachable the call throws
+ * {@link ConversationDb.Unavailable} (the route answers with an error) instead of showing an empty inbox.
  */
 @Component
 public class InboxDb {
 
-    private final Settings settings;
+    private final ConversationDb db;
 
-    public InboxDb(Settings settings) {
-        this.settings = settings;
+    public InboxDb(ConversationDb db) {
+        this.db = db;
     }
 
     public List<Map<String, Object>> query(String sql, Object... args) {
-        Path file = settings.inboxDb();
-        if (!Files.isRegularFile(file)) {
-            return List.of();
-        }
-        SQLiteConfig config = new SQLiteConfig();
-        config.setReadOnly(true);
-        config.setBusyTimeout(10_000);
-        try (Connection c = config.createConnection("jdbc:sqlite:" + file);
-                PreparedStatement st = c.prepareStatement(sql)) {
+        try (Connection c = db.open(); PreparedStatement st = c.prepareStatement(sql)) {
             for (int i = 0; i < args.length; i++) {
                 st.setObject(i + 1, args[i]);
             }
@@ -58,10 +46,7 @@ public class InboxDb {
                 return rows;
             }
         } catch (SQLException e) {
-            if (String.valueOf(e.getMessage()).contains("no such table")) {
-                return List.of();
-            }
-            throw new IllegalStateException("cannot read " + file + ": " + e.getMessage(), e);
+            throw new IllegalStateException("cannot read the inbox database: " + e.getMessage(), e);
         }
     }
 

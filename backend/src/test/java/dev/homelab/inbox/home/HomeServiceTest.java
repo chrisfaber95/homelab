@@ -193,6 +193,14 @@ class HomeServiceTest {
     }
 
     @Test
+    void editModeReportsTheSwitchOfEveryClient() {
+        service.setSwitch("discord", false);
+        var clients = (java.util.Map<?, ?>) service.items("homelab").body().get("clients");
+        assertThat(clients.get("discord").toString()).contains("switch=false", "home_control=false");
+        assertThat(clients.get("kitt").toString()).contains("switch=true");
+    }
+
+    @Test
     void theStateHasTheHeaderAndTheCapabilities() {
         service.pick("kitt", "light.desk", true, true);
         service.pick("kitt", "light.plain", true, false);

@@ -25,7 +25,11 @@ public class ChangeBus {
         /** A brief changed status on main of the product repo; the key is the brief id. */
         BRIEF,
         /** A line was appended to a task or run log; the key is the log key ({@code t12}, {@code r7}). */
-        LOG
+        LOG,
+        /** A conversation entry was appended; the key is the entry id. */
+        ENTRY,
+        /** A client switch ({@code discord}, {@code discord_approvals}, {@code kitt}) was set; the key is its name. */
+        SWITCH
     }
 
     public record Change(Kind kind, String key) {}

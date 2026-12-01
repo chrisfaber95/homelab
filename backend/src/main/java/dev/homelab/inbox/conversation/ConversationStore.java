@@ -61,9 +61,17 @@ public class ConversationStore {
     private final ConversationDb db;
     private final Clients clients;
 
+    private dev.homelab.inbox.push.ChangeBus changes = dev.homelab.inbox.push.ChangeBus.NONE;
+
     public ConversationStore(ConversationDb db, Clients clients) {
         this.db = db;
         this.clients = clients;
+    }
+
+    /** Where an appended entry and a switch change are announced to the push streams (H-031). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void changes(dev.homelab.inbox.push.ChangeBus changes) {
+        this.changes = changes;
     }
 
     public static String scrub(String text) {
@@ -129,10 +137,14 @@ public class ConversationStore {
             ps.setString(5, clean);
             ps.setString(6, link == null || link.isEmpty() ? null : scrub(link));
             ps.setString(7, ref);
+            Map<String, Object> entry;
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return row(rs);
+                entry = row(rs);
             }
+            c.close();  // the row is visible to a reader before the stream is told
+            changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.ENTRY, entry.get("id"));
+            return entry;
         } catch (SQLException e) {
             throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
         }
@@ -199,6 +211,18 @@ public class ConversationStore {
             ps.setString(1, "switch:" + name);
             ps.setString(2, on ? "on" : "off");
             ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+        }
+        changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.SWITCH, name);
+    }
+
+    /** The id of the newest entry, 0 when there is none. */
+    public long lastId() {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT COALESCE(MAX(id), 0) FROM conversation");
+             ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getLong(1);
         } catch (SQLException e) {
             throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
         }

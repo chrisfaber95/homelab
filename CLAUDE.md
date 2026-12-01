@@ -127,3 +127,6 @@ Added for the inbox split (plan: `docs/architecture/inbox-split.md`):
 Added for brief H-019 (Home: a Home Assistant front in kitt, the homelab page and chat):
 - `home-actions` (skill, written for H-019): the picked list, the fixed set of home actions, per-client permission and off-switch, the Home Assistant token in `/etc/homelab`, and what is logged.
 - `home-chat-intent` (skill, written for H-019): how the local model turns a chat message into one allowed home action, asking when unsure, and the test phrases.
+
+Added for brief H-031 (push live data instead of polling):
+- `live-updates` (skill, written for H-031): server-sent events: one stream per tab, current state on (re)connect, backoff, dead connections, resume without gaps, access checks, testing against the e2e mock.

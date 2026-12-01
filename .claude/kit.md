@@ -1,6 +1,6 @@
 # Build kit
 
-Items added by the build setup for briefs H-012, H-016 and H-017. A later setup overwrites an item only if it has the same source.
+Items added by the build setup for briefs H-012, H-016, H-017 and H-031. A later setup overwrites an item only if it has the same source.
 
 | Name | Type | Source | Ref | Brief |
 |---|---|---|---|---|
@@ -34,3 +34,4 @@ Items added by the build setup for briefs H-012, H-016 and H-017. A later setup 
 | frontend-developer | agent | written for the inbox split | - | task 167 |
 | architect | agent | written for the inbox split | - | task 167 |
 | api-database-engineer | agent | written for the inbox split | - | task 167 |
+| live-updates | skill | written for H-031 | - | H-031 |

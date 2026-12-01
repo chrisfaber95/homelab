@@ -65,6 +65,19 @@ read. `start_task` lets a task be started from the chat; `tasks_per_day` caps ta
 - Switch Kitt off on the homelab page: every door call except the state is refused, the state says `enabled: false`,
   and the app shows it is disconnected.
 
+## Home
+
+Kitt's Home screen (H-019) talks to the box's home service (`docs/home.md`) on the same loopback address as the rest of the
+door (`KITT_BOX_URL`), and names itself `kitt` (`KITT_CLIENT_ID`). The unit has no new variable, no Home Assistant token
+and no new port: Home Assistant is reached only by the inbox, with its own token in `/etc/homelab/home-token`.
+
+The picked list is kept by the box (`/var/lib/homelab-inbox/home/picked.json`). The unit has no `StateDirectory`, only a
+`RuntimeDirectory` for `HOME`, so wiping and redeploying kitt (`homelab-app-kitt`) removes nothing about the home: Home
+shows the same items afterwards. Home control for kitt is the `home` flag of client `kitt` in `config/clients.json` and the
+switch on the homelab page (`docs/home.md`).
+
+The door's `/api/home/*` routes for kitt are not part of this wiring; until they exist, Home shows "unreachable".
+
 ## After a rebuild
 
 Merge, then `18-projects.sh` installs the unit and `21-inbox.sh` the inbox (both run by `homelab-admin` after a merge,

@@ -196,6 +196,26 @@ public class Settings {
         return stripSlash(conf("FORGE_URL", "http://100.85.70.34:8120"));
     }
 
+    /** Home Assistant (H-008), the tailnet address it is published on. Only the home module talks to it (H-019). */
+    public String homeUrl() {
+        return stripSlash(conf("HOME_URL", "http://100.85.70.34:8110"));
+    }
+
+    /** The long-lived Home Assistant token of the home feature: its own, not the f1-dashboard's. */
+    public Path homeTokenFile() {
+        return Path.of(env.getOrDefault("HOME_TOKEN_FILE", conf("HOME_TOKEN_FILE", "/etc/homelab/home-token")));
+    }
+
+    /** Where the home module keeps the picked list, the runtime switches and the action log. */
+    public Path homeDir() {
+        return Path.of(env.getOrDefault("HOME_DIR", runnerHome().resolve("home").toString()));
+    }
+
+    /** How often the home module asks Home Assistant for changes while a client listens (ms). */
+    public int homePollMs() {
+        return Math.max(100, confInt("HOME_POLL_MS", 1000));
+    }
+
     public String searchUrl() {
         return stripSlash(conf("SEARCH_URL", "http://127.0.0.1:8019"));
     }

@@ -1,0 +1,90 @@
+# Home service (H-019)
+
+The home module of the inbox backend (`backend/src/main/java/dev/homelab/inbox/home/`) is the only place that talks to
+Home Assistant (H-008) for the home feature. The homelab page, kitt and the conversation (kitt chat, Discord) all go
+through it. It adds **no listening port**: the API is served by the existing backend, behind the same front door as every
+other route. Home Assistant itself gets no new way in; the backend only calls it on its tailnet address (`HOME_URL`).
+
+## The Home Assistant token
+
+The module has its **own** long-lived token, separate from the f1-dashboard's (`/etc/homelab/ha-token`).
+
+1. Open Home Assistant (`http://homelab:8110`) and click your user (bottom left) > **Security**.
+2. Under **Long-lived access tokens** choose **Create token**, name it `homelab-home` and copy it (it is shown once).
+3. On the box, as root, write it without echoing it, owned by the backend's account (`inbox-runner`), mode 600:
+
+   ```
+   install -m 600 -o inbox-runner -g inbox-runner /dev/null /etc/homelab/home-token
+   read -rs T && printf '%s' "$T" > /etc/homelab/home-token; unset T
+   ```
+4. No restart is needed: the file is read on every call. `HOME_TOKEN_FILE` (env) moves it; `HOME_URL` in
+   `config/inbox.conf` is Home Assistant's address.
+
+The token stays in that file. It goes only into the `Authorization` header of the call to Home Assistant; it is never
+logged, returned to a client, put in the repo or the conversation. To rotate it, delete the token in Home Assistant,
+create a new one and overwrite the file. A missing or refused token shows as "unreachable".
+
+## The picked list
+
+Chris picks what the clients may use. The box keeps the list (`/var/lib/homelab-inbox/home/picked.json`), not kitt: a
+wiped kitt shows the same items. Per item two ticks: **shown** (it appears in clients and can be acted on) and **on the
+card** (it also appears on the homelab page's card; it implies shown).
+
+- Kinds: `light`, `switch`, `scene`, `automation`, `sensor`. Locks, alarm panels, garage doors, covers and cameras are
+  never listed and cannot be ticked.
+- Edit mode = `GET /api/home/items`: everything Home Assistant knows of those kinds, by area, with the ticks.
+  A ticked item that Home Assistant no longer knows is listed under `missing` there and **nowhere else** (not in the
+  state, not on the card). Its tick stays, so it returns when Home Assistant knows it again.
+- Tick or untick with `POST /api/home/pick` `{client, item, shown, card}`.
+
+## Allowed actions
+
+`POST /api/home/action` `{client, item, action, value | rgb}`; only on ticked items, and nothing else exists:
+
+| Kind | Actions |
+|---|---|
+| light, switch | `on`, `off` |
+| light | `brightness` (`value` 0 to 100), `colour` (`rgb` `[r,g,b]`, 0 to 255), only if the light supports them |
+| scene | `start` |
+| automation | `on`, `off`, `run` (run now) |
+| sensor | read only |
+
+Anything else, and any action on an unticked item, is refused (HTTP 403, `{"refused": true, "error": ...}`).
+No confirm is asked (Chris's choice of 2026-11-13); the per-client switch is the brake.
+
+## State and live changes
+
+- `GET /api/home/state?client=<name>`: `reachable`, `lights_on` (picked lights that are on), `unavailable` (picked
+  devices), `items` (per item its state, area, `card` tick; lights also `supports_brightness`, `supports_colour`,
+  `brightness`, `rgb`; sensors `unit`) and `home_control` for that client.
+- `GET /api/home/events?client=<name>`: the same as server-sent events (`event: state`): one at once, then one on every
+  change. The backend asks Home Assistant for the states every `HOME_POLL_MS` (1000 ms) while at least one client listens
+  and pushes the difference, so a change made in Home Assistant's page, the phone app or the f1-dashboard reaches a client
+  within about 1.5 s (poll plus request) and clients need no polling or reload. After an action from a client the state is
+  pushed at once. Nobody listening: no polling.
+- Home Assistant down: `reachable: false`, no items, and the rest of the backend works as before.
+
+## Clients and home control
+
+Every request names its client: `kitt`, `homelab` (the homelab page) or `discord`. Each has `"home": true|false` in
+`config/clients.json`, read on every request, so editing it takes effect without a restart. A second, runtime switch per
+client (`POST /api/home/switch` `{client, on}`, stored in `switches.json`; the switch on the homelab page uses it)
+turns the control off without touching the file. Home control is on only when both are on.
+
+With home control off the client still gets the state (`home_control: false`), and its actions are refused with
+`home control is off`. The check is on the box on every request, never trusted from the client. The client name is
+what the caller says: who may reach the backend at all is the front door's job (tailnet owner check, CSRF) and, for
+kitt, its door.
+
+To switch home control off for a client: set `"home": false` on it in `config/clients.json` (PR), or use the switch on
+the homelab page, or `POST /api/home/switch`.
+
+## Log
+
+Every action, refused ones included, is one line in `/var/lib/homelab-inbox/home/actions.jsonl` with `time`, `client`,
+`item`, `action` and `result` (`ok`, `refused: ...`, `failed: ...`), and in the backend's journal. Never the token.
+
+## Not here
+
+The home card and edit mode on the homelab page, kitt's Home screen, the chat interpretation by the local model and
+kitt's deployment wiring are other tasks of H-019; they use this API.

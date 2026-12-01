@@ -55,8 +55,10 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 # the inbox in /etc/homelab/inbox-github-token, readable as for the old inbox). So there is no IPAddressDeny any more: the
 # addresses of GitHub change, and a list of them would break the push. It still listens only on 127.0.0.1 (BACKEND_HOST);
 # nothing reaches it from outside, and the only files it may write are the two clones below (memory, M5; job files, M6).
-# The directory is created by scripts/27-backend.sh (the unit does not start without it: no leading '-' on purpose).
-ReadWritePaths=/var/lib/homelab-inbox/memory-repo /var/lib/homelab-inbox/jobs-repo
+# H-019: the home module keeps the picked list, the client switches and the action log in the third path (no new port: it
+# calls Home Assistant on the tailnet address, with its own token in /etc/homelab/home-token).
+# The directories are created by scripts/27-backend.sh (the unit does not start without it: no leading '-' on purpose).
+ReadWritePaths=/var/lib/homelab-inbox/memory-repo /var/lib/homelab-inbox/jobs-repo /var/lib/homelab-inbox/home
 
 [Install]
 WantedBy=multi-user.target

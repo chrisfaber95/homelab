@@ -137,6 +137,8 @@ chmod 600 "$SECRET_FILE"
 # The memory and job clones are written by the backend (unit: ReadWritePaths), so the directories must exist before it starts.
 [[ -d /var/lib/homelab-inbox/memory-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/memory-repo
 [[ -d /var/lib/homelab-inbox/jobs-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/jobs-repo
+# H-019: the home module's own data (picked list, switches, action log); the unit's ReadWritePaths names it.
+[[ -d /var/lib/homelab-inbox/home ]] || install -d -m 750 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/home
 systemctl enable -q "$SERVICE"
 running_tasks() { (cd / && runuser -u postgres -- psql -d inbox -AtXc "select count(*) from tasks where status = 'running'"); }
 if ! systemctl is-active --quiet "$SERVICE"; then

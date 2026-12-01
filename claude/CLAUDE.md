@@ -18,6 +18,16 @@ individually checkable and tickable.
   checked or only Chris can check) and, per criterion, how you checked it. A criterion you didn't meet is stated
   plainly, never left out. Don't call the task done while one is ❌.
 
+## Live updates: push, not polling
+
+Chris's choice (2026-12-01): when code needs to show or react to changing data (status, progress, logs, chat,
+dashboards), push it to the client over a WebSocket instead of polling with a timer or repeated requests.
+
+- Use the WebSocket setup the repo already has (search for it first) before adding a new one.
+- Polling only when push is impossible: an external API without push/webhooks, or a one-off wait in a script or
+  test. Then say why in a comment and in the PR description.
+- Reconnect with backoff on the client, and send the current state on (re)connect so nothing is missed.
+
 ## Second brain: project knowledge
 
 `/srv/obsidian/second-brain` is an Obsidian vault with an LLM-maintained wiki about Chris's projects: one page per

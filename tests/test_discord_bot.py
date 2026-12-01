@@ -115,6 +115,28 @@ class Questions(BotTest):
         self.assertEqual(self.api.did("task"), [])  # a question never starts a task by itself
         self.assertEqual(ctx.worked, 1)
 
+    async def test_a_home_command_is_answered_by_the_inbox_and_not_searched(self):
+        self.api.replies["message"] = (200, {"handled": True, "reply": "Turned Desk lamp off.", "home_off": False})
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "desk lamp off")
+        self.assertIn(("message", {"text": "desk lamp off"}), self.api.calls)
+        self.assertIn("Turned Desk lamp off.", ctx.texts)
+        self.assertNotIn("ask", [c[0] for c in self.api.calls])
+        self.assertEqual(ctx.sent[-1]["buttons"], [])
+
+    async def test_a_message_that_is_not_a_home_command_is_searched(self):
+        self.api.replies["message"] = (200, {"handled": False, "reply": "", "home_off": False})
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "why did the lights brief get parked?")
+        self.assertIn("It is on port 8105.", ctx.texts)
+
+    async def test_with_the_local_model_down_the_notice_comes_first_and_the_search_still_answers(self):
+        self.api.replies["message"] = (200, {"handled": False, "reply": "Home commands are off for now: x", "home_off": True})
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "lights on")
+        self.assertTrue(ctx.sent[0]["text"].startswith("Home commands are off for now"))
+        self.assertIn("It is on port 8105.", ctx.texts)
+
     async def test_nothing_found_says_so_and_still_offers_the_task_button(self):
         self.api.search = (200, {"found": False, "answer": "x", "citations": []})
         ctx = FakeCtx()

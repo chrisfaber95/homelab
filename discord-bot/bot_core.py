@@ -154,9 +154,17 @@ class Bot:
         await self._question(ctx, text)
 
     async def _question(self, ctx, text):
-        """A plain message is a question for the private search. Nothing decides it is a task: that is the button."""
+        """A plain message is a home command when the local model reads it as one (done by the inbox), else a question for
+        the private search. Nothing decides it is a task: that is the button."""
         await ctx.working()
         await self.call(self.api.append, "question", text)  # for the thread; best effort, the answer matters more
+        # The local model reads it first (H-019): a home command is done and answered by the inbox, which also writes the
+        # reply to the conversation. Anything else (or an inbox that cannot say) goes on to the private search.
+        status, body = await self.call(self.api.action, "message", text=text)
+        if status == 200 and body.get("handled"):
+            return await deliver(ctx, body["reply"], [], title="Home")
+        if status == 200 and body.get("home_off"):
+            await ctx.send(body["reply"])
         status, body = await self.call(self.api.ask, text)
         if status == 200 and body.get("found"):
             cites = "\n".join(f"[{c['n']}] {c['path']} ({c['location']})" + (f" <{c['link']}>" if c.get("link") else "")

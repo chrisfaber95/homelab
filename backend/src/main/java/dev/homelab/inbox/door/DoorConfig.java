@@ -15,6 +15,7 @@ import dev.homelab.inbox.door.Ports.Logs;
 import dev.homelab.inbox.door.Ports.OwnerCheck;
 import dev.homelab.inbox.door.Ports.Peers;
 import dev.homelab.inbox.door.Ports.Search;
+import dev.homelab.inbox.home.HomeIntent;
 import dev.homelab.inbox.read.Jobs;
 import dev.homelab.inbox.read.Settings;
 import java.time.Clock;
@@ -73,9 +74,9 @@ class DoorConfig {
     @Bean
     ChatActions chatActions(TaskStore tasks, TaskActions taskActions, ConversationStore conversation, Clients clients,
                             ConversationNotes notes, Notifier notifier, Briefs briefs, JobsPort jobs, Jobs repos,
-                            ConversationDb db, Clock clock, DoorSettings door) {
+                            ConversationDb db, Clock clock, DoorSettings door, HomeIntent homeIntent) {
         return new ChatActions(tasks, taskActions, conversation, clients, notes, notifier, briefs, jobs,
-                repos::repoNames, (ConnectionSource) db::open, clock, door);
+                repos::repoNames, (ConnectionSource) db::open, clock, door, homeIntent);
     }
 
     @Bean

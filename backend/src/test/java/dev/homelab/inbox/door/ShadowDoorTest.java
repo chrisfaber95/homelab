@@ -57,7 +57,7 @@ class ShadowDoorTest {
     void withTheShadowPortsNothingIsBuiltRunOrAsked() throws Exception {
         ShadowPorts ports = new ShadowPorts();
         ChatActions chat = new ChatActions(f.tasks, f.taskActions, f.store, f.clients, f.notes, f.notified, ports, ports,
-                () -> Set.of("homelab"), f.db, f.clock, f.door);
+                () -> Set.of("homelab"), f.db, f.clock, f.door, null);
         assertThat(chat.approvalRequest("discord", DoorFixture.BID, "build").status()).isEqualTo(409);
         assertThat(chat.runJob("discord", "nightly").status()).isEqualTo(404);
         assertThat(chat.drafts("discord").body().get("briefs")).isEqualTo(List.of());

@@ -8,6 +8,7 @@ import dev.homelab.inbox.core.Effects.Notifier;
 import dev.homelab.inbox.core.Task;
 import dev.homelab.inbox.core.TaskActions;
 import dev.homelab.inbox.core.TaskStore;
+import dev.homelab.inbox.home.HomeIntent;
 import dev.homelab.inbox.door.Ports.Brief;
 import dev.homelab.inbox.door.Ports.Briefs;
 import dev.homelab.inbox.door.Ports.JobInfo;
@@ -67,11 +68,13 @@ public class ChatActions {
     private final ConnectionSource db;
     private final Clock clock;
     private final DoorSettings settings;
+    private final HomeIntent homeIntent;
     private final Object startLock = new Object();
 
     public ChatActions(TaskStore tasks, TaskActions taskActions, ConversationStore conversation, Clients clients,
                        ConversationNotes notes, Notifier notifier, Briefs briefs, JobsPort jobs,
-                       Supplier<Set<String>> repos, ConnectionSource db, Clock clock, DoorSettings settings) {
+                       Supplier<Set<String>> repos, ConnectionSource db, Clock clock, DoorSettings settings,
+                       HomeIntent homeIntent) {
         this.tasks = tasks;
         this.taskActions = taskActions;
         this.conversation = conversation;
@@ -84,6 +87,7 @@ public class ChatActions {
         this.db = db;
         this.clock = clock;
         this.settings = settings;
+        this.homeIntent = homeIntent;
     }
 
     String pageUrl(Long taskId) {
@@ -212,6 +216,38 @@ public class ChatActions {
         long run = jobs.dispatch(job.name());
         notes.note("chris", client, "message", "Ran job " + job.name() + " now", pageUrl(null), "job:" + job.name());
         return Result.of(200, "run", run, "job", job.name());
+    }
+
+    /**
+     * A plain message from a client (H-019): the local model reads it first. A home command is carried out and the reply
+     * (what was done to which items, or which one is meant) is written to the conversation as the box's answer; any other
+     * message comes back as not handled and the client answers it from the private search. Without a configured
+     * {@link HomeIntent} (tests) nothing is read. The caller has already checked the client's {@code ask} permission.
+     */
+    public HomeIntent.Outcome plainMessage(String client, String text) {
+        if (homeIntent == null) {
+            return new HomeIntent.Outcome(HomeIntent.Kind.NOT_HOME, null);
+        }
+        HomeIntent.Outcome o = homeIntent.interpret(client, text);
+        if (o.handled() || o.kind() == HomeIntent.Kind.MODEL_DOWN) {
+            // kitt shows its own answers; Discord relays everything but what it wrote itself, so the reply is a message
+            notes.note("box", client, client.equals("kitt") ? "answer" : "message", o.reply(), null, null);
+        }
+        return o;
+    }
+
+    /** {@code message}: a plain message from a client, read for a home command before it goes to the private search. */
+    public Result message(String client, String text) {
+        if (!conversation.allowed(client, "ask")) {
+            return refused(client, "ask");
+        }
+        String clean = Texts.strip(text);
+        if (clean.isEmpty()) {
+            return Result.error(400, "bad request: 'text'");
+        }
+        HomeIntent.Outcome o = plainMessage(client, clean);
+        return Result.of(200, "handled", o.handled(), "reply", o.reply() == null ? "" : o.reply(),
+                "home_off", o.kind() == HomeIntent.Kind.MODEL_DOWN);
     }
 
     /** A research question from a client (H-017): one read-only Claude run; the report comes back in the conversation. */

@@ -22,7 +22,7 @@ Source: brief H-016 (`homelab/briefs/H-016-chat-and-discord.md` in the product r
 ## What a client can start
 - A task from a client goes into the same queue, with the same limits, auto mode and PR as one sent from the homelab page, and its page shows which client it came from.
 - A reply to a question from Claude continues that task, as an answer on the page does.
-- No model sits between a message and an action: nothing classifies free text as a task or an approval.
+- No model sits between a message and an action: nothing classifies free text as a task or an approval. (Home commands are the one amendment: the local model reads plain messages for them, `docs/conversation.md`.)
 - SSH keys, memory edits and merges on `homelab` cannot be done from a client.
 
 ## Two-step approval

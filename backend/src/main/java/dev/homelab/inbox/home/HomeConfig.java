@@ -2,6 +2,7 @@ package dev.homelab.inbox.home;
 
 import dev.homelab.inbox.read.Settings;
 import java.time.Clock;
+import java.time.Duration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
@@ -18,5 +19,17 @@ public class HomeConfig {
     @Bean
     HomeService homeService(HaClient ha, HomeStoreHolder store, ConfigHomePolicy policy) {
         return new HomeService(ha, store.get(), policy, Clock.systemUTC());
+    }
+
+    /** The local model that reads chat messages for home commands: Ollama directly, never through the router. */
+    @Bean
+    LocalModel homeLocalModel(Settings settings) {
+        return new OllamaModel(settings.ollamaUrl(), settings.homeIntentModel(), settings.confInt("LLM_NUM_CTX", 4096),
+                Duration.ofSeconds(settings.confInt("HOME_INTENT_TIMEOUT", 60)));
+    }
+
+    @Bean
+    HomeIntent homeIntent(HomeService home, LocalModel model) {
+        return new HomeIntent(home, model);
     }
 }

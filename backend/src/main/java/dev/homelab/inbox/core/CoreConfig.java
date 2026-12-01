@@ -84,7 +84,7 @@ class CoreConfig {
                             org.springframework.beans.factory.ObjectProvider<JobEngine> engine, Jobs jobs,
                             dev.homelab.inbox.memory.MemoryRepo memoryRepo, dev.homelab.inbox.memory.MemoryWriter memoryWriter,
                             dev.homelab.inbox.read.MemoryReader memoryReader, Cancellations cancellations,
-                            CoreSettings settings) {
+                            CoreSettings settings, dev.homelab.inbox.push.ChangeBus changes) {
         Effects.Research[] research = new Effects.Research[1];
         LiveEffects.Late late = new LiveEffects.Late() {
             @Override
@@ -110,14 +110,18 @@ class CoreConfig {
                 return research[0];
             }
         };
-        return new LiveEffects(commands, conf, store,
+        LiveEffects effects = new LiveEffects(commands, conf, store,
                 (author, client, kind, text, link, ref) -> conversation.append(author, client, kind, text, link, ref), late,
                 cancellations, settings, new MemoryDoor(memoryRepo, memoryWriter, memoryReader), jobs::load);
+        effects.changes(changes);
+        return effects;
     }
 
     @Bean
-    TaskStore taskStore(ConversationDb db, Clock clock) {
-        return new TaskStore(db::open, clock);
+    TaskStore taskStore(ConversationDb db, Clock clock, dev.homelab.inbox.push.ChangeBus changes) {
+        TaskStore store = new TaskStore(db::open, clock);
+        store.changes(changes);
+        return store;
     }
 
     @Bean
@@ -176,8 +180,10 @@ class CoreConfig {
     }
 
     @Bean
-    JobRuns jobRuns(ConversationDb db) {
-        return new JobRuns(db::open);
+    JobRuns jobRuns(ConversationDb db, dev.homelab.inbox.push.ChangeBus changes) {
+        JobRuns runs = new JobRuns(db::open);
+        runs.changes(changes);
+        return runs;
     }
 
     /** Jobs and research in shadow (K6): the engine exists, nothing calls it, and its ticks do nothing while the
@@ -231,12 +237,15 @@ class CoreConfig {
 
     @Bean
     Briefs briefs(TaskStore store, Effects.ProductRepo product, Effects.BriefGitHub github, Repos repos,
-                  Effects.NewRepos newRepos, TaskLog log, Clock clock, Settings conf) {
+                  Effects.NewRepos newRepos, TaskLog log, Clock clock, Settings conf,
+                  dev.homelab.inbox.push.ChangeBus changes) {
         Briefs.Settings s = new Briefs.Settings(conf.conf("PRODUCT_REPO", "chrisfaber95/product"),
                 conf.conf("OWNER_GITHUB", "chrisfaber95"), conf.confInt("PLAN_MAX_TASKS", 6),
                 conf.confInt("MAX_TURNS", 80), conf.confInt("MAX_MINUTES", 30), conf.confInt("REVIEW_MAX_DIFF", 60000),
                 conf.confInt("REVIEW_REWORK_ROUNDS", 1));
-        return new Briefs(store, product, github, repos, newRepos, log, s, clock);
+        Briefs briefs = new Briefs(store, product, github, repos, newRepos, log, s, clock);
+        briefs.changes(changes);
+        return briefs;
     }
 
     /** Planner, reviewer and handoff of the briefs: not called by anything while the scheduler is off. */

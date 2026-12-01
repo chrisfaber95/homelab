@@ -108,7 +108,7 @@ are queued (`refresh`), and the log polls every 2 s. An unknown task id or a que
 
 `GET /api/tasks` returns what `/taken` renders (repos for the form, `queue`, `history`) and `GET /api/tasks/<id>` what
 `/task/<id>` renders: the task, its derived facts, `actions` (which forms apply) and `log` (the lines so far, `next`,
-`done`). The live log keeps polling `GET /api/log/t<id>?from=<next>`; there are no server-sent events. The builders are
+`done`). The live log's later lines and final state are pushed on `GET /api/stream/log/t<id>` ("Push streams" below). The builders are
 `tasks_view` and `task_view` in `overview.py`; both carry the `timezone` the times are shown in. Contract: `backend/openapi.yaml`; tests:
 `tests/test_inbox_tasks_api.py`.
 
@@ -165,3 +165,48 @@ from a failed build. The build needs network access to the npm registry.
   `::`, all interfaces; ufw and Tailscale limit who gets in) and `INBOX_PORT` (default `8105` from `config/inbox.conf`);
   `FRONTEND_DIST` overrides the build folder. No new `repos.conf` line, unit, `services.conf` link or port is needed:
   the homelab page already links itself.
+
+## Push streams (H-031)
+
+Changing data is pushed to the page as server-sent events (`text/event-stream`), extending the pattern of the Home page
+(`GET /api/home/events`, `docs/home.md`). The backend does not look for changes on a timer: the code that writes a task, a
+job run, a draft, a job file, a brief status or a log line calls `ChangeBus.publish` right after the write
+(`backend/.../push/`), and `PushStreams` reacts to it. The only timer is the keep-alive below, which reads nothing. The
+frontend switches over to the streams in later tasks; `GET /api/live`, `/api/tasks`, `/api/jobs-page`, `/api/briefs` and
+`/api/log/<key>` stay as plain reads. Contract: `backend/openapi.yaml`.
+
+**One stream per tab.** A tab opens only the stream of the page it shows: the task page opens the log stream, the overview,
+tasks, jobs and briefs pages their own page stream. A hidden tab closes its stream and opens it again when it becomes visible
+(the first event is then the current state).
+
+| Endpoint | Events | Fed by |
+|---|---|---|
+| `GET /api/stream/log/t<id>` or `r<id>` | `lines`, `done`, `error` | a line written to the log; the task or run changing |
+| `GET /api/stream/overview` | `state` (body of `/api/live`) | tasks, job runs and job files changing |
+| `GET /api/stream/tasks` | `state` (body of `/api/tasks`) | tasks changing |
+| `GET /api/stream/jobs` | `state` (body of `/api/jobs-page`) | job runs, drafts, job files and tasks changing |
+| `GET /api/stream/briefs` | `state` (body of `/api/briefs`) | a brief's status and tasks (builds) changing |
+
+**State on connect.** Every stream sends the current state at once, so a page opened after a change shows it. A page stream
+sends one `state` event; the log stream sends all lines after the resume position (all of them on a first connect), in
+events of at most 500 lines. A page stream sends a new `state` event only when the data differs from the last one it sent.
+
+**Resume (the log).** The `id` of every `lines` and `done` event is the number of log lines sent so far, which is also the
+line to resume from. After a reconnect the client sends `Last-Event-ID: <id of the last event it got>` (an `EventSource`
+does this itself; `?from=<id>` is the same for a client that cannot set a header) and gets exactly the lines after it:
+every line once, none twice. When the task or run has finished and all lines are sent, the server sends `done`
+(`{"next", "done": true, "detail"}` with the final page data of the task or run) and closes the stream; the client closes
+it too and does not reconnect. A page stream has no ids: after a reconnect its first event is the current state, so it
+also shows what changed while the client was away.
+
+**Keep-alive.** Every 10 s the server writes a comment line (`:keep-alive`) on every open stream (`push.keep-alive-seconds`,
+0 turns it off). A client that has seen nothing, not even a comment, for 25 s treats the connection as dead, closes it and
+reconnects; this also catches a connection that died silently (a locked phone, a dropped network).
+
+**Reconnect.** A client reconnects with a growing delay, capped at 30 s (for example 1 s, 2 s, 4 s, 8 s, 16 s, 30 s, 30 s
+...), and starts again from 1 s after a connection delivered an event. After the backend restarts a page is live again
+within 35 s.
+
+**Access.** The streams are under `/api/`, so they get the same front-door check as the pages: only the owner's own
+devices on the tailnet (`FrontDoorFilter`). A caller who may not open a page gets a 403 `{"error": ...}` and nothing is
+streamed. An unknown log key is a 404, a `Last-Event-ID` that is not a number a 400. Forge's log (`f1`) is not pushed.

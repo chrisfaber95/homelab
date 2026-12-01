@@ -1,5 +1,6 @@
 package dev.homelab.inbox.core;
 
+import dev.homelab.inbox.push.ChangeBus;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -38,10 +39,16 @@ public class TaskStore {
 
     private final ConnectionSource db;
     private final Clock clock;
+    private ChangeBus changes = ChangeBus.NONE;
 
     public TaskStore(ConnectionSource db, Clock clock) {
         this.db = db;
         this.clock = clock;
+    }
+
+    /** Where a write says that a task changed (the push streams listen); none until the service wires it. */
+    public void changes(ChangeBus changes) {
+        this.changes = changes;
     }
 
     /** {@code storage.now()}: UTC, whole seconds, {@code +00:00}. */
@@ -107,7 +114,9 @@ public class TaskStore {
             st.executeUpdate();
             try (ResultSet keys = st.getGeneratedKeys()) {
                 keys.next();
-                return keys.getLong("id");
+                long id = keys.getLong("id");
+                changes.publish(ChangeBus.Kind.TASK, id);
+                return id;
             }
         } catch (SQLException e) {
             throw new IllegalStateException("cannot create a task: " + e.getMessage(), e);
@@ -155,7 +164,9 @@ public class TaskStore {
             st.executeUpdate();
             try (ResultSet keys = st.getGeneratedKeys()) {
                 keys.next();
-                return keys.getLong("id");
+                long id = keys.getLong("id");
+                changes.publish(ChangeBus.Kind.TASK, id);
+                return id;
             }
         } catch (SQLException e) {
             throw new IllegalStateException("cannot create a task: " + e.getMessage(), e);
@@ -182,6 +193,7 @@ public class TaskStore {
             }
             st.setLong(i, id);
             st.executeUpdate();
+            changes.publish(ChangeBus.Kind.TASK, id);
         } catch (SQLException e) {
             throw new IllegalStateException("cannot update task " + id + ": " + e.getMessage(), e);
         }

@@ -1,5 +1,6 @@
 package dev.homelab.inbox.core;
 
+import dev.homelab.inbox.push.ChangeBus;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -24,16 +25,27 @@ public class JobRuns {
             "mode", "deliver", "source");
 
     private final ConnectionSource db;
+    private ChangeBus changes = ChangeBus.NONE;
 
     public JobRuns(ConnectionSource db) {
         this.db = db;
     }
 
+    /** Where a write says that a run, draft or job task changed (the push streams listen). */
+    public void changes(ChangeBus changes) {
+        this.changes = changes;
+    }
+
+    private long published(ChangeBus.Kind kind, long id) {
+        changes.publish(kind, id);
+        return id;
+    }
+
     public long insertRun(String job, String kind, String model, String due, String created, String status,
                           boolean manual, Long minutes, String mode, String deliver, String source) {
-        return insert("INSERT INTO job_runs (job, kind, model, due, created, status, manual, minutes, mode, deliver, source) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?)", job, kind, model, due, created, status, manual ? 1 : 0, minutes, mode,
-                deliver, source);
+        return published(ChangeBus.Kind.RUN, insert("INSERT INTO job_runs (job, kind, model, due, created, status, manual, "
+                + "minutes, mode, deliver, source) VALUES (?,?,?,?,?,?,?,?,?,?,?)", job, kind, model, due, created, status,
+                manual ? 1 : 0, minutes, mode, deliver, source));
     }
 
     public void updateRun(long runId, Map<String, Object> fields) {
@@ -46,6 +58,7 @@ public class JobRuns {
         args.add(runId);
         exec("UPDATE job_runs SET " + String.join(", ", fields.keySet().stream().map(k -> k + "=?").toList())
                 + " WHERE id=?", args.toArray());
+        changes.publish(ChangeBus.Kind.RUN, runId);
     }
 
     public Optional<Map<String, Object>> run(long runId) {
@@ -60,6 +73,7 @@ public class JobRuns {
 
     public void deleteRun(long runId) {
         exec("DELETE FROM job_runs WHERE id=?", runId);
+        changes.publish(ChangeBus.Kind.RUN, runId);
     }
 
     /** Claude runs started since {@code dayStart} (runs with a task): what the daily cap counts. */
@@ -102,8 +116,8 @@ public class JobRuns {
 
     /** The task of a Claude job: the same row an inbox task has, with the job and the run it belongs to. */
     public long insertJobTask(String repo, String text, String created, String session, String job, long runId) {
-        return insert("INSERT INTO tasks (repo, text, status, created, session, job, run_id) VALUES (?,?,?,?,?,?,?)", repo,
-                text, "queued", created, session, job, runId);
+        return published(ChangeBus.Kind.TASK, insert("INSERT INTO tasks (repo, text, status, created, session, job, run_id) "
+                + "VALUES (?,?,?,?,?,?,?)", repo, text, "queued", created, session, job, runId));
     }
 
     public List<Map<String, Object>> drafts(String status) {
@@ -126,17 +140,18 @@ public class JobRuns {
         args.add(id);
         exec("UPDATE drafts SET " + String.join(", ", fields.keySet().stream().map(k -> k + "=?").toList())
                 + " WHERE id=?", args.toArray());
+        changes.publish(ChangeBus.Kind.DRAFT, id);
     }
 
     /** {@code start_draft}: a draft that Claude is still writing. */
     public long insertDrafting(String created, String request, String base) {
-        return insert("INSERT INTO drafts (created, request, base, status) VALUES (?,?,?,?)", created, request, base,
-                "drafting");
+        return published(ChangeBus.Kind.DRAFT, insert("INSERT INTO drafts (created, request, base, status) VALUES (?,?,?,?)",
+                created, request, base, "drafting"));
     }
 
     public long insertReadyDraft(String created, String request, String text) {
-        return insert("INSERT INTO drafts (created, request, base, status, text) VALUES (?,?,?,?,?)", created, request, null,
-                "ready", text);
+        return published(ChangeBus.Kind.DRAFT, insert("INSERT INTO drafts (created, request, base, status, text) "
+                + "VALUES (?,?,?,?,?)", created, request, null, "ready", text));
     }
 
     private long insert(String sql, Object... args) {

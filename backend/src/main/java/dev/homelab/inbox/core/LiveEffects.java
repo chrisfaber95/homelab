@@ -105,6 +105,12 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
     private final LiveJobIo jobIo;
     private final LiveMemory memory;
     private final LiveSkills skills;
+    private dev.homelab.inbox.push.ChangeBus changes = dev.homelab.inbox.push.ChangeBus.NONE;
+
+    /** Where a written log line says so (the push streams listen); none until the service wires it. */
+    void changes(dev.homelab.inbox.push.ChangeBus changes) {
+        this.changes = changes;
+    }
 
     LiveEffects(CommandRunner commands, Settings conf, TaskStore store, Effects.ConversationNotes conversation, Late late,
                 Cancellations cancellations, CoreSettings core, LiveMemory.Store memoryStore,
@@ -434,6 +440,7 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
             Files.createDirectories(conf.logsDir());
             Files.writeString(conf.logsDir().resolve(key + ".log"), b.toString(), StandardCharsets.UTF_8,
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.LOG, key);
         } catch (IOException e) {
             log.warn("log {}: {}", key, e.toString());
         }

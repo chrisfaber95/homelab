@@ -32,7 +32,12 @@
     ]
   },
   "exclude": [
-    "/api/session"
+    "/api/session",
+    "/api/stream/log/{key}",
+    "/api/stream/overview",
+    "/api/stream/tasks",
+    "/api/stream/jobs",
+    "/api/stream/briefs"
   ],
   "skip": [],
   "ignore": {

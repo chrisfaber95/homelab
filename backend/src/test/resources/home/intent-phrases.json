@@ -1,0 +1,368 @@
+{
+  "_comment" : "Recorded test phrases for the home chat intent (H-019). 'model' is what the local model answered when recorded (HOME_INTENT_RECORD=<this file> with HOME_INTENT_LIVE=1); the recorded test replays it through the validation and the real home service. 'expect' is what must come of the phrase: act (one Home Assistant call, data a subset), ask (asks which one, no call) or none (not a home command, no call).",
+  "sets" : {
+    "one" : [ {
+      "id" : "light.living",
+      "name" : "Living room lights",
+      "area" : "Living room",
+      "state" : "off",
+      "attrs" : {
+        "supported_color_modes" : [ "rgb" ]
+      }
+    }, {
+      "id" : "scene.movie",
+      "name" : "Movie",
+      "area" : "Living room",
+      "state" : "scening",
+      "attrs" : { }
+    }, {
+      "id" : "scene.dinner",
+      "name" : "Dinner",
+      "area" : "Kitchen",
+      "state" : "scening",
+      "attrs" : { }
+    }, {
+      "id" : "automation.night",
+      "name" : "Night mode",
+      "area" : "",
+      "state" : "on",
+      "attrs" : { }
+    }, {
+      "id" : "switch.fan",
+      "name" : "Fan",
+      "area" : "Study",
+      "state" : "off",
+      "attrs" : { }
+    } ],
+    "two" : [ {
+      "id" : "light.desk",
+      "name" : "Desk lamp",
+      "area" : "Study",
+      "state" : "on",
+      "attrs" : {
+        "supported_color_modes" : [ "rgb" ]
+      }
+    }, {
+      "id" : "light.sofa",
+      "name" : "Sofa lamp",
+      "area" : "Living room",
+      "state" : "off",
+      "attrs" : {
+        "supported_color_modes" : [ "rgb" ]
+      }
+    }, {
+      "id" : "scene.movie",
+      "name" : "Movie",
+      "area" : "Living room",
+      "state" : "scening",
+      "attrs" : { }
+    } ]
+  },
+  "phrases" : [ {
+    "set" : "one",
+    "text" : "lights red",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_on",
+      "data" : {
+        "entity_id" : "light.living",
+        "rgb_color" : [ 255, 0, 0 ]
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"colour\", \"colour\": \"red\"}"
+  }, {
+    "set" : "one",
+    "text" : "make the lights blue",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_on",
+      "data" : {
+        "entity_id" : "light.living",
+        "rgb_color" : [ 0, 0, 255 ]
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"colour\", \"colour\": \"blue\"}"
+  }, {
+    "set" : "one",
+    "text" : "lampen rood",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_on",
+      "data" : {
+        "entity_id" : "light.living",
+        "rgb_color" : [ 255, 0, 0 ]
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"colour\", \"colour\": \"red\"}"
+  }, {
+    "set" : "one",
+    "text" : "zet de lampen op groen",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_on",
+      "data" : {
+        "entity_id" : "light.living",
+        "rgb_color" : [ 0, 255, 0 ]
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"colour\", \"colour\": \"groen\"}"
+  }, {
+    "set" : "one",
+    "text" : "turn the lights on",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_on",
+      "data" : {
+        "entity_id" : "light.living"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"on\"}"
+  }, {
+    "set" : "one",
+    "text" : "lights off",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_off",
+      "data" : {
+        "entity_id" : "light.living"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"off\"}"
+  }, {
+    "set" : "one",
+    "text" : "licht aan",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_on",
+      "data" : {
+        "entity_id" : "light.living"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"on\"}"
+  }, {
+    "set" : "one",
+    "text" : "doe de lampen uit",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_off",
+      "data" : {
+        "entity_id" : "light.living"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"off\"}"
+  }, {
+    "set" : "one",
+    "text" : "dim the lights to 30%",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_on",
+      "data" : {
+        "entity_id" : "light.living",
+        "brightness_pct" : 30
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"brightness\", \"value\": 30}"
+  }, {
+    "set" : "one",
+    "text" : "lampen op 50 procent",
+    "expect" : {
+      "kind" : "act",
+      "call" : "light.turn_on",
+      "data" : {
+        "entity_id" : "light.living",
+        "brightness_pct" : 50
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.living\", \"action\": \"brightness\", \"value\": 50}"
+  }, {
+    "set" : "one",
+    "text" : "movie scene",
+    "expect" : {
+      "kind" : "act",
+      "call" : "scene.turn_on",
+      "data" : {
+        "entity_id" : "scene.movie"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"scene.movie\", \"action\": \"start\"}"
+  }, {
+    "set" : "one",
+    "text" : "start the movie scene",
+    "expect" : {
+      "kind" : "act",
+      "call" : "scene.turn_on",
+      "data" : {
+        "entity_id" : "scene.movie"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"scene.movie\", \"action\": \"start\", \"candidates\": []}"
+  }, {
+    "set" : "one",
+    "text" : "start de movie scene",
+    "expect" : {
+      "kind" : "act",
+      "call" : "scene.turn_on",
+      "data" : {
+        "entity_id" : "scene.movie"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"scene.movie\", \"action\": \"start\"}"
+  }, {
+    "set" : "one",
+    "text" : "dinner scene aan",
+    "expect" : {
+      "kind" : "act",
+      "call" : "scene.turn_on",
+      "data" : {
+        "entity_id" : "scene.dinner"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"scene.dinner\", \"action\": \"on\"}"
+  }, {
+    "set" : "one",
+    "text" : "run night mode",
+    "expect" : {
+      "kind" : "act",
+      "call" : "automation.trigger",
+      "data" : {
+        "entity_id" : "automation.night"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"automation.night\", \"action\": \"run\"}"
+  }, {
+    "set" : "one",
+    "text" : "turn night mode off",
+    "expect" : {
+      "kind" : "act",
+      "call" : "automation.turn_off",
+      "data" : {
+        "entity_id" : "automation.night"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"automation.night\", \"action\": \"off\"}"
+  }, {
+    "set" : "one",
+    "text" : "zet night mode aan",
+    "expect" : {
+      "kind" : "act",
+      "call" : "automation.turn_on",
+      "data" : {
+        "entity_id" : "automation.night"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"automation.night\", \"action\": \"on\"}"
+  }, {
+    "set" : "one",
+    "text" : "fan on",
+    "expect" : {
+      "kind" : "act",
+      "call" : "switch.turn_on",
+      "data" : {
+        "entity_id" : "switch.fan"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"switch.fan\", \"action\": \"on\"}"
+  }, {
+    "set" : "one",
+    "text" : "zet de fan uit",
+    "expect" : {
+      "kind" : "act",
+      "call" : "switch.turn_off",
+      "data" : {
+        "entity_id" : "switch.fan"
+      }
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"switch.fan\", \"action\": \"off\"}"
+  }, {
+    "set" : "one",
+    "text" : "dim the lights",
+    "expect" : {
+      "kind" : "ask"
+    },
+    "model" : "{\"result\": \"ask\", \"candidates\": [\"light.living\"]}"
+  }, {
+    "set" : "one",
+    "text" : "make the lights nicer",
+    "expect" : {
+      "kind" : "ask"
+    },
+    "model" : "{\"result\": \"ask\", \"candidates\": [\"light.living\"]}"
+  }, {
+    "set" : "two",
+    "text" : "lights red",
+    "expect" : {
+      "kind" : "ask"
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.desk\", \"action\": \"colour\", \"colour\": \"red\"}"
+  }, {
+    "set" : "two",
+    "text" : "lamp aan",
+    "expect" : {
+      "kind" : "ask"
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.desk\", \"action\": \"on\"}"
+  }, {
+    "set" : "two",
+    "text" : "turn the lights off",
+    "expect" : {
+      "kind" : "ask"
+    },
+    "model" : "{\"result\": \"command\", \"item\": \"light.desk\", \"action\": \"off\"}"
+  }, {
+    "set" : "one",
+    "text" : "why did the lights brief get parked?",
+    "expect" : {
+      "kind" : "none"
+    },
+    "model" : "{\"result\": \"none\"}"
+  }, {
+    "set" : "one",
+    "text" : "waarom is de lampen brief geparkeerd?",
+    "expect" : {
+      "kind" : "none"
+    },
+    "model" : "{\"result\": \"none\"}"
+  }, {
+    "set" : "one",
+    "text" : "what does the movie scene do?",
+    "expect" : {
+      "kind" : "none"
+    },
+    "model" : "{\"result\": \"none\"}"
+  }, {
+    "set" : "one",
+    "text" : "how do I add a new light to Home Assistant?",
+    "expect" : {
+      "kind" : "none"
+    },
+    "model" : "{\"result\": \"none\"}"
+  }, {
+    "set" : "one",
+    "text" : "wanneer is het licht voor het laatst aangegaan?",
+    "expect" : {
+      "kind" : "none"
+    },
+    "model" : "{\"result\": \"none\"}"
+  }, {
+    "set" : "one",
+    "text" : "which port does the inbox use?",
+    "expect" : {
+      "kind" : "none"
+    },
+    "model" : "{\"result\": \"none\"}"
+  }, {
+    "set" : "one",
+    "text" : "summarise the home card brief",
+    "expect" : {
+      "kind" : "none"
+    },
+    "model" : "{\"result\": \"none\"}"
+  }, {
+    "set" : "two",
+    "text" : "welke lamp is stuk?",
+    "expect" : {
+      "kind" : "none"
+    },
+    "model" : "{\"result\": \"none\"}"
+  } ]
+}

@@ -64,7 +64,8 @@ Statuses: 401 unknown token, 403 refused (not permitted, or not loopback), 400 b
 ## Actions of a client (`POST /api/chat/action`)
 
 `backend/.../door/ChatActions.java`, through the same door and token as the entries. The client names the action explicitly;
-nothing classifies free text (a message "approve H-016" is only a message). Body `{"action": ..., ...}`:
+nothing classifies free text as a task or an approval (a message "approve H-016" is only a message). The one exception is
+a plain message read for a home command (`message`, below). Body `{"action": ..., ...}`:
 
 | action | fields | permission | does |
 |---|---|---|---|
@@ -73,6 +74,7 @@ nothing classifies free text (a message "approve H-016" is only a message). Body
 | `state` | | `read` | tasks running, waiting for Chris and queued |
 | `jobs` / `run_job` | `job` | `read` / `run_job` | list jobs / run one now (`jobs.dispatch`, manual) |
 | `research` | `question`, `mode` (`quick` default, or `deep`) | `research` | a read-only research run (`jobs.ask_research`, docs/jobs.md); the report comes back as a conversation entry; 429 with a message above the daily cap for Claude jobs |
+| `message` | `text` | `ask` | a plain message: the local model reads it for a home command (see "Home commands" below). `{"handled": true, "reply": ...}` when it was one (done, or asked which); `{"handled": false}` when the client should answer from the private search; `home_off: true` when the local model is unavailable (then `reply` is the notice) |
 | `drafts` | | `read` | draft briefs |
 | `approve` | `brief`, `mode` (`build` or `without-me`) | `approve` | step one: a pending approval and a `confirm` token |
 | `confirm` | `confirm` | `approve` | step two: approves and starts the build |
@@ -90,6 +92,50 @@ brief's commit says "approved from discord by Chris" (and ", build without me"),
 `discord` and its page says it was approved there, an `approval` entry is written and ntfy gets a notification.
 Statuses: 403 refused (permission, switches, forbidden), 404 unknown token or task, 409 not possible now, 410
 expired or used token, 429 cap.
+
+## Home commands (H-019)
+
+H-016's rule that no model classifies free text or acts on its own still holds for tasks and approvals. For the home it is
+amended (Chris's choice of 2026-11-13): the **local model** reads every plain message from kitt and Discord first.
+
+- **A home command** (for example "lights red", "movie scene", "lampen rood", "zet de film scene aan") is carried out
+  through the home service (`docs/home.md`) with the client's own name (`kitt` or `discord`), so the picked list, the
+  client's home permission and the action log apply as always. The reply says exactly what was done to which items
+  ("Set Living room lights to red.", "Started scene Movie.", "Turned automation Night mode off.") and is written to the
+  conversation (kitt: an `answer` entry; Discord: a `message` entry, which its relay does not repeat). No search runs.
+- **Anything else** is answered from the private search as in H-016. A question that only mentions lights or the home
+  ("why did the lights brief get parked?") changes nothing and goes there.
+- **Unclear or more than one item**: the reply asks which one ("Which one do you mean: Desk lamp, Sofa lamp? Nothing was
+  changed.") and nothing changes. With several items of a kind (two lights), the message must hold a word that tells the
+  chosen one from the others (a word of its name or area); otherwise the box asks, whatever the model chose.
+- **Home control off** for the client (`home` in `config/clients.json` or its switch): the reply is "Home control is off."
+  and the refused action is logged.
+- **Local model unavailable** (Ollama down or too slow, `HOME_INTENT_TIMEOUT`): the reply says "Home commands are off for
+  now: the local model is not available. Nothing was changed." and the message is still answered from the search.
+- With nothing ticked, or Home Assistant unreachable, there are no items to choose from: the model is not asked and the
+  message goes straight to the search.
+
+**What the model may do.** Only the local model interprets (`home/HomeIntent.java`, `OllamaModel.java`: Ollama's `/api/chat`
+on loopback, `HOME_INTENT_MODEL`, default `LLM_MODEL`; not the router, so no tier table can send a message to Claude).
+It gets the ticked items (id, name, kind, area; sensors left out) and the message, and answers one JSON object:
+`command` (item, action, and a value or colour name), `ask` (candidate ids) or `none`. The box validates that answer
+before anything is called: the item must be a ticked one, the action one of the fixed set for its kind (light on, off,
+brightness 0 to 100, colour from a table of English and Dutch colour names; switch on, off; scene start; automation on, off,
+run), a missing or wrong value or colour becomes a question. Output that does not parse, or has an unknown `result`, is "not a
+home command". The model never writes rgb numbers or entity ids the box did not give it.
+
+**Test phrases.** `backend/src/test/resources/home/intent-phrases.json` holds the recorded set: for every phrase the answer
+the local model gave when it was recorded and what must come of it (one Home Assistant call, a question, or nothing). It
+covers English and Dutch commands, ambiguous messages and questions about the home. `HomeIntentPhrasesTest` replays the
+recorded answers through the validation and the real home service on every build. Add a phrase whenever a wrong result is
+found. To check the real model (and re-record) on the box: `HOME_INTENT_LIVE=1 HOME_INTENT_RECORD=<file> ./mvnw test
+-Dtest='HomeIntentPhrasesTest#theLocalModelPassesThePhrases'`; it prints the delay per message.
+
+**Delay.** Reading every message first adds the local model's time to every search answer. Measured on the laptop
+(GTX 1050, llama3.1:8b, Ollama warm, 2026-12-01, 32 phrases): a message that is not a home command takes 2.0 to 2.8 s (median 2.2 s)
+to be read, a command 3.7 to 6.2 s (median 4.8 s over the whole set); the first call after Ollama has been idle also loads the
+model (about 17 s). That is **above about 2 seconds**, so Chris decides whether home commands need a leading word such as
+"home". None is required now.
 
 ## Does scrubbing and storing slow a notification down?
 

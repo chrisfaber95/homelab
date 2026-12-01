@@ -286,7 +286,7 @@ final class DoorFixture {
         door = new DoorSettings(300, 10, "http://homelab:8105", "homelab-app-kitt", "http://127.0.0.1:8122", "", 8121,
                 tokens, ZoneId.of("UTC"));
         chat = new ChatActions(tasks, taskActions, store, clients, notes, notified, briefs, jobs,
-                () -> Set.of("homelab", "visualshopping"), db, clock, door);
+                () -> Set.of("homelab", "visualshopping"), db, clock, door, null);
         kitt = new KittDoor(chat, store, clients, notes, tasks, briefs, jobs, search, () -> checks,
                 (key, start) -> logs.getOrDefault(key, new Chunk(List.of(), 0)), owner, peers, background::add, clock,
                 door, JSON);

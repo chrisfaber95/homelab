@@ -192,6 +192,15 @@ public class Settings {
         return url != null ? url : "http://127.0.0.1:" + conf("LLM_PORT", "8017");
     }
 
+    /** Ollama on loopback: the local model that reads chat messages for home commands (H-019). */
+    public String ollamaUrl() {
+        return stripSlash(env.getOrDefault("OLLAMA_URL", conf("OLLAMA_URL", "http://127.0.0.1:11434")));
+    }
+
+    public String homeIntentModel() {
+        return conf("HOME_INTENT_MODEL", conf("LLM_MODEL", "llama3.1:8b"));
+    }
+
     public String forgeUrl() {
         return stripSlash(conf("FORGE_URL", "http://100.85.70.34:8120"));
     }

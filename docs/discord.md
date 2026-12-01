@@ -24,7 +24,7 @@ Tests: `tests/test_discord_bot.py` (a fake Discord layer, no network).
 - **Owner and one place only**, checked on every message, command and button press: the sender must be the Discord id in
   `DISCORD_OWNER_ID`, in the bot's place. That place is the DM, or, when `DISCORD_CHANNEL_ID` is set, that one server
   channel and then not the DM. Anything else does nothing and is logged (who and where, never the text).
-- **A plain message is a question**: answered from the private search (`/v1/ask`) with sources, or "Nothing relevant
+- **A plain message** is first read by the local model for a home command (`message` action, `docs/conversation.md`, "Home commands"): a command is done and the reply says what was done to which items, no search runs, and the reply is a `message` entry that the relay skips. If the local model is unavailable the notice "Home commands are off for now" comes first. Otherwise it **is a question**: answered from the private search (`/v1/ask`) with sources, or "Nothing relevant
   found". Under it is a **Make this a task** button (a task on `auto`). Nothing decides by itself that text is a task. The
   question is also appended to the conversation as a `question` entry.
 - **Commands** (`!` prefix or slash): `task <repo|auto> <text>`, `status`, `jobs`, `run <job>` (slash: `/runjob`),

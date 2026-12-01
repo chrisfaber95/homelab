@@ -4,6 +4,7 @@ import dev.homelab.inbox.conversation.Clients;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.Task;
+import dev.homelab.inbox.home.HomeIntent;
 import dev.homelab.inbox.core.TaskStore;
 import dev.homelab.inbox.door.Ports.Brief;
 import dev.homelab.inbox.door.Ports.Briefs;
@@ -250,8 +251,12 @@ public class KittDoor {
         return Result.of(200, "entries", shown, "cursor", cursor);
     }
 
-    /** The private search's answer to a question from kitt, written to the conversation as the box's answer. */
+    /** The answer to a question from kitt: a home command the local model read in it is carried out, anything else is answered by the private search; written to the conversation as the box's answer. */
     public void answerQuestion(String question) {
+        HomeIntent.Outcome home = chat.plainMessage(CLIENT, question); // the local model reads it first (H-019)
+        if (home.handled()) {
+            return;
+        }
         Result r = search.ask(question);
         String text;
         if (r.status() == 200 && Boolean.TRUE.equals(r.get("found"))) {

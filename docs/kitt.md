@@ -43,7 +43,7 @@ a job):
 |---|---|---|
 | `GET /api/clients/kitt` | | `{enabled, permissions: {chat, jobs, approvals, usage, logs}}`; all false while the switch is off |
 | `GET /api/conversation?after=` | read | entries as kitt shows them (`message` from Chris becomes `question`, or `task` when it started a task or job; the inbox itself and ntfy show as `box`) |
-| `POST /api/conversation` `{kind, text}` | `ask` / `start_task` | a question is stored and answered by the private search (the answer is an entry too, `client` kitt); a task is queued by `chat.start_task` on repo `auto`, like Discord's button, with source `kitt` and the daily cap |
+| `POST /api/conversation` `{kind, text}` | `ask` / `start_task` | a question is stored; the local model first reads it for a home command (`docs/conversation.md`, "Home commands"), and if it is one the reply is the answer, else the private search answers (the answer is an entry too, `client` kitt); a task is queued by `chat.start_task` on repo `auto`, like Discord's button, with source `kitt` and the daily cap |
 | `GET /api/logs`, `GET /api/logs/<id>?from=` | read | recent tasks and job runs; the log of one (`t<task>`, `r<run>`) from a position |
 | `GET /api/approvals` | read | draft briefs and tasks waiting for an answer (the bell) |
 | `POST /api/approvals/<brief>` `{decision}` | `approve` | `approve` or `approve_unattended`: the two steps of Discord's approval run in one call (the app has asked for its confirm), so the brief's commit says "approved from kitt by Chris", the task has source `kitt`, an `approval` entry is written and ntfy gets a notification. `deny` is not offered. |

@@ -7,7 +7,10 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import org.slf4j.Logger;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -36,11 +39,15 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  */
 @RestController
-public class HomeController {
+public class HomeController implements HomeFeed {
 
     private static final Logger LOG = LoggerFactory.getLogger(HomeController.class);
 
-    private record Listener(String client, SseEmitter emitter) {}
+    private interface Sink {
+        void send(Result state) throws IOException;
+    }
+
+    private record Listener(String client, Sink sink) {}
 
     private final HomeService service;
     private final JsonMapper json;
@@ -48,10 +55,16 @@ public class HomeController {
     private final HaEvents events;
     private String last = "";
 
+    @Autowired
     public HomeController(HomeService service, Settings settings, JsonMapper json, HomeStoreHolder store) {
+        this(service, json, onChange -> new HaEvents(settings, json, id -> store.get().picked().containsKey(id), onChange));
+    }
+
+    /** {@code eventsFor} makes the source of changes from the callback to run on one (a fake in tests). */
+    HomeController(HomeService service, JsonMapper json, Function<Runnable, HaEvents> eventsFor) {
         this.service = service;
         this.json = json;
-        this.events = new HaEvents(settings, json, id -> store.get().picked().containsKey(id), () -> push(false));
+        this.events = eventsFor.apply(() -> push(false));
     }
 
     private ResponseEntity<Object> answer(Result r) {
@@ -94,20 +107,40 @@ public class HomeController {
     @GetMapping(value = "/api/home/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter events(@RequestParam(value = "client", defaultValue = "") String client) throws IOException {
         SseEmitter emitter = new SseEmitter(0L);
+        Runnable leave = join(client, r -> {
+            if (r.status() != 200) {
+                emitter.send(SseEmitter.event().name("error").data(json.writeValueAsString(r.body())));
+                emitter.complete();
+            } else {
+                emitter.send(SseEmitter.event().name("state").data(json.writeValueAsString(r.body())));
+            }
+        });
+        emitter.onCompletion(leave);
+        emitter.onTimeout(leave);
+        emitter.onError(e -> leave.run());
+        return emitter;
+    }
+
+    @Override
+    public Runnable listen(String client, Consumer<Result> sink) {
+        return join(client, r -> sink.accept(r));
+    }
+
+    private synchronized Runnable join(String client, Sink sink) {
+        // synchronized like push(): a change cannot slip in between the first state and the registration
         Result first = service.state(client);
-        if (first.status() != 200) {
-            emitter.send(SseEmitter.event().name("error").data(json.writeValueAsString(first.body())));
-            emitter.complete();
-            return emitter;
+        try {
+            sink.send(first);
+        } catch (IOException | IllegalStateException e) {
+            return () -> { };
         }
-        Listener l = new Listener(client, emitter);
-        emitter.onCompletion(() -> left(l));
-        emitter.onTimeout(() -> left(l));
-        emitter.onError(e -> left(l));
-        emitter.send(SseEmitter.event().name("state").data(json.writeValueAsString(first.body())));
+        if (first.status() != 200) {
+            return () -> { };
+        }
+        Listener l = new Listener(client, sink);
         listeners.add(l);
         events.start();
-        return emitter;
+        return () -> left(l);
     }
 
     private void left(Listener l) {
@@ -137,8 +170,7 @@ public class HomeController {
             last = now;
             for (Listener l : listeners) {
                 try {
-                    l.emitter().send(SseEmitter.event().name("state")
-                            .data(json.writeValueAsString(service.state(l.client(), snapshot))));
+                    l.sink().send(new Result(200, service.state(l.client(), snapshot)));
                 } catch (IOException | IllegalStateException e) {
                     listeners.remove(l);
                 }
@@ -151,6 +183,6 @@ public class HomeController {
     @PreDestroy
     void stop() {
         events.shutdown();
-        listeners.forEach(l -> l.emitter().complete());
+        listeners.clear();
     }
 }

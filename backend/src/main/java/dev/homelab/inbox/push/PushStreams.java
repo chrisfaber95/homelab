@@ -1,5 +1,6 @@
 package dev.homelab.inbox.push;
 
+import dev.homelab.inbox.home.HomeFeed;
 import dev.homelab.inbox.push.ChangeBus.Change;
 import dev.homelab.inbox.push.ChangeBus.Kind;
 import java.io.IOException;
@@ -49,6 +50,10 @@ public class PushStreams {
     /** A page stream: its path name, the changes that make it recompute, and how it reads its data. */
     public record Page(String name, Set<Kind> kinds, Supplier<Object> data) {}
 
+    /** The stream that carries the Home card's state, and the client whose home permission it follows. */
+    static final String HOME_PAGE = "overview";
+    static final String HOME_CLIENT = "homelab";
+
     private static final Logger LOG = LoggerFactory.getLogger(PushStreams.class);
 
     private static final class Sub {
@@ -58,6 +63,8 @@ public class PushStreams {
         String id;
         long next;
         boolean finished;
+        // overview streams: leaves the home feed
+        volatile Runnable leaveHome = () -> { };
     }
 
     private static final class Topic {
@@ -74,6 +81,7 @@ public class PushStreams {
     private final Map<String, Topic> topics = new LinkedHashMap<>();
     private final List<Sub> logSubs = new CopyOnWriteArrayList<>();
     private final Logs logs;
+    private final HomeFeed home;
     private final JsonMapper json;
     private final ExecutorService sender = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "push-streams");
@@ -86,7 +94,13 @@ public class PushStreams {
      * @param keepAliveSeconds how often a {@code : keep-alive} comment goes down every stream; 0 for none (tests)
      */
     public PushStreams(ChangeBus bus, Logs logs, List<Page> pages, JsonMapper json, int keepAliveSeconds) {
+        this(bus, logs, pages, null, json, keepAliveSeconds);
+    }
+
+    /** @param home the home state: sent on the {@code overview} stream as {@code home} events (null: none) */
+    public PushStreams(ChangeBus bus, Logs logs, List<Page> pages, HomeFeed home, JsonMapper json, int keepAliveSeconds) {
         this.logs = logs;
+        this.home = home;
         this.json = json;
         pages.forEach(p -> topics.put(p.name(), new Topic(p)));
         bus.listen(this::changed);
@@ -112,10 +126,16 @@ public class PushStreams {
     public SseEmitter openPage(String name) {
         Topic topic = topics.get(name);
         Sub sub = new Sub();
-        sub.emitter.onCompletion(() -> topic.subs.remove(sub));
-        sub.emitter.onTimeout(() -> topic.subs.remove(sub));
-        sub.emitter.onError(e -> topic.subs.remove(sub));
+        sub.emitter.onCompletion(() -> left(topic, sub));
+        sub.emitter.onTimeout(() -> left(topic, sub));
+        sub.emitter.onError(e -> left(topic, sub));
         topic.subs.add(sub);
+        if (home != null && name.equals(HOME_PAGE)) {
+            // An open overview stream is a listener of the home state: the first event goes out at once, the next ones
+            // whenever HomeController pushes a change. Events go through the sender, so they never overtake each other.
+            sub.leaveHome = home.listen(HOME_CLIENT, r -> sender.execute(() ->
+                    send(sub, SseEmitter.event().name("home").data(json.writeValueAsString(r.body())), topic.subs)));
+        }
         sender.execute(() -> recompute(topic, sub));
         return sub.emitter;
     }
@@ -135,6 +155,11 @@ public class PushStreams {
         logSubs.add(sub);
         sender.execute(() -> pump(sub));
         return sub.emitter;
+    }
+
+    private static void left(Topic topic, Sub sub) {
+        topic.subs.remove(sub);
+        sub.leaveHome.run();
     }
 
     // ---- changes ----------------------------------------------------------------------------------------------------
@@ -242,6 +267,7 @@ public class PushStreams {
         }
         logSubs.remove(s);
         topics.values().forEach(t -> t.subs.remove(s));
+        s.leaveHome.run();
     }
 
     /** A comment line down every stream: it reads nothing, and a client that stops seeing it knows the connection is dead. */

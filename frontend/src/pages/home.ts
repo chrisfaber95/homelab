@@ -21,9 +21,16 @@ interface Edit {
   clients: Record<string, { switch: boolean; home_control: boolean }>;
 }
 
-/** Read the card again: called by the overview when its stream delivers state. */
-export const syncHome = (): void => refreshCard();
-let refreshCard: () => void = () => {};
+/**
+ * The overview's stream delivers the card's state as its `home` event (docs/dashboard.md, "Push streams"): the overview
+ * passes each one here. The newest is kept for a card that is built after it arrived.
+ */
+export const showHome = (data: unknown): void => {
+  latest = data as HomeState | { error: string };
+  paint?.(latest);
+};
+let latest: HomeState | { error: string } | undefined;
+let paint: ((s: HomeState | { error: string }) => void) | undefined;
 
 const note = (text: string): HTMLElement => el("p", { class: "note", text });
 
@@ -74,7 +81,13 @@ export function homeCard(haLink: string | undefined): HTMLElement {
       it.available ? null : el("span", { class: "note", text: "unavailable" }), ...buttons);
   };
 
-  const render = (s: HomeState): void => {
+  const render = (s: HomeState | { error: string }): void => {
+    if ("error" in s) {
+      status.textContent = `Home is not available: ${s.error}`;
+      status.classList.add("error");
+      list.replaceChildren();
+      return;
+    }
     if (!s.reachable) {
       status.textContent = "Home Assistant is not reachable.";
       status.classList.add("error");
@@ -92,11 +105,10 @@ export function homeCard(haLink: string | undefined): HTMLElement {
       : [note("Nothing on the card yet. Use Edit to tick items.")]));
   };
 
-  // The card is on the overview, whose one stream (src/stream.ts: a tab holds one) is the live list. So the card is
-  // read again whenever that stream delivers state (on every connect and change) instead of having its own stream; the
-  // backend has no home state in the overview stream yet, so a light switched elsewhere shows at the next such event.
-  refreshCard = (): void => { void getJson<HomeState>(`/api/home/state?client=${CLIENT}`).then(render).catch(() => { /* the next event retries */ }); };
-  refreshCard();
+  // The card is on the overview, whose one stream (src/stream.ts: a tab holds one) carries the card's state as `home`
+  // events: one on every connect and one on every change, so the card needs no stream and no re-read of its own.
+  paint = render;
+  if (latest) render(latest);
 
   // Edit mode: everything Home Assistant knows of the five kinds, by area, with the two ticks; and the switches.
   const tick = (label: string, on: boolean, change: (v: boolean) => Promise<void>): HTMLElement => {

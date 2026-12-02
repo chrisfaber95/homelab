@@ -6,7 +6,7 @@ import { el, meta, type Child } from "../dom";
 import { clockTime, dayLabel, dayTime, elapsed, minutesText } from "../format";
 import { LogView } from "../log";
 import { subscribe } from "../stream";
-import { homeCard, syncHome } from "./home";
+import { homeCard, showHome } from "./home";
 
 type Overview = components["schemas"]["Overview"];
 type LiveItem = components["schemas"]["LiveItem"];
@@ -70,10 +70,8 @@ class LiveSection {
     subscribe({
       url: "/api/stream/overview",
       on: {
-        state: (d) => {
-          this.show(d as Live, hero);
-          syncHome(); // the home card has no stream of its own on this page: the tab holds one
-        },
+        state: (d) => this.show(d as Live, hero),
+        home: showHome, // the Home card's state: it has no stream of its own, the tab holds one
       },
     });
     setInterval(() => {

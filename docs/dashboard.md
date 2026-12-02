@@ -182,10 +182,16 @@ tasks, jobs and briefs pages their own page stream. A hidden tab closes its stre
 | Endpoint | Events | Fed by |
 |---|---|---|
 | `GET /api/stream/log/t<id>` or `r<id>` | `lines`, `done`, `error` | a line written to the log; the task or run changing |
-| `GET /api/stream/overview` | `state` (body of `/api/live`) | tasks, job runs and job files changing |
+| `GET /api/stream/overview` | `state` (body of `/api/live`), `home` (body of `/api/home/state?client=homelab`) | tasks, job runs and job files changing; the home state changing (Home Assistant, an action, a switch) |
 | `GET /api/stream/tasks` | `state` (body of `/api/tasks`) | tasks changing |
 | `GET /api/stream/jobs` | `state` (body of `/api/jobs-page`) | job runs, drafts, job files and tasks changing |
 | `GET /api/stream/briefs` | `state` (body of `/api/briefs`) | a brief's status and tasks (builds) changing |
+
+**The Home card follows the overview stream.** The Home card on the overview has no stream of its own: it renders the `home`
+events of the overview's subscription on the shared client (`frontend/src/stream.ts`). The backend sends one at once on
+connect and one whenever `HomeController` pushes a change; the open stream counts as a listener of Home Assistant's
+websocket (`docs/home.md`). It follows the home permission of client `homelab`, and the `state` events (live list) are
+unaffected by it.
 
 **State on connect.** Every stream sends the current state at once, so a page opened after a change shows it. A page stream
 sends one `state` event; the log stream sends all lines after the resume position (all of them on a first connect), in

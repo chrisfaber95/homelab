@@ -30,7 +30,7 @@ async function mockApi(page: Page): Promise<string[]> {
         body: sse("lines", { lines: LOG.lines, next: LOG.next }) + sse("done", { next: LOG.next, done: true, detail: null }) });
     }
     if (url.pathname === "/api/stream/overview") {
-      return route.fulfill({ contentType: "text/event-stream", body: `event: state\ndata: ${JSON.stringify(API["/api/live"])}\n\n` });
+      return route.fulfill({ contentType: "text/event-stream", body: `event: state\ndata: ${JSON.stringify(API["/api/live"])}\n\nevent: home\ndata: ${JSON.stringify(API["/api/home/state"])}\n\n` });
     }
     const pageStream = /^\/api\/stream\/(tasks|jobs|briefs)$/.exec(url.pathname)?.[1];
     if (pageStream) {

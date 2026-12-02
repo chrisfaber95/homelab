@@ -872,6 +872,12 @@ export interface paths {
          *     body of `GET /api/live` (`items`, `queued`, `activity`) at once on connect, and another whenever a task or job run
          *     is created or changes, or a job file changes, and the data differs from the last event. No `id`: after a
          *     reconnect the first event is the current state.
+         *
+         *     The same stream carries the Home card's state as its own `home` event, with the body of
+         *     `GET /api/home/state?client=homelab` (status and error body included: when client `homelab` may not use home the
+         *     body says so, e.g. `home_control: false`, and the `state` events go on). One `home` event comes at once on connect
+         *     and another whenever the home state is pushed to listeners (Home Assistant reports a change of a ticked item, an
+         *     action or a switch). The open stream counts as a listener of the Home Assistant websocket. No `id`.
          */
         get: {
             parameters: {

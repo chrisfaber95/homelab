@@ -67,6 +67,12 @@ No confirm is asked (Chris's choice of 2026-11-13); the per-client switch is the
   (re)connect the state is re-read, so nothing is lost; if the websocket drops, clients are told (`reachable: false` when
   Home Assistant is down) and the backend reconnects with a pause of 2 s growing to 30 s. When the last client leaves, the
   websocket is closed.
+- The overview stream `GET /api/stream/overview` (`docs/dashboard.md`, "Push streams") carries the same state as its
+  own `home` event for client `homelab`: one at once on connect and one on every push above (a change Home Assistant
+  reports, an action, a switch). An open overview stream counts as a listener, so it keeps the websocket open and the
+  last one to close stops it. When the home control of `homelab` is off the event still comes, with `home_control: false`
+  and its message, as `GET /api/home/state` gives; an unknown client gets the error body. The `state` event of that
+  stream stays the live list. No timer is involved: `HomeController` implements `HomeFeed`, which `PushStreams` listens to.
 - Home Assistant down: `reachable: false`, no items, and the rest of the backend works as before.
 
 ## Clients and home control
@@ -97,8 +103,9 @@ only this service, not kitt and not Discord (neither has to be built or running)
 
 - The card says whether Home Assistant is reachable, how many lights are on, and lists the items ticked **on the card**
   with their toggle (lights, switches, automations) or **Start** button (scenes); sensors show their value. It links to
-  Home Assistant's own page (the `Home Assistant` line of `config/services.conf`). It follows `GET /api/home/events`, so a
-  change made anywhere shows without a reload.
+  Home Assistant's own page (the `Home Assistant` line of `config/services.conf`). It follows the `home` events of the overview's
+  one stream (`GET /api/stream/overview`, through the shared client `frontend/src/stream.ts`: no stream of its own, retry
+  with a growing delay), so a change made anywhere shows without a reload.
 - **How to pick items:** press **Edit** on the card. It lists everything Home Assistant knows of the kinds light, switch,
   scene, automation and sensor, grouped by area. Each item has two ticks: **shown** (it appears in clients and can be
   acted on) and **on the card** (it also appears on this card; ticking it ticks shown). Every tick is saved on the box at

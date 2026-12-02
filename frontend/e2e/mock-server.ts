@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { API } from "./fixtures";
+import { API, HOME_STATE } from "./fixtures";
 
 const dist = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "dist");
 const TYPES: Record<string, string> = {
@@ -37,6 +37,8 @@ export class MockServer {
   private port = 0;
   /** The `/api/live` body, and what a new overview stream starts with. */
   live = { items: [liveItem(274, "Add a visual regression baseline")], queued: 1, activity: "Claude is working" };
+  /** The Home card's state: what a new overview stream starts with, sent as the `home` event. */
+  home: Record<string, unknown> = HOME_STATE;
   /** Log lines by key ("t270"), and the keys that are finished. */
   readonly logs = new Map<string, LogLine[]>();
   readonly finished = new Set<string>();
@@ -91,6 +93,12 @@ export class MockServer {
     for (const c of this.conns) if (!c.muted && c.page && PAGE_STREAMS[c.page] === path) this.sse(c, "state", body);
   }
 
+  /** The home state changes: every open overview stream gets a `home` event (and no `state` event). */
+  setHome(home: Record<string, unknown>): void {
+    this.home = home;
+    for (const c of this.conns) if (!c.muted && !c.key && !c.page) this.sse(c, "home", home);
+  }
+
   log(key: string): LogLine[] {
     let lines = this.logs.get(key);
     if (!lines) this.logs.set(key, (lines = []));
@@ -122,7 +130,7 @@ export class MockServer {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
     if (path.startsWith("/api/stream/")) return this.stream(path, req, res);
     if (path.startsWith("/api/")) {
-      const body = path === "/api/live" ? this.live : path === "/api/tasks/270" ? this.task : this.pages.has(path) ? this.pages.get(path) : API[path];
+      const body = path === "/api/home/state" ? this.home : path === "/api/live" ? this.live : path === "/api/tasks/270" ? this.task : this.pages.has(path) ? this.pages.get(path) : API[path];
       res.writeHead(body === undefined ? 404 : 200, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(JSON.stringify(body ?? { error: "no fixture" }));
       return;
@@ -161,6 +169,7 @@ export class MockServer {
     } else if (page) {
       this.sse(conn, "state", this.pages.get(PAGE_STREAMS[page] as string));
     } else if (path === "/api/stream/overview") {
+      this.sse(conn, "home", this.home);
       this.sse(conn, "state", this.live);
     } else {
       res.end();

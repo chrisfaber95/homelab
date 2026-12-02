@@ -3,6 +3,7 @@
 // tab and hidden tabs. Real time where a test measures a reaction (1 s and 2 s), the page's fake clock where it measures
 // a delay of the client (backoff, dead connection).
 import { expect, test, type Page } from "@playwright/test";
+import { HOME_STATE } from "./fixtures";
 import { liveItem, MEASURE_AFTER, startMock, type MockServer } from "./mock-server";
 
 let mock: MockServer;
@@ -110,6 +111,68 @@ test.describe("overview live list", () => {
     mock.dropConnections();
     mock.setLive(overviewWith("while away", "also while away"));
     await expect(live(page)).toHaveCount(2, { timeout: 5000 });
+  });
+});
+
+test.describe("home card", () => {
+  const card = (page: Page) => page.locator("#home");
+  const homeWith = (lightsOn: number, name: string) => ({
+    ...HOME_STATE, lights_on: lightsOn, items: [{ ...(HOME_STATE.items[0] as object), name, on: lightsOn > 0 }],
+  });
+
+  test("shows the state of the first home event, on the tab's one stream", async ({ page }) => {
+    await page.goto(`${mock.url}/`);
+    await expect(card(page)).toContainText("1 light on");
+    await expect(card(page).locator(".home-item")).toContainText("Desk");
+    await page.waitForTimeout(MEASURE_AFTER + 200);
+    expect(mock.open).toBe(1);
+    expect(mock.maxOpen).toBe(1);
+  });
+
+  test("a home event shows within 2 s, without a state event", async ({ page }) => {
+    await page.goto(`${mock.url}/`);
+    await expect(card(page)).toContainText("1 light on");
+    mock.setHome(homeWith(0, "Desk lamp"));
+    await expect(card(page)).toContainText("0 lights on", { timeout: 2000 });
+    await expect(card(page).locator(".home-item")).toContainText("Desk lamp");
+  });
+
+  test("shows that home is not allowed when the event carries an error", async ({ page }) => {
+    await page.goto(`${mock.url}/`);
+    await expect(card(page)).toContainText("1 light on");
+    mock.setHome({ error: "unknown client" });
+    await expect(card(page)).toContainText("Home is not available: unknown client", { timeout: 2000 });
+  });
+
+  test("retries with a growing delay through the shared client, capped at 30 s", async ({ page }) => {
+    mock.refuse = true;
+    await frozenClock(page);
+    await page.goto(`${mock.url}/`);
+    const settle = (): Promise<void> => page.waitForTimeout(150);
+    await expect.poll(() => mock.attempts).toBe(1);
+    const attemptAt: number[] = [];
+    let at = 0;
+    for (const [i, delay] of [1000, 2000, 4000, 8000, 16000, 30000, 30000].entries()) {
+      await settle();
+      await page.clock.runFor(delay);
+      await expect.poll(() => mock.attempts).toBe(i + 2);
+      at += delay;
+      attemptAt.push(at);
+    }
+    expect(attemptAt).toEqual([1000, 3000, 7000, 15000, 31000, 61000, 91000]);
+    expect(mock.maxOpen).toBe(0); // never more than the one (refused) stream at a time
+  });
+
+  test("is live again within 35 s after the backend restarts", async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto(`${mock.url}/`);
+    await expect(card(page)).toContainText("1 light on");
+    await mock.stop();
+    await page.waitForTimeout(3000);
+    mock.home = homeWith(3, "Desk");
+    await mock.start();
+    await expect(card(page)).toContainText("3 lights on", { timeout: 35_000 });
+    expect(mock.open).toBe(1);
   });
 });
 

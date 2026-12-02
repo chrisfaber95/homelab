@@ -3,6 +3,7 @@ package dev.homelab.inbox.push;
 import dev.homelab.inbox.core.BriefPages;
 import dev.homelab.inbox.core.JobPages;
 import dev.homelab.inbox.core.TaskPages;
+import dev.homelab.inbox.home.HomeFeed;
 import dev.homelab.inbox.push.ChangeBus.Kind;
 import dev.homelab.inbox.read.Jobs;
 import dev.homelab.inbox.read.LogReader;
@@ -27,7 +28,7 @@ public class PushConfig {
 
     @Bean(destroyMethod = "close")
     PushStreams pushStreams(ChangeBus bus, LogReader logReader, OverviewService overview, TaskPages tasks, JobPages jobPages,
-                            BriefPages briefs, Jobs jobs, JsonMapper json,
+                            BriefPages briefs, Jobs jobs, HomeFeed home, JsonMapper json,
                             @Value("${push.keep-alive-seconds:10}") int keepAliveSeconds) {
         PushStreams.Logs logs = new PushStreams.Logs() {
             @Override
@@ -50,6 +51,6 @@ public class PushConfig {
                 new PushStreams.Page("tasks", PushStreams.kinds(Kind.TASK), () -> tasks.list(new ArrayList<>(jobs.repoNames()))),
                 new PushStreams.Page("jobs", PushStreams.kinds(Kind.RUN, Kind.DRAFT, Kind.JOB, Kind.TASK), jobPages::jobsData),
                 new PushStreams.Page("briefs", PushStreams.kinds(Kind.BRIEF, Kind.TASK), briefs::briefsData));
-        return new PushStreams(bus, logs, pages, json, keepAliveSeconds);
+        return new PushStreams(bus, logs, pages, home, json, keepAliveSeconds);
     }
 }

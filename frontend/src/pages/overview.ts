@@ -5,7 +5,8 @@ import type { components } from "../api/schema";
 import { el, meta, type Child } from "../dom";
 import { clockTime, dayLabel, dayTime, elapsed, minutesText } from "../format";
 import { LogView } from "../log";
-import { homeCard } from "./home";
+import { subscribe } from "../stream";
+import { homeCard, syncHome } from "./home";
 
 type Overview = components["schemas"]["Overview"];
 type LiveItem = components["schemas"]["LiveItem"];
@@ -15,7 +16,6 @@ interface Live {
   activity: string;
 }
 
-const POLL_LIVE = 2500; // ms; a finished run disappears within a few seconds
 const CHECK_TEXT: Record<string, string> = { OK: "fine", WARN: "attention", FAIL: "fails" };
 
 const section = (cls: string, head: Child[], ...body: Child[]): HTMLElement =>
@@ -55,6 +55,7 @@ class LiveSection {
   private readonly list = el("div", { class: "live-list" });
   private readonly queued = el("span", { class: "queued" });
   private readonly open = new Map<string, LogView>();
+  private hero: HTMLElement | undefined;
 
   constructor(items: LiveItem[], queued: number) {
     this.root = el("section", { id: "live", class: "sec-live" },
@@ -64,26 +65,31 @@ class LiveSection {
   }
 
   start(hero: HTMLElement): void {
-    const poll = async (): Promise<void> => {
-      if (!document.hidden) {
-        try {
-          const data = await getJson<Live>("/api/live");
-          this.render(data.items, data.queued);
-          const activity = document.getElementById("activity");
-          if (activity) activity.textContent = data.activity;
-          // The scanner under the status sentence runs faster while something is running.
-          hero.classList.toggle("busy", data.items.length > 0);
-        } catch { /* no connection for a moment: try again */ }
-      }
-      setTimeout(() => void poll(), POLL_LIVE);
-    };
-    setTimeout(() => void poll(), POLL_LIVE);
+    this.hero = hero;
+    // The overview's one stream (docs/dashboard.md, "Push streams"): the state at once, then one event per change.
+    subscribe({
+      url: "/api/stream/overview",
+      on: {
+        state: (d) => {
+          this.show(d as Live, hero);
+          syncHome(); // the home card has no stream of its own on this page: the tab holds one
+        },
+      },
+    });
     setInterval(() => {
       for (const node of this.list.querySelectorAll<HTMLElement>(".live-item")) {
         const e = node.querySelector(".elapsed");
         if (e) e.textContent = elapsed(node.dataset.started ?? "");
       }
     }, 1000);
+  }
+
+  private show(data: Live, hero: HTMLElement): void {
+    this.render(data.items, data.queued);
+    const activity = document.getElementById("activity");
+    if (activity) activity.textContent = data.activity;
+    // The scanner under the status sentence runs faster while something is running.
+    hero.classList.toggle("busy", data.items.length > 0);
   }
 
   private cancelForm(url: string | null): HTMLElement {
@@ -114,7 +120,9 @@ class LiveSection {
       } else {
         const box = el("div", { class: "log", role: "log", "aria-live": "polite" });
         node.append(box);
-        const view = new LogView(it.key, box);
+        // While a log is open its stream is the tab's one stream; the list is current again when the log is closed
+        // and the overview stream reconnects, or when the log is done.
+        const view = new LogView(it.key, box, () => void getJson<Live>("/api/live").then((d) => this.hero && this.show(d, this.hero)));
         this.open.set(it.key, view);
         view.start();
         toggle.textContent = "Hide log";
@@ -231,6 +239,7 @@ function forgeControls(): void {
     });
   }
   void refresh();
+  // Polling on purpose: push is not possible yet because Forge has no push endpoint; a later brief removes this timer.
   setInterval(() => void refresh(), 10000);
 }
 

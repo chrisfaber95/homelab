@@ -1,55 +1,66 @@
 import { el } from "./dom";
+import { subscribe } from "./stream";
 
 const clock = (iso: string): string =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-const POLL_LOG = 2000; // ms; the log runs at most ~2 s behind
+interface LogLine { at: string; kind: string; text: string }
 
-interface LogData {
-  lines: { at: string; kind: string; text: string }[];
-  next: number;
-  done: boolean;
-}
-
-/** One log panel: fetches new lines from the last one, until the run is done. */
+/** One log panel: shows the lines pushed on GET /api/stream/log/<key>, until the run is done. */
 export class LogView {
   private next = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private unsubscribe: (() => void) | undefined;
   private empty: HTMLElement | null = null;
 
-  constructor(private readonly key: string, private readonly box: HTMLElement) {}
+  /** `onDone` gets the final page data of the task or run (the `detail` of the `done` event, or null). */
+  constructor(private readonly key: string, private readonly box: HTMLElement,
+    private readonly onDone?: (detail: unknown) => void) {}
 
   start(): void {
-    void this.tick();
+    if (this.unsubscribe) return;
+    if (!this.next) {
+      this.empty = el("div", { class: "log-end", text: "No lines yet." });
+      this.box.append(this.empty);
+    }
+    this.unsubscribe = subscribe({
+      url: `/api/stream/log/${this.key}`,
+      end: ["done", "error"],
+      on: {
+        lines: (d) => this.lines(d as { lines: LogLine[]; next: number }),
+        done: (d) => {
+          const { detail } = d as { detail?: unknown };
+          this.finish("Done.");
+          this.onDone?.(detail ?? null);
+        },
+        error: () => this.finish("Could not read the log."),
+      },
+    });
   }
 
   stop(): void {
-    clearTimeout(this.timer);
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
   }
 
-  private async tick(): Promise<void> {
-    try {
-      const r = await fetch(`/api/log/${this.key}?from=${this.next}`, { cache: "no-store" });
-      if (r.ok) {
-        const data = (await r.json()) as LogData;
-        const atBottom = this.box.scrollHeight - this.box.scrollTop - this.box.clientHeight < 24;
-        for (const line of data.lines) {
-          this.box.append(el("div", { class: `k-${line.kind}` },
-            el("time", { datetime: line.at, text: clock(line.at) }), line.text));
-        }
-        if (!data.lines.length && !this.next && !this.empty) {
-          this.empty = el("div", { class: "log-end", text: "No lines yet." });
-          this.box.append(this.empty);
-        }
-        if (data.lines.length && this.empty) { this.empty.remove(); this.empty = null; }
-        this.next = data.next;
-        if (atBottom) this.box.scrollTop = this.box.scrollHeight;
-        if (data.done) {
-          this.box.append(el("div", { class: "log-end", text: "Done." }));
-          return;
-        }
-      }
-    } catch { /* box away for a moment: try again */ }
-    this.timer = setTimeout(() => void this.tick(), POLL_LOG);
+  /** Append the lines not shown yet: the stream resumes from the last id, and this guards the rest. */
+  private lines(d: { lines: LogLine[]; next: number }): void {
+    if (d.next <= this.next) return;
+    const fresh = d.lines.slice(Math.max(0, d.lines.length - (d.next - this.next)));
+    const atBottom = this.box.scrollHeight - this.box.scrollTop - this.box.clientHeight < 24;
+    this.empty?.remove();
+    this.empty = null;
+    for (const line of fresh) {
+      this.box.append(el("div", { class: `k-${line.kind}` },
+        el("time", { datetime: line.at, text: clock(line.at) }), line.text));
+    }
+    this.next = d.next;
+    if (atBottom) this.box.scrollTop = this.box.scrollHeight;
+  }
+
+  private finish(text: string): void {
+    this.empty?.remove();
+    this.empty = null;
+    this.box.append(el("div", { class: "log-end", text }));
+    this.stop();
   }
 }

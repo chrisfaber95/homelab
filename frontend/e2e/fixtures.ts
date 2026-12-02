@@ -140,5 +140,8 @@ export const API: Record<string, unknown> = {
   },
 };
 
-/** A log answer: finished, so the page stops polling. */
+/**
+ * A log that is already finished: the log stream sends these lines and `done` and closes, so the page has nothing left to
+ * wait for and does not reconnect. (Live behaviour is tested against the stream-holding mock server in mock-server.ts.)
+ */
 export const LOG = { lines: [{ at: at(-0.3), kind: "info", text: "started" }, { at: at(-0.2), kind: "info", text: "running tests" }], next: 2, done: true };

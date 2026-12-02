@@ -2,14 +2,13 @@
 // all jobs and the latest runs. Data from GET /api/jobs-page; the forms are plain HTML forms with the CSRF field.
 import { csrfToken, getJson } from "../api/client";
 import type { components } from "../api/schema";
-import { el, meta, type Child } from "../dom";
+import { el, listEnd, meta, reconcile, type Child } from "../dom";
+import { subscribe } from "../stream";
 
 type JobsPage = components["schemas"]["JobsPage"];
 type Agent = components["schemas"]["CatalogueAgent"];
 type Job = components["schemas"]["JobSummary"];
 type Run = components["schemas"]["JobRunSummary"];
-
-const REFRESH_MS = 20000; // the page reloads itself while a draft is being drafted
 
 export const link = (href: string, text: string): HTMLElement => el("a", { href, text });
 const failed = (text: string): HTMLElement => el("span", { class: "st failed", text });
@@ -47,23 +46,36 @@ export function runRow(r: Run): HTMLElement {
 
 export async function renderJobs(main: HTMLElement): Promise<void> {
   const [d, csrf] = await Promise.all([getJson<JobsPage>("/api/jobs-page"), csrfToken()]);
-  const drafts = d.drafts.map((x) =>
-    el("div", { class: "row" }, el("div", { class: "row-title" }, link(`/draft/${x.id}`, `draft #${x.id}`), el("span", { text: x.request }))));
+  const counter = el("p", { class: "muted" });
+  const draftsHead = el("h2", { text: "Drafts" });
+  const draftsEnd = listEnd();
+  const catalogueEnd = listEnd();
+  const jobsEnd = listEnd();
+  const runsEnd = listEnd();
   main.replaceChildren(
-    el("h1", { text: "Jobs" }),
-    el("p", { class: "muted", text: `Claude runs by jobs today: ${d.claude_runs_today} of ${d.claude_cap}. Times in ${d.timezone}.` }),
+    el("h1", { text: "Jobs" }), counter,
     el("p", {}, link("/research", "Ask a research question")),
     form(csrf, "/jobs/draft", "Draft a job", undefined,
       el("label", { for: "jobtext", text: "What should the job do, and when?" }),
       el("textarea", { name: "text", id: "jobtext", required: "", placeholder: "For example: every weekday at 7:00, tell me what went wrong overnight" })),
-    ...(drafts.length ? [el("h2", { text: "Drafts" }), ...drafts] : []),
+    draftsHead, draftsEnd,
     el("h2", { text: "Catalogue" }),
     el("p", { class: "muted" }, "Ready-made agents from ", el("code", { text: "agents/" }),
       " in the repo. Switching one on first shows the job file; the job exists only after Confirm."),
-    ...(d.catalogue.length ? d.catalogue.map((a) => agentRow(a, csrf)) : [empty("No agents.")]),
-    el("h2", { text: "All jobs" }),
-    ...(d.jobs.length ? d.jobs.map(jobRow) : [empty("No jobs yet.")]),
-    el("h2", { text: "Latest runs" }),
-    ...(d.runs.length ? d.runs.map(runRow) : [empty("No runs yet.")]));
-  if (d.refresh) setTimeout(() => location.reload(), REFRESH_MS);
+    catalogueEnd,
+    el("h2", { text: "All jobs" }), jobsEnd,
+    el("h2", { text: "Latest runs" }), runsEnd);
+  // Push (docs/dashboard.md, "Push streams"): the state at once, then one event per change. Only changed rows are
+  // redrawn, so the draft form's typed text, the scroll position and anything open survive.
+  const show = (j: JobsPage): void => {
+    counter.textContent = `Claude runs by jobs today: ${j.claude_runs_today} of ${j.claude_cap}. Times in ${j.timezone}.`;
+    draftsHead.hidden = !j.drafts.length;
+    reconcile(draftsEnd, j.drafts, (x) => String(x.id), (x) =>
+      el("div", { class: "row" }, el("div", { class: "row-title" }, link(`/draft/${x.id}`, `draft #${x.id}`), el("span", { text: x.request }))));
+    reconcile(catalogueEnd, j.catalogue, (a) => a.name, (a) => agentRow(a, csrf), empty("No agents."));
+    reconcile(jobsEnd, j.jobs, (x) => x.name, jobRow, empty("No jobs yet."));
+    reconcile(runsEnd, j.runs, (r) => String(r.id), runRow, empty("No runs yet."));
+  };
+  show(d);
+  subscribe({ url: "/api/stream/jobs", on: { state: (x) => show(x as JobsPage) } });
 }

@@ -32,6 +32,11 @@ async function mockApi(page: Page): Promise<string[]> {
     if (url.pathname === "/api/stream/overview") {
       return route.fulfill({ contentType: "text/event-stream", body: `event: state\ndata: ${JSON.stringify(API["/api/live"])}\n\n` });
     }
+    const pageStream = /^\/api\/stream\/(tasks|jobs|briefs)$/.exec(url.pathname)?.[1];
+    if (pageStream) {
+      const api = pageStream === "jobs" ? "/api/jobs-page" : `/api/${pageStream}`;
+      return route.fulfill({ contentType: "text/event-stream", body: `event: state\ndata: ${JSON.stringify(API[api])}\n\n` });
+    }
     const body = API[url.pathname];
     if (body === undefined) {
       unmocked.push(url.pathname);

@@ -7,7 +7,14 @@ import { el, type Child } from "../dom";
 import { submitForm } from "../form";
 import { LogView } from "../log";
 import { empty, link, runRow } from "./jobs";
-import { reloadWhile } from "./tasks";
+
+/**
+ * Still a timer, for the job, draft and run pages: push is impossible for now because the backend has
+ * no stream for those pages (only log, overview, tasks, jobs and briefs; docs/dashboard.md, "Push streams").
+ */
+export function reloadWhile(refresh: boolean): void {
+  if (refresh) setTimeout(() => location.reload(), 20_000);
+}
 
 type JobFacts = components["schemas"]["JobFacts"];
 type JobDetail = components["schemas"]["JobDetail"];

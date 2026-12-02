@@ -2,14 +2,13 @@
 // brief with its text. Data from GET /api/briefs and GET /api/briefs/<id>; Build and Park POST to /briefs/<id>/<action>.
 import { csrfToken, getJson, postForm } from "../api/client";
 import type { components } from "../api/schema";
-import { el, meta, type Child } from "../dom";
+import { el, listEnd, meta, reconcile, type Child } from "../dom";
 import { shortDate } from "../format";
+import { subscribe } from "../stream";
 
 type Brief = components["schemas"]["BriefView"];
 type Build = components["schemas"]["BuildView"];
 type BriefsPage = components["schemas"]["BriefsPage"];
-
-const REFRESH = 20000; // ms; the page reloaded itself every 20 s while a build was active
 
 const empty = (text: string): HTMLElement => el("p", { class: "empty", text });
 const muted = (...kids: Child[]): HTMLElement => el("p", { class: "muted" }, ...kids);
@@ -79,36 +78,44 @@ function errorBox(initial: string | null): { node: HTMLElement; show: (e: string
 }
 
 export async function renderBriefs(main: HTMLElement): Promise<void> {
-  const draw = async (): Promise<boolean> => {
-    const d = await getJson<BriefsPage>("/api/briefs");
-    const err = errorBox(d.error);
-    const list = (items: Brief[], none: string, withActions = true): HTMLElement[] =>
-      items.length ? items.map((b) => row(b, err.show, withActions)) : [empty(none)];
-    main.replaceChildren(
-      el("h1", { text: "Briefs" }), err.node,
-      muted("Briefs on main of the product repo. Read a draft, then approve it here: Approve & build commits ",
-        el("code", { text: "status: approved" }), " and starts the planner, which splits the brief into inbox tasks; each PR is checked against the brief. Design new briefs with ",
-        el("code", { text: "cd ~/dev/product && claude" }), " on the box."),
-      muted(`Build without me: ${d.without_me}`),
-      el("h2", { text: "To approve" }), ...list(d.drafts, "No drafts."),
-      el("h2", { text: "Approved" }), ...list(d.approved, "No approved briefs."),
-      ...(d.needs_design.length ? [el("h2", { text: "Needs design" }), ...list(d.needs_design, "", false)] : []),
-      el("h2", { text: "Builds" }),
-      ...(d.builds.length ? d.builds.map((t) => buildRow(t, d.timezone)) : [empty("No builds yet.")]),
-      muted(`In the repo: ${d.counts.map((c) => `${c.count} ${c.status || "no status"}`).join(", ")}.`));
-    return d.refresh;
+  const d = await getJson<BriefsPage>("/api/briefs");
+  const err = errorBox(d.error);
+  const withoutMe = muted();
+  const counts = muted();
+  const draftsEnd = listEnd();
+  const approvedEnd = listEnd();
+  const designHead = el("h2", { text: "Needs design" });
+  const designEnd = listEnd();
+  const buildsEnd = listEnd();
+  main.replaceChildren(
+    el("h1", { text: "Briefs" }), err.node,
+    muted("Briefs on main of the product repo. Read a draft, then approve it here: Approve & build commits ",
+      el("code", { text: "status: approved" }), " and starts the planner, which splits the brief into inbox tasks; each PR is checked against the brief. Design new briefs with ",
+      el("code", { text: "cd ~/dev/product && claude" }), " on the box."),
+    withoutMe,
+    el("h2", { text: "To approve" }), draftsEnd,
+    el("h2", { text: "Approved" }), approvedEnd,
+    designHead, designEnd,
+    el("h2", { text: "Builds" }), buildsEnd, counts);
+  // Push (docs/dashboard.md, "Push streams"): the state at once, then one event per change. Only changed rows are
+  // redrawn, so the scroll position and the page's own state survive. A server error replaces the box only when it changes,
+  // so the reason a Build or Park button just showed is not wiped by an unrelated update.
+  let serverError = d.error;
+  const show = (p: BriefsPage): void => {
+    if (p.error !== serverError) { serverError = p.error; err.show(p.error ?? ""); }
+    withoutMe.textContent = `Build without me: ${p.without_me}`;
+    const list = (end: Comment, items: Brief[], none: string, withActions = true): void =>
+      reconcile(end, items, (b) => b.id, (b) => row(b, err.show, withActions), none ? empty(none) : undefined);
+    list(draftsEnd, p.drafts, "No drafts.");
+    list(approvedEnd, p.approved, "No approved briefs.");
+    designHead.hidden = !p.needs_design.length;
+    list(designEnd, p.needs_design, "", false);
+    reconcile(buildsEnd, p.builds, (t) => String(t.id), (t) => buildRow(t, p.timezone), empty("No builds yet."));
+    counts.textContent = `In the repo: ${p.counts.map((c) => `${c.count} ${c.status || "no status"}`).join(", ")}.`;
   };
   document.title = "briefs";
-  let again = await draw();
-  const tick = (): void => {
-    setTimeout(async () => {
-      if (again && !document.hidden) {
-        try { again = await draw(); } catch { /* no connection for a moment: try again */ }
-      }
-      if (again) tick();
-    }, REFRESH);
-  };
-  if (again) tick();
+  show(d);
+  subscribe({ url: "/api/stream/briefs", on: { state: (x) => show(x as BriefsPage) } });
 }
 
 export async function renderBrief(main: HTMLElement, id: string): Promise<void> {

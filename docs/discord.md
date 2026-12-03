@@ -37,7 +37,7 @@ Tests: `tests/test_discord_bot.py` (a fake Discord layer, no network).
   Confirm approves. With approvals off, the daily cap reached or Discord off, the bot says so plainly.
 - **Relay**: every new conversation entry (notifications, questions, answers, approvals, tasks from the page) goes to the DM
   with its full text and link. Over 2000 characters it is split; over five messages it is an attachment. The bot's own
-  commands are not echoed. A question carries "(task N)": reply to that message to answer it.
+  commands are not echoed. Entries arrive over a push stream (`docs/conversation.md`, "How the Discord bot receives entries"). A question carries "(task N)": reply to that message to answer it.
 - **Slow answers**: slash commands and buttons are deferred first (Discord wants an acknowledgement in 3 s), plain
   messages show typing; the result follows.
 - **What leaves the box**: everything sent to Discord is scrubbed with the memory's secret filter (`bot_scrub.py`; a test fails

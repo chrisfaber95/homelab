@@ -94,6 +94,32 @@ class DoorConfig {
         return new ChatDoor(chat, conversation, clients, door, json);
     }
 
+    @Bean(destroyMethod = "close")
+    ChatStreams chatStreams(dev.homelab.inbox.push.ChangeBus bus, ConversationStore conversation, JsonMapper json,
+                            @Value("${push.keep-alive-seconds:10}") int keepAliveSeconds) {
+        return new ChatStreams(bus, new ChatStreams.Source() {
+            @Override
+            public java.util.List<java.util.Map<String, Object>> read(long after, long limit) {
+                return conversation.read(after, limit);
+            }
+
+            @Override
+            public long lastId() {
+                return conversation.lastId();
+            }
+
+            @Override
+            public java.util.Map<String, Object> state() {
+                return conversation.state();
+            }
+
+            @Override
+            public String switchedOff(String client) {
+                return conversation.switchedOff(client, null);
+            }
+        }, json, keepAliveSeconds);
+    }
+
     /** The gate object: it listens only when {@link KittGateStarter} calls {@code listen}, i.e. with kitt.gate.enabled. */
     @Bean
     KittGate kittGate(OwnerCheck owner, DoorSettings door, @Value("${kitt.gate.enabled:false}") boolean enabled) {

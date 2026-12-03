@@ -19,7 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The chat door's other two routes, {@code /api/chat/entries} and {@code /api/chat/state}, over HTTP (H-028 X1b): the Python
+ * The chat door's other routes, {@code /api/chat/entries}, {@code /api/chat/state} and the push stream {@code /api/chat/stream}, over HTTP (H-028 X1b): the Python
  * {@code chat_door} answered them for the Discord bot, and the bot keeps calling them on {@code 127.0.0.1:8105}. With the
  * Python facade gone the client can no longer arrive as {@code X-Inbox-Client}, so this filter is the facade here: loopback
  * only (the peer address, never a header), the client's bearer token from the token folder ({@link ChatDoor#authenticate}), and
@@ -47,7 +47,7 @@ public class ChatEntriesFilter extends OncePerRequestFilter {
     /** The path as the router sees it: without {@code ;params}, doubled or trailing slashes. */
     static boolean entriesPath(String uri) {
         String path = uri.replaceAll(";[^/]*", "").replaceAll("/{2,}", "/").replaceAll("(?<=.)/$", "");
-        return path.equals("/api/chat/entries") || path.equals("/api/chat/state");
+        return path.equals("/api/chat/entries") || path.equals("/api/chat/state") || path.equals(ChatStreamController.PATH);
     }
 
     private static boolean loopback(String ip) {

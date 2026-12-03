@@ -2709,6 +2709,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of conversation entries for a chat client (the Discord bot)
+         * @description Server-sent events that replace polling `GET /api/chat/entries`. Checks, in order: peer is loopback, else 403
+         *     `loopback only`; bearer token names a client, else 401; the client's switch is on, else 403 `refused: ...`; the
+         *     permission `read`, else 403. Nothing is streamed on a refusal.
+         *
+         *     Events:
+         *
+         *     - `state` (no `id`): `{"discord": bool, "discord_approvals": bool, "delivering": bool, "last": <int>}`. Sent at once on
+         *       connect and again whenever `discord`, `discord_approvals` or `delivering` changes. `delivering` is false while the
+         *       client's switch is off. `last` is the id of the newest entry (a first connect starts after it; history is not replayed).
+         *     - `entry`: the entry as in `GET /api/chat/entries`; its SSE `id` is the entry id, so it is the resume position.
+         *     - `error`: `{"error": "..."}` when the conversation could not be read; the stream is closed.
+         *
+         *     Entries are pushed from the write itself, not from a timer. Resume: set `Last-Event-ID` (or `?after=<id>`) to the id of
+         *     the last entry relayed and receive exactly the entries above it, in order, none twice, none missing. Without a cursor no
+         *     history is sent. While the client's switch is off an already open stream delivers no entry (it gets a `state` event with
+         *     `delivering: false`); the entries stay in the store and follow in order from the stream's cursor once the switch is on.
+         *     A `:keep-alive` comment goes down the stream every 10 s, so a client that sees nothing for longer knows the connection is dead.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description same as Last-Event-ID; the header wins */
+                    after?: number;
+                };
+                header?: {
+                    /** @description id of the last entry relayed */
+                    "Last-Event-ID"?: number;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                /** @description The cursor is not a number. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                401: components["responses"]["ChatUnauthorized"];
+                /** @description Not loopback, the client's switch is off, or no permission `read`. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat/state": {
         parameters: {
             query?: never;
@@ -2719,7 +2791,7 @@ export interface paths {
         /**
          * The switches clients may know
          * @description Any authenticated client may ask (no permission needed, and it is answered even when the client's own switch is
-         *     off: clients poll it to see the switches). Other methods that reach the door (POST) get 405 `GET only`.
+         *     off). The same switch state is pushed on `GET /api/chat/stream`. Other methods that reach the door (POST) get 405 `GET only`.
          */
         get: {
             parameters: {

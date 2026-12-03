@@ -103,8 +103,8 @@ A job named `research` makes `/job/research` that job and `/research` a 404. Tes
 ## Tasks pages (H-022 F10)
 
 `/taken` and `/task/<id>` are TypeScript (`frontend/src/pages/tasks.ts`, `task.ts`; the live log is `log.ts`). Forms are
-plain HTML forms (hidden `csrf` field, POST, 303 redirect) as before. The page reloads itself every 20 s while tasks
-are queued (`refresh`), and the log polls every 2 s. An unknown task id or a query string on `/task/<id>` is still a 404.
+plain HTML forms (hidden `csrf` field, POST, 303 redirect) as before. Nothing polls: the task list is updated in place from
+`GET /api/stream/tasks` and the live log from `GET /api/stream/log/t<id>` ("Push streams" below). An unknown task id or a query string on `/task/<id>` is still a 404.
 
 `GET /api/tasks` returns what `/taken` renders (repos for the form, `queue`, `history`) and `GET /api/tasks/<id>` what
 `/task/<id>` renders: the task, its derived facts, `actions` (which forms apply) and `log` (the lines so far, `next`,

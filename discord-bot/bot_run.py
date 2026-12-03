@@ -1,6 +1,5 @@
 """Connects core.Bot to Discord (discord.py). Only connects outward: no server, no listening port.
 Settings come from the environment (systemd: docs/discord.md); the two tokens come from systemd credentials."""
-import asyncio
 import io
 import logging
 import os
@@ -16,7 +15,6 @@ from bot_scrub import scrub
 log = logging.getLogger("discord-bot")
 STYLES = {"primary": discord.ButtonStyle.primary, "danger": discord.ButtonStyle.danger}
 NO_MENTIONS = discord.AllowedMentions.none()
-RELAY_POLL_SECONDS = 3
 
 
 def is_dm(channel, guild_id):
@@ -123,7 +121,7 @@ class DiscordBot(discord.Client):
 
     async def setup_hook(self):
         await self.tree.sync()
-        self.loop.create_task(self.relay_loop())
+        self.loop.create_task(self.relay_loop())  # one long-lived stream, see Bot.run_stream
 
     async def on_message(self, message):
         if message.author.id == self.user.id:
@@ -152,12 +150,9 @@ class DiscordBot(discord.Client):
 
     async def relay_loop(self):
         await self.wait_until_ready()
-        while not self.is_closed():
-            try:
-                await self.core.relay_once(self.send_place)
-            except Exception:  # noqa: BLE001  the loop must survive anything; the next poll retries
-                log.exception("relay failed")
-            await asyncio.sleep(RELAY_POLL_SECONDS)
+        # Not a poll: the inbox pushes each entry over one open stream. The only wait in the loop is the delay before
+        # a reconnect (1 s growing to 30 s). Push is impossible for it: with no connection there is nothing to push on.
+        await self.core.run_stream(self.send_place, stop=self.is_closed)
 
 
 class TokenFilter(logging.Filter):

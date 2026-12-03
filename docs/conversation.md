@@ -40,7 +40,7 @@ permission list.
 The homelab page has two switches (section Discord): **Discord** as a whole and **Approvals from Discord**. They live
 in the `kv` table (`switch:discord`, `switch:discord_approvals`; on unless set to `off`) and are read on every request,
 so they need no restart or rebuild. With Discord off, the door refuses the `discord` client (403, not logged as a
-refusal, so a polling bot doesn't flood the log) and approvals are off too; entries keep being written and the
+refusal, so a reconnecting bot doesn't flood the log) and approvals are off too; entries keep being written and the
 bot's cursor picks them up when it is switched on. With only approvals off, `conversation.allowed("discord",
 "approve")` is false ("approvals from Discord are off"), and the bot answers that on its buttons. Other clients
 (Jarvis) are not behind these switches. Both switches are on by default.
@@ -53,13 +53,36 @@ exception, only for `/api/chat/entries`, only from `127.0.0.1`/`::1`, and with a
 
 - `GET /api/chat/entries?after=<id>&limit=<n>`: entries with an id above `after`, oldest first; answers
   `{"entries": [...], "next": <id to pass next time>}`. Messages written while a client was away are still there.
+- `GET /api/chat/stream`: the same entries as server-sent events (H-031); see "How the Discord bot receives entries".
 - `POST /api/chat/entries` with `{"kind": "message", "text": "...", "ref": "task:12"}`: appends an entry.
 
 - `GET /api/chat/state`: `{"discord": true, "discord_approvals": true}` for any authenticated client; `discord_approvals`
-  is false when Discord is off. A client polls this to see the switches.
+  is false when Discord is off. The same switch state is pushed on the stream below (`state` event).
 
 Statuses: 401 unknown token, 403 refused (not permitted, or not loopback), 400 bad request. Inside the inbox use
 `conversation.append(...)`, `conversation.read(after)`.
+
+## How the Discord bot receives entries
+
+The bot holds one connection to `GET /api/chat/stream` (loopback, bearer token of the client) and asks for no entries
+while it is open. `backend/.../door/ChatStreams.java` writes each entry to it from the write itself, so an entry reaches
+Discord within a second or two (a test checks 2 s). Events: `state` on connect and when a switch changes
+(`{discord, discord_approvals, delivering, last}`), `entry` (the entry; its SSE `id` is the entry id), and a
+`:keep-alive` comment every 10 s.
+
+- **Cursor**: the id of the last entry delivered, in `cursor.json` in the bot's state directory (`Cursor` in
+  `discord-bot/bot_core.py`), saved after every delivered entry. The bot sends it as `Last-Event-ID` on each connect, so
+  after a reconnect or a restart the server sends exactly the entries above it: none lost, none twice. If Discord
+  refuses an entry the connection is dropped and reopened from the last delivered one.
+- **First start**: no cursor, so no `Last-Event-ID`. The first `state` event's `last` becomes the cursor; history is not
+  replayed. The bot's own echoes (`own_echo`) are skipped but still move the cursor.
+- **Retry**: after a failed or ended connection the bot waits 1, 2, 4, 8, 16, then 30 s (the cap); a connection that
+  delivered an event resets the delay to 1 s.
+- **Dead connection**: nothing (not even a keep-alive) for 35 s drops the connection and opens a new one.
+- **Switch off**: new connections are refused (403) and an open one gets `delivering: false` and no entries; they follow
+  from the cursor when it is on again.
+- The reconnect wait is the only timer in `discord-bot` that touches the inbox: with no connection there is nothing to
+  push on. Tests: `tests/test_discord_bot.py` (`Relay`).
 
 ## Actions of a client (`POST /api/chat/action`)
 

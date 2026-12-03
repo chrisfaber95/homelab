@@ -90,6 +90,12 @@ def failure(status, body):
     return f"That did not work ({status}): {err}"
 
 
+# The backend sends a keep-alive comment every 10 s; 35 s of silence means the connection is dead (and keeps an open
+# page's recovery inside the brief's 35 s too).
+IDLE_TIMEOUT = 35
+MAX_BACKOFF = 30
+
+
 class Cursor:
     """The id of the last conversation entry delivered, in a small file. Written after every delivered entry."""
     def __init__(self, path):
@@ -110,8 +116,9 @@ class Cursor:
 
 
 class Bot:
-    def __init__(self, api, owner_id, cursor, clock=time.monotonic):
+    def __init__(self, api, owner_id, cursor, clock=time.monotonic, sleep=asyncio.sleep, idle_timeout=IDLE_TIMEOUT):
         self.api, self.owner_id, self.cursor, self.clock = api, int(owner_id), cursor, clock
+        self.sleep, self.idle_timeout = sleep, idle_timeout
         self.pending = {}   # button key -> (kind, data, expires); lost on a restart, the button then says so
         self._reported_off = False
 
@@ -296,46 +303,104 @@ class Bot:
             foot.append(f"(task {m.group(1)}) reply to this message to answer")
         return head, e["text"], "\n".join(foot)
 
-    async def relay_once(self, send):
-        """Deliver conversation entries newer than the cursor through `send(ctx-like)`. The cursor moves only after an
-        entry is delivered, so a failure retries it and a restart skips what already arrived. With no cursor yet
-        (first start) it skips to the end: the history is not replayed."""
-        cur = await self.call(self.cursor.load)
-        if cur is None:
-            cur = 0
-            while True:
-                status, body = await self.call(self.api.entries, cur, 1000)
-                if status != 200 or not body["entries"]:
-                    break
-                cur = body["next"]
-            if status == 200:
-                await self.call(self.cursor.save, cur)
-                log.info("first start: cursor at %s", cur)
-                self._reported_off = False
-            elif not self._reported_off:
-                log.warning("conversation not readable (%s): %s", status, (body or {}).get("error"))
-                self._reported_off = True
-            return
+    async def _deliver(self, send, e):
+        """Relay one entry and move the cursor after it. Raises when Discord refuses it: the cursor stays, so the
+        stream is reopened from the last entry delivered."""
+        if not self.own_echo(e):
+            head, text, foot = self.render(e)
+            await deliver_entry(send, head, text, foot)
+        await self.call(self.cursor.save, e["id"])
+
+    async def _events(self, lines):
+        """Server-sent events from a stream of lines (sync iterator or async iterator): yields (event, id, data);
+        a comment line (the keep-alive) yields ("keep-alive", None, None). Each line must arrive within
+        `idle_timeout`, else TimeoutError: the connection is dead and is replaced."""
+        if hasattr(lines, "__aiter__"):
+            it = lines.__aiter__()
+            nxt = it.__anext__
+        else:
+            it, done = iter(lines), object()
+            async def nxt():
+                line = await asyncio.to_thread(next, it, done)
+                if line is done:
+                    raise StopAsyncIteration
+                return line
+        event, eid, data = None, None, []
         while True:
-            status, body = await self.call(self.api.entries, cur, 100)
-            if status != 200:
-                if not self._reported_off:
-                    log.warning("conversation not readable (%s): %s", status, (body or {}).get("error"))
-                self._reported_off = True
+            try:
+                line = await asyncio.wait_for(nxt(), self.idle_timeout)
+            except StopAsyncIteration:
                 return
-            self._reported_off = False
-            for e in body["entries"]:
-                if not self.own_echo(e):
-                    head, text, foot = self.render(e)
-                    try:
-                        await deliver_entry(send, head, text, foot)
-                    except Exception as ex:  # noqa: BLE001
-                        log.warning("could not deliver entry %s (%s); retrying", e["id"], type(ex).__name__)
-                        return
-                cur = e["id"]
-                await self.call(self.cursor.save, cur)
-            if len(body["entries"]) < 100:
-                return
+            line = line.rstrip("\r\n")
+            if line.startswith(":"):
+                yield "keep-alive", None, None
+            elif line == "":
+                if event or data:
+                    yield event or "message", eid, "\n".join(data)
+                event, eid, data = None, None, []
+            else:
+                field, _, value = line.partition(":")
+                value = value[1:] if value.startswith(" ") else value
+                if field == "event":
+                    event = value
+                elif field == "id":
+                    eid = value
+                elif field == "data":
+                    data.append(value)
+
+    async def _consume(self, send, lines):
+        """Handle one connection until it ends or dies. Returns True once the server has answered with an event."""
+        got = False
+        async for event, _eid, data in self._events(lines):
+            if event == "keep-alive":
+                continue
+            got = True
+            try:
+                body = json.loads(data)
+            except ValueError:
+                log.warning("unreadable %s event on the stream", event)
+                continue
+            if event == "state":
+                if await self.call(self.cursor.load) is None:
+                    # First start: the history is not replayed; start after the newest entry.
+                    await self.call(self.cursor.save, int(body.get("last", 0)))
+                    log.info("first start: cursor at %s", body.get("last", 0))
+                self._reported_off = False
+            elif event == "entry":
+                await self._deliver(send, body)
+            elif event == "error":
+                log.warning("conversation not readable: %s", body.get("error"))
+                return got
+        return got
+
+    async def run_stream(self, send, stop=lambda: False):
+        """Receive conversation entries over the inbox's server-sent events (`GET /api/chat/stream`) and deliver each
+        through `send`. One connection stays open; nothing asks for entries while it lives. The cursor (id of the last
+        entry delivered) is sent as Last-Event-ID, so after a reconnect or restart every entry arrives once.
+        A failed or ended connection is retried after 1, 2, 4 ... s, at most 30 s; a connection that sends nothing
+        (not even the keep-alive comment) for `idle_timeout` s is dropped and replaced."""
+        failures = 0
+        while not stop():
+            got = False
+            try:
+                after = await self.call(self.cursor.load)
+                status, lines = await self.call(self.api.stream, after)
+                if status == 200:
+                    got = await self._consume(send, lines)
+                elif not self._reported_off:
+                    log.warning("conversation not readable (%s): %s", status, (lines or {}).get("error"))
+                    self._reported_off = True
+            except asyncio.TimeoutError:
+                log.warning("stream silent for %s s; reconnecting", self.idle_timeout)
+            except Exception as ex:  # noqa: BLE001  the loop must survive anything; the next connect retries
+                log.warning("stream failed (%s); reconnecting", type(ex).__name__)
+            failures = 0 if got else failures + 1
+            await self.sleep(backoff_delay(failures))
+
+
+def backoff_delay(failures):
+    """Seconds to wait before the next connect: 1 s after a connection that worked, then 1, 2, 4, 8, 16, 30 s."""
+    return min(MAX_BACKOFF, 2 ** max(0, failures - 1))
 
 
 class _Out:

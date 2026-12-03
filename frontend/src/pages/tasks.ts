@@ -1,13 +1,12 @@
 // The Tasks page ("/taken"): the new-task form, the queue and the history. Data from GET /api/tasks.
 import { csrfToken, getJson } from "../api/client";
 import type { components } from "../api/schema";
-import { el, meta, type Child } from "../dom";
+import { el, listEnd, meta, reconcile, type Child } from "../dom";
 import { shortDate } from "../format";
+import { subscribe } from "../stream";
 
 type TaskList = components["schemas"]["TaskList"];
 type TaskRow = components["schemas"]["TaskRow"];
-
-const RELOAD = 20_000; // ms; the page reloads itself while something is queued or running
 
 const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 const stamp = (iso: string, tz: string): string => shortDate(new Date(iso), tz);
@@ -29,14 +28,8 @@ export function postFormEl(action: string, csrf: string, inner: Child[], button:
     el("button", cls ? { class: cls, text: button } : { text: button }));
 }
 
-export function reloadWhile(refresh: boolean): void {
-  if (refresh) setTimeout(() => location.reload(), RELOAD);
-}
-
 export async function renderTasks(main: HTMLElement): Promise<void> {
   const [d, csrf] = await Promise.all([getJson<TaskList>("/api/tasks"), csrfToken()]);
-  const rows = (list: TaskRow[], empty: string): HTMLElement[] =>
-    list.length ? list.map((t) => taskRow(t, d.timezone)) : [el("p", { class: "empty", text: empty })];
   const form = postFormEl("/tasks", csrf, [
     el("label", { for: "repo", text: "Repo" }),
     el("select", { name: "repo", id: "repo" },
@@ -46,8 +39,17 @@ export async function renderTasks(main: HTMLElement): Promise<void> {
     el("textarea", { name: "text", id: "text", required: "" }),
   ], "Send task");
   form.id = "nieuw";
+  const queueEnd = listEnd();
+  const historyEnd = listEnd();
   main.replaceChildren(el("h1", { text: "Tasks" }), form,
-    el("h2", { text: "Now" }), ...rows(d.queue, "Nothing queued."),
-    el("h2", { text: "History" }), ...rows(d.history, "No tasks yet."));
-  reloadWhile(d.refresh);
+    el("h2", { text: "Now" }), queueEnd, el("h2", { text: "History" }), historyEnd);
+  // Push (docs/dashboard.md, "Push streams"): the state at once, then one event per change. Only changed rows are redrawn,
+  // so the form's typed text, the scroll position and anything open survive.
+  const show = (t: TaskList): void => {
+    const row = (r: TaskRow): HTMLElement => taskRow(r, t.timezone);
+    reconcile(queueEnd, t.queue, (r) => String(r.id), row, el("p", { class: "empty", text: "Nothing queued." }));
+    reconcile(historyEnd, t.history, (r) => String(r.id), row, el("p", { class: "empty", text: "No tasks yet." }));
+  };
+  show(d);
+  subscribe({ url: "/api/stream/tasks", on: { state: (x) => show(x as TaskList) } });
 }

@@ -1,6 +1,7 @@
 // A mock of the backend that can hold a stream open, go silent, drop connections and be stopped and started again, which
 // a fulfilled `page.route` cannot (it sends one body and ends). It serves the built frontend, the JSON of fixtures.ts
-// and the push streams of docs/dashboard.md ("Push streams"): /api/stream/overview and /api/stream/log/<key>.
+// and the push streams of docs/dashboard.md ("Push streams"): /api/stream/overview, /api/stream/log/<key> and the
+// page streams /api/stream/tasks, /jobs and /briefs.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import type { Socket } from "node:net";
@@ -18,7 +19,10 @@ export const MEASURE_AFTER = 300; // ms
 
 export interface LiveItem { key: string; title: string; what: string; repo: string; model: string; url: string; cancel: string | null; started: string }
 interface LogLine { at: string; kind: string; text: string }
-interface Conn { res: ServerResponse; key?: string | undefined; muted: boolean }
+interface Conn { res: ServerResponse; key?: string | undefined; page?: string | undefined; muted: boolean }
+
+/** The page streams of the tasks, jobs and briefs pages: stream name -> the API path whose body each `state` event carries. */
+const PAGE_STREAMS: Record<string, string> = { tasks: "/api/tasks", jobs: "/api/jobs-page", briefs: "/api/briefs" };
 
 const liveItem = (n: number, what: string): LiveItem => ({
   key: `t${n}`, title: `inbox #${n}`, what, repo: "homelab", model: "claude-sonnet-5-5", url: `/task/${n}`,
@@ -39,6 +43,8 @@ export class MockServer {
   readonly logs = new Map<string, LogLine[]>();
   readonly finished = new Set<string>();
   task: Record<string, unknown> = { ...(API["/api/tasks/270"] as object), refresh: true, status: "running", status_text: "running", log: undefined };
+  /** The bodies of the page streams (tasks, jobs, briefs), by API path; change one with `setPage`. */
+  readonly pages = new Map<string, unknown>(Object.values(PAGE_STREAMS).map((p) => [p, structuredClone(API[p])]));
   /** Stream requests answered with 503 while true (a backend that is down but whose port answers). */
   refuse = false;
   /** Requests for a stream (including refused ones), and the most streams open at once (measured shortly after a request). */
@@ -78,13 +84,19 @@ export class MockServer {
 
   setLive(live: typeof this.live): void {
     this.live = live;
-    for (const c of this.conns) if (!c.muted && !c.key) this.sse(c, "state", live);
+    for (const c of this.conns) if (!c.muted && !c.key && !c.page) this.sse(c, "state", live);
+  }
+
+  /** Change a page's data (`/api/tasks`, `/api/jobs-page` or `/api/briefs`) and push it to the open streams of that page. */
+  setPage(path: string, body: unknown): void {
+    this.pages.set(path, body);
+    for (const c of this.conns) if (!c.muted && c.page && PAGE_STREAMS[c.page] === path) this.sse(c, "state", body);
   }
 
   /** The home state changes: every open overview stream gets a `home` event (and no `state` event). */
   setHome(home: Record<string, unknown>): void {
     this.home = home;
-    for (const c of this.conns) if (!c.muted && !c.key) this.sse(c, "home", home);
+    for (const c of this.conns) if (!c.muted && !c.key && !c.page) this.sse(c, "home", home);
   }
 
   log(key: string): LogLine[] {
@@ -118,7 +130,7 @@ export class MockServer {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
     if (path.startsWith("/api/stream/")) return this.stream(path, req, res);
     if (path.startsWith("/api/")) {
-      const body = path === "/api/home/state" ? this.home : path === "/api/live" ? this.live : path === "/api/tasks/270" ? this.task : API[path];
+      const body = path === "/api/home/state" ? this.home : path === "/api/live" ? this.live : path === "/api/tasks/270" ? this.task : this.pages.has(path) ? this.pages.get(path) : API[path];
       res.writeHead(body === undefined ? 404 : 200, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(JSON.stringify(body ?? { error: "no fixture" }));
       return;
@@ -139,7 +151,8 @@ export class MockServer {
     if (this.refuse) { res.writeHead(503).end(); return; }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     const log = /^\/api\/stream\/log\/([tr]\d+)$/.exec(path);
-    const conn: Conn = { res, key: log?.[1], muted: false };
+    const page = /^\/api\/stream\/(tasks|jobs|briefs)$/.exec(path)?.[1];
+    const conn: Conn = { res, key: log?.[1], page, muted: false };
     this.conns.add(conn);
     res.on("close", () => this.conns.delete(conn));
     // Measured after a grace period: the close of a stream the client just replaced may reach the server a moment late.
@@ -153,6 +166,8 @@ export class MockServer {
         this.sse(conn, "done", { next: lines.length, done: true, detail: this.task }, lines.length);
         res.end();
       }
+    } else if (page) {
+      this.sse(conn, "state", this.pages.get(PAGE_STREAMS[page] as string));
     } else if (path === "/api/stream/overview") {
       this.sse(conn, "home", this.home);
       this.sse(conn, "state", this.live);

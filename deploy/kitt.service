@@ -4,6 +4,9 @@
 # page) and forwards to this unit, so another tailnet user, the LAN and the box itself are refused. ufw already opens
 # 8100-8199 on tailscale0 only. The app keeps no data: no StateDirectory, nothing to back up.
 # The adapter calls the inbox door on loopback (KITT_BOX_URL); the inbox recognises it by this unit's account.
+# Home (H-019): the Home screen calls /api/home/* on that same KITT_BOX_URL and names itself with KITT_CLIENT_ID=kitt. The picked
+# list and the Home Assistant token stay on the box (homelab-inbox, docs/home.md): no token here, no new port, no state dir,
+# so wiping and redeploying this unit loses no home item.
 # /etc/kitt/env (optional, no secrets) may override the variables below.
 [Unit]
 Description=kitt (homelab, H-018)

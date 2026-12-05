@@ -130,3 +130,10 @@ Added for brief H-019 (Home: a Home Assistant front in kitt, the homelab page an
 
 Added for brief H-031 (push live data instead of polling):
 - `live-updates` (skill, written for H-031): server-sent events: one stream per tab, current state on (re)connect, backoff, dead connections, resume without gaps, access checks, testing against the e2e mock.
+
+Added for brief H-033 (voice mode in kitt):
+- `voice-intents` (skill, written for H-033): spoken intents (home, ask, status, approve), what goes to the local model and what to Claude, the voice-approval rails (own switch off by default, read-back, spoken yes, 30 s), the recorded test phrases.
+- `voice-audio` (skill, written for H-033): audio stays on the box and is deleted after transcription, the loopback-only voice service, HTTPS for kitt, the latency budget and per-step measurement, test recordings, voices.
+- `devops-engineer` (agent, plugin devops) with skills `ci-pipeline`, `containerize`: CI, Dockerfiles, compose and build scripts, written and checked locally; it never deploys. Delegate with the packages or services, the required check names and the target environment.
+- `frontend-tester` (agent, plugin playwright) with skills `setup`, `write-test`, `run-tests`, `debug-test`: Playwright browser tests on localhost (for example, no request to another host during a voice turn). Delegate with what to test and whether running is authorized. The plugin's Playwright MCP server (`.mcp.json`) was not installed, so its browser tools are absent: it falls back to reading the code and marks selectors "unverified".
+- These agents name their skills with a plugin prefix (`devops:ci-pipeline`, `playwright:write-test`); here they are project skills without the prefix. Their results may end with Handoffs: route an entry only to an installed agent, and never grant authorization Chris has not given.

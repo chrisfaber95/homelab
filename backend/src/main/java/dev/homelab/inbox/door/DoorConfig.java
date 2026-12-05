@@ -59,10 +59,11 @@ class DoorConfig {
         return FileViews.health(conf, json);
     }
 
-    @Bean
+    @Bean(initMethod = "init")
     @ConditionalOnMissingBean(OwnerCheck.class)
     TailscaleOwner tailscaleOwner(JsonMapper json, Clock clock) {
-        return new TailscaleOwner(TailscaleOwner.cli(), json, clock); // runs nothing until the gate or the door asks
+        // init reads `tailscale status` once at start; without it there is no owner and the gate refuses everyone
+        return new TailscaleOwner(TailscaleOwner.cli(), json, clock);
     }
 
     @Bean

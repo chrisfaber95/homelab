@@ -25,6 +25,8 @@ public final class TailscaleOwner implements OwnerCheck {
 
     private static final Logger LOG = LoggerFactory.getLogger(TailscaleOwner.class);
     private static final long REMEMBER_MS = 300_000;
+    /** While the owner is unknown (tailscaled not up yet), {@link #allowed} asks again at most this often. */
+    private static final long RETRY_INIT_MS = 30_000;
 
     private record Seen(String login, String device, long until) {}
 
@@ -34,6 +36,7 @@ public final class TailscaleOwner implements OwnerCheck {
     private final Map<String, Seen> cache = new HashMap<>();
     private volatile String owner;
     private volatile Set<String> own = Set.of();
+    private long lastInit = Long.MIN_VALUE;
 
     public TailscaleOwner(Function<List<String>, String> tailscale, JsonMapper json, Clock clock) {
         this.tailscale = tailscale;
@@ -63,8 +66,12 @@ public final class TailscaleOwner implements OwnerCheck {
         };
     }
 
-    /** Read the owner and the box's own addresses; on failure there is no owner, and nobody is let in. */
+    /**
+     * Read the owner and the box's own addresses; on failure there is no owner, and nobody is let in. Called when the
+     * bean is created ({@link DoorConfig}) and again by {@link #allowed} while the owner is still unknown.
+     */
     public synchronized void init() {
+        lastInit = clock.millis();
         try {
             JsonNode st = json.readTree(tailscale.apply(List.of("status", "--json")));
             String login = text(st.path("User").path(String.valueOf(st.path("Self").path("UserID").asLong()))
@@ -92,6 +99,9 @@ public final class TailscaleOwner implements OwnerCheck {
 
     @Override
     public synchronized Verdict allowed(String ip) {
+        if (owner == null && (lastInit == Long.MIN_VALUE || clock.millis() - lastInit >= RETRY_INIT_MS)) {
+            init(); // never initialised, or tailscaled was not up yet: learn the owner now
+        }
         if (own.contains(ip) || owner == null) {
             return new Verdict(false, "not from the box itself");
         }

@@ -162,12 +162,17 @@ public class Briefs {
 
     /** Build an approved brief; a draft is approved first. {@code source} is the chat client that approved it. */
     public long startBuild(String briefId, boolean unattended, String who, String source) {
+        return startBuild(briefId, unattended, who, source, false);
+    }
+
+    /** As above; {@code byVoice} puts "by voice" in the approval commit (H-033: "approved by voice from kitt by Chris"). */
+    public long startBuild(String briefId, boolean unattended, String who, String source, boolean byVoice) {
         Brief b = byId(briefId, Duration.ZERO).orElse(null);
         if (b != null && b.status().equals("draft")) {
             if (liveBuild(briefId).isPresent()) {
                 throw new IllegalArgumentException(briefId + " is already being built");
             }
-            setStatus(briefId, "approved", (source != null ? "approved from " + source + " by " + who
+            setStatus(briefId, "approved", (source != null ? "approved " + (byVoice ? "by voice " : "") + "from " + source + " by " + who
                     : "approved on the homelab page by " + who) + (unattended ? ", build without me" : ""));
             b = byId(briefId, Duration.ZERO).orElse(null);
         }

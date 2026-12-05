@@ -121,6 +121,23 @@ class KittDoorHttpTest {
             return new ProcPeers(Path.of("/proc/net"), PASSWD, "kitt-test");
         }
 
+        /** The voice service is not running in tests: a clip's bytes are what was said, speech is the text as bytes. */
+        @Bean
+        @Primary
+        dev.homelab.inbox.voice.VoiceClient fakeVoiceClient() {
+            return new dev.homelab.inbox.voice.VoiceClient() {
+                @Override
+                public Transcript transcribe(byte[] audio, String contentType) {
+                    return new Transcript(true, new String(audio, java.nio.charset.StandardCharsets.UTF_8), "", "");
+                }
+
+                @Override
+                public byte[] speak(String text, String voice) {
+                    return ("WAV:" + text).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                }
+            };
+        }
+
         @Bean
         @Primary
         Ports.OwnerCheck owner() {
@@ -231,6 +248,40 @@ class KittDoorHttpTest {
         MockFilterChain chain = new MockFilterChain();
         filter.doFilter(in, new MockHttpServletResponse(), chain);
         assertThat(chain.getRequest()).isNotNull();
+    }
+
+    // --- voice (H-033) ---------------------------------------------------------------------------------------------
+
+    HttpResponse<String> post(String path, byte[] body, String... headers) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        for (int i = 0; i < headers.length; i += 2) {
+            b.header(headers[i], headers[i + 1]);
+        }
+        return HttpClient.newHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void aVoiceUploadNeedsTheSamePeerCheckAndIsAnsweredWithATurnNumber() throws Exception {
+        byte[] clip = "how is the box".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(post("/api/voice/turn", clip, "X-Homelab-Client", "kitt").statusCode()).isEqualTo(403);
+        assertThat(post("/api/voice/turn", clip, "X-Homelab-Client", "kitt", "Tailscale-User-Login", "x@y").statusCode())
+                .isEqualTo(403);
+        assertThat(get("/api/voice/audio/1/0", "X-Homelab-Client", "kitt").statusCode()).isEqualTo(403);
+        HttpResponse<String> ok = post("/api/voice/turn", clip, "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER,
+                "Content-Type", "audio/webm");
+        assertThat(ok.statusCode()).as(ok.body()).isEqualTo(202);
+        assertThat(json.readTree(ok.body()).path("turn").asInt()).isPositive();
+        HttpResponse<String> state = get("/api/clients/kitt", "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER);
+        assertThat(json.readTree(state.body()).path("voice").path("enabled").asBoolean()).isTrue();
+        // voice off: the upload is refused
+        store.setVoiceSetting("enabled", "off");
+        try {
+            assertThat(post("/api/voice/turn", clip, "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER).statusCode())
+                    .isEqualTo(403);
+        } finally {
+            store.setVoiceSetting("enabled", "on");
+        }
     }
 
     // --- the streams (H-032) ---------------------------------------------------------------------------------------

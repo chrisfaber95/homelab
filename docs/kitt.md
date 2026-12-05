@@ -167,6 +167,11 @@ as every other kitt call, and `bin/homelab-exposure` still sees the same listene
 
 After closing a kitt screen in the browser the count goes down within 10 s (the next heartbeat).
 
+## Voice
+
+Voice turns, their routes, settings and progress events (`event: voice` on the chat stream) are in `docs/voice.md`
+("The voice turn (backend)"). A recording reaches the door through the gate, whose request body limit is 1 MiB.
+
 ## After a rebuild
 
 Merge, then `18-projects.sh` installs the unit and `21-inbox.sh` the inbox (both run by `homelab-admin` after a merge,

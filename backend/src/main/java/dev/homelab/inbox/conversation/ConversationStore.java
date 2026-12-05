@@ -32,7 +32,11 @@ public class ConversationStore {
     public static final List<String> AUTHORS = List.of("chris", "claude", "box", "system");
     public static final List<String> KINDS =
             List.of("message", "question", "answer", "notification", "approval_request", "approval");
-    public static final List<String> SWITCHES = List.of("discord", "discord_approvals", "kitt");
+    public static final List<String> SWITCHES = List.of("discord", "discord_approvals", "kitt", "kitt_voice", "kitt_voice_approve");
+    /** Switches that are off until Chris turns them on; every other switch counts as on unless it was turned off. */
+    public static final Set<String> OFF_BY_DEFAULT = Set.of("kitt_voice_approve");
+    /** The kv key of the voice kitt speaks with (a Piper voice id of the voice service). */
+    public static final String VOICE_KEY = "kitt:voice";
     /** What a client may append, and the permission that takes: a client always writes as Chris. */
     public static final Map<String, String> CLIENT_KINDS = Map.of("message", "write", "question", "ask", "answer", "answer");
     public static final int MAX_TEXT = 20000;
@@ -192,11 +196,44 @@ public class ConversationStore {
 
     /** True unless the switch was turned off. */
     public boolean switchOn(String name) {
+        String value = kv("switch:" + name);
+        return OFF_BY_DEFAULT.contains(name) ? "on".equals(value) : !"off".equals(value);
+    }
+
+    /** kitt's voice settings, read fresh on every call so a change on the homelab page needs no restart. */
+    public record KittVoice(boolean enabled, boolean approve, String voice) {}
+
+    /**
+     * What a voice turn reads: whether voice is on for kitt (its own switch and the kitt switch), whether approving by voice
+     * is on (also needs voice on), and the chosen voice id, or null for the voice service's default.
+     */
+    public KittVoice kittVoice() {
+        boolean enabled = switchOn("kitt") && switchOn("kitt_voice");
+        return new KittVoice(enabled, enabled && switchOn("kitt_voice_approve"), kv(VOICE_KEY));
+    }
+
+    public void setVoice(String voiceId) {
+        putKv(VOICE_KEY, voiceId);
+        changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.SWITCH, "kitt_voice");
+    }
+
+    private String kv(String key) {
         try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
-            ps.setString(1, "switch:" + name);
+            ps.setString(1, key);
             try (ResultSet rs = ps.executeQuery()) {
-                return !(rs.next() && "off".equals(rs.getString(1)));
+                return rs.next() ? rs.getString(1) : null;
             }
+        } catch (SQLException e) {
+            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+        }
+    }
+
+    private void putKv(String key, String value) {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
+            ps.setString(1, key);
+            ps.setString(2, value);
+            ps.executeUpdate();
         } catch (SQLException e) {
             throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
         }
@@ -206,14 +243,7 @@ public class ConversationStore {
         if (!SWITCHES.contains(name)) {
             throw new Invalid("unknown switch: " + name);
         }
-        try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
-            ps.setString(1, "switch:" + name);
-            ps.setString(2, on ? "on" : "off");
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
-        }
+        putKv("switch:" + name, on ? "on" : "off");
         changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.SWITCH, name);
     }
 

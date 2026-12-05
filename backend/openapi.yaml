@@ -608,6 +608,62 @@ paths:
                 unreachable: {value: {error: "Forge is not reachable (is homelab-app-forge running?)."}}
                 refused: {value: {error: "Forge refused start (HTTP 409): no reason given"}}
         "403": {$ref: "#/components/responses/ApiForbiddenCsrf"}
+  /api/voice:
+    x-code: ["/api/voice"]
+    get:
+      tags: [machine]
+      summary: kitt's voice settings and the English voices (voices proxied from VOICE_URL/v1/voices)
+      x-access: page
+      x-machine: true
+      description: |
+        The voice section of the homelab page (H-033). `voices` lists only English voices (language `en*`), each with a
+        `sample_url` on this server. `voice` is the chosen voice id, or the voice service's default while none is chosen (or
+        the chosen one is gone). With the voice service down this is still 200, with `reachable: false`, `error` and no voices.
+      responses:
+        "200":
+          description: The settings and the voices.
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/VoiceState"}}
+        "403": {$ref: "#/components/responses/ApiForbidden"}
+  /api/voice/{id}/sample:
+    x-code: ["/api/voice/([A-Za-z0-9_-]+)/sample"]
+    get:
+      tags: [machine]
+      summary: A sample of one voice (audio/wav, from VOICE_URL/v1/voices/<id>/sample)
+      x-access: page
+      x-machine: true
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The voice saying a fixed line.
+          content:
+            audio/wav: {schema: {type: string, format: binary}}
+        "404": {description: "Unknown voice.", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "502": {description: "The voice service is not reachable.", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/ApiForbidden"}
+  /api/voice/choose:
+    x-code: ["/api/voice/choose"]
+    post:
+      tags: [machine]
+      summary: Choose the voice kitt speaks with
+      x-access: page
+      x-machine: true
+      description: |
+        Form field `voice`: an id from `GET /api/voice`. Stored in `kv` (`kitt:voice`) and used by the next voice turn; no restart.
+        400 for an id that is not an English voice of the service, 502 while the voice service is down. Answers like `GET /api/voice`.
+      parameters:
+        - {$ref: "#/components/parameters/Origin"}
+        - {$ref: "#/components/parameters/CsrfHeader"}
+      requestBody: {$ref: "#/components/requestBodies/ApiForm"}
+      responses:
+        "200":
+          description: The settings after the choice.
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/VoiceState"}}
+        "400": {description: "Unknown voice.", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "502": {description: "The voice service is not reachable.", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/ApiForbiddenCsrf"}
   /api/search/filters:
     x-code: ["/api/search/filters"]
     get:
@@ -1132,16 +1188,17 @@ paths:
         "403": {$ref: "#/components/responses/PageForbiddenCsrf"}
         "404": {$ref: "#/components/responses/PageNotFound"}
   /discord/{switch}/{state}:
-    x-code: ["/discord/(discord|discord_approvals|kitt)/(on|off)"]
+    x-code: ["/discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve)/(on|off)"]
     post:
       tags: [page]
-      summary: Switch Discord, Discord approvals or kitt on or off
+      summary: Switch Discord, Discord approvals, kitt, kitt's voice or approving by voice on or off
       x-access: page
       description: |
         Stores `switch:<name>` in the `kv` table and logs `switch <name> <state> by <device>`. 303 to `/#kitt` for the
-        kitt switch, `/#discord` for the others.
+        kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`), `/#discord` for the others. `kitt_voice` is on unless turned off;
+        `kitt_voice_approve` is off until turned on (H-033).
       parameters:
-        - {name: switch, in: path, required: true, schema: {type: string, enum: [discord, discord_approvals, kitt]}}
+        - {name: switch, in: path, required: true, schema: {type: string, enum: [discord, discord_approvals, kitt, kitt_voice, kitt_voice_approve]}}
         - {name: state, in: path, required: true, schema: {type: string, enum: ["on", "off"]}}
         - {$ref: "#/components/parameters/Origin"}
       requestBody: {$ref: "#/components/requestBodies/CsrfForm"}
@@ -1406,9 +1463,16 @@ paths:
             application/json; charset=utf-8:
               schema:
                 type: object
-                required: [enabled, permissions]
+                required: [enabled, permissions, voice]
                 properties:
                   enabled: {type: boolean}
+                  voice:
+                    type: object
+                    required: [enabled, approve]
+                    description: "Read on every call (H-033). kitt hides its mic button while `enabled` is false; `approve` is false while voice is off."
+                    properties:
+                      enabled: {type: boolean, description: "the kitt switch and kitt's voice switch are both on"}
+                      approve: {type: boolean, description: "approve by voice is on (off by default)"}
                   permissions:
                     type: object
                     required: [chat, jobs, approvals, usage, logs]
@@ -2136,12 +2200,14 @@ components:
         forge_link: {type: string, description: "address of the Forge line in config/services.conf, or empty"}
         switches:
           type: object
-          required: [discord, discord_approvals, discord_on, kitt, kitt_may]
+          required: [discord, discord_approvals, discord_on, kitt, kitt_voice, kitt_voice_approve, kitt_may]
           properties:
             discord: {type: boolean, description: "the stored Discord switch"}
             discord_approvals: {type: boolean, description: "the stored approvals switch"}
             discord_on: {type: boolean, description: "Discord is on (the page's 'Discord is off' note shows when false)"}
             kitt: {type: boolean}
+            kitt_voice: {type: boolean, description: "kitt's voice (the mic button); on unless turned off"}
+            kitt_voice_approve: {type: boolean, description: "approving by voice from kitt; off until turned on"}
             kitt_may: {type: array, items: {type: string}, description: "kitt's permissions, sorted"}
         usage:
           type: object
@@ -2351,6 +2417,26 @@ components:
         lines: {type: array, items: {$ref: "#/components/schemas/LogLine"}}
         next: {type: integer}
         done: {type: boolean}
+    VoiceState:
+      type: object
+      required: [enabled, approve, voices, reachable, voice]
+      properties:
+        enabled: {type: boolean, description: "kitt's voice switch"}
+        approve: {type: boolean, description: "the approve-by-voice switch"}
+        reachable: {type: boolean}
+        error: {type: string}
+        voice: {type: string, description: "the voice in use"}
+        voices:
+          type: array
+          items:
+            type: object
+            required: [id, name, language, description, sample_url]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              language: {type: string}
+              description: {type: string}
+              sample_url: {type: string}
     ForgeState:
       type: object
       required: [running, step, project, activity, started, paused, pause_reason, paused_until]

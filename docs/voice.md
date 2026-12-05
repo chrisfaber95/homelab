@@ -99,3 +99,28 @@ VOICE_TEST_DATA=/var/lib/homelab-voice python3 -m unittest tests.test_voice   # 
 
 The backend's address for it (for example `VOICE_URL=http://127.0.0.1:8132` in `config/inbox.conf`) belongs to the task that
 runs voice turns in the backend; it must stay a loopback address.
+
+## On the homelab page: the Kitt voice section (H-033)
+
+The section **Kitt voice** on the overview (`#kitt-voice`, next to Kitt) controls the settings a voice turn reads. They are read
+fresh on every turn and every call of kitt's `GET /api/clients/kitt`, so a change needs no restart of any service.
+
+| Setting | Stored as | Default | Effect |
+|---|---|---|---|
+| **Voice** | `kv` `switch:kitt_voice` | on | off: `voice.enabled` is false for kitt, which hides its mic button; the turn that runs voice must treat it as off. Off also while the Kitt switch is off |
+| **Approve by voice** | `kv` `switch:kitt_voice_approve` | **off** | off: kitt says approvals by voice are off and nothing changes. Only counts while Voice is on |
+| **Voice** picker | `kv` `kitt:voice` | the service's `default_voice` | the Piper voice id the turn passes as `voice` to `/v1/speak` |
+
+The switches post to `/discord/kitt_voice/(on|off)` and `/discord/kitt_voice_approve/(on|off)` (the page's ordinary switch
+forms; `ConversationStore.SWITCHES`). The picker is `frontend/src/pages/voice.ts`:
+
+- `GET /api/voice`: the English voices (language `en*`, so at least the four above) from the voice service, each with a sample
+  URL, the chosen voice and both switches. With the voice service down it answers `reachable: false` and the page says so.
+- `GET /api/voice/<id>/sample`: the sample (`audio/wav`) through the inbox, so the browser never talks to the voice service.
+  A "Play sample" button sits by every voice.
+- `POST /api/voice/choose` (`voice=<id>`): stores the choice. An id that is not on the list is a 400. Choosing is the radio button.
+
+The backend's address for the service is `VOICE_URL` in `config/inbox.conf` (loopback). For a voice turn, read
+`ConversationStore.kittVoice()`: `{enabled, approve, voice}` (`approve` is false whenever `enabled` is). The turn itself
+(routing, the spoken approval, progress) is another task of H-033; this section only holds the settings it reads. Voice in
+Discord or on the homelab page itself is out of scope.

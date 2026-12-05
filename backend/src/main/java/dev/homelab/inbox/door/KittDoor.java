@@ -221,6 +221,11 @@ public class KittDoor {
 
     Result clientState() {
         Result r = Result.of(200, "enabled", conversation.switchOn(CLIENT), "permissions", permissions());
+        var voice = conversation.kittVoice();  // read per call: kitt hides its mic button while voice is off
+        Map<String, Object> voiceState = new LinkedHashMap<>();
+        voiceState.put("enabled", voice.enabled());
+        voiceState.put("approve", voice.approve());
+        r.body().put("voice", voiceState);
         if (streams != null) {
             r.body().put("streams", streams.open());  // open event streams of kitt, for the box's own check
         }

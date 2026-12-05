@@ -136,7 +136,14 @@ class KittDoorTest {
     @Test
     void theStateFollowsThePermissionListAndTheSwitch() throws Exception {
         assertThat(get("/api/clients/kitt").body().toString()).isEqualTo(
-                "{\"enabled\":true,\"permissions\":{\"chat\":true,\"jobs\":true,\"approvals\":true,\"usage\":true,\"logs\":true}}");
+                "{\"enabled\":true,\"permissions\":{\"chat\":true,\"jobs\":true,\"approvals\":true,\"usage\":true,\"logs\":true},"
+                + "\"voice\":{\"enabled\":true,\"approve\":false}}");
+        f.store.setSwitch("kitt_voice_approve", true);  // read per call: no restart
+        assertThat(get("/api/clients/kitt").body().path("voice").path("approve").asBoolean()).isTrue();
+        f.store.setSwitch("kitt_voice", false);  // voice off: kitt hides its mic button, approving by voice goes with it
+        assertThat(get("/api/clients/kitt").body().path("voice").toString()).isEqualTo("{\"enabled\":false,\"approve\":false}");
+        f.store.setSwitch("kitt_voice", true);
+        f.store.setSwitch("kitt_voice_approve", false);
         f.setClients(clients(ALL.stream().filter(p -> !p.equals("approve")).toList()));
         assertThat(get("/api/clients/kitt").body().path("permissions").path("approvals").asBoolean()).isFalse();
         f.store.setSwitch("kitt", false);

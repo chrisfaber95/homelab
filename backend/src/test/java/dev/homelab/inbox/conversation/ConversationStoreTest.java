@@ -272,4 +272,30 @@ class ConversationStoreTest {
                 HttpResponse.BodyHandlers.ofString());
         assertThat(naked.statusCode()).isEqualTo(403);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    ConversationStore store;
+
+    @Test
+    @Order(9)
+    void kittsVoiceSettingsAreReadFreshAndApprovingByVoiceIsOffByDefault() throws Exception {
+        switchTo("kitt", true);
+        var fresh = store.kittVoice();
+        assertThat(fresh.enabled()).as("voice is on unless turned off").isTrue();
+        assertThat(fresh.approve()).as("approve by voice is off by default").isFalse();
+        assertThat(fresh.voice()).isNull();
+        switchTo("kitt_voice_approve", true);  // no restart: the next read sees it
+        assertThat(store.kittVoice().approve()).isTrue();
+        store.setVoice("en_GB-alan-medium");
+        assertThat(store.kittVoice().voice()).isEqualTo("en_GB-alan-medium");
+        switchTo("kitt_voice", false);  // voice off takes approving by voice with it
+        assertThat(store.kittVoice().enabled()).isFalse();
+        assertThat(store.kittVoice().approve()).isFalse();
+        switchTo("kitt_voice", true);
+        switchTo("kitt", false);  // kitt itself off: no voice either
+        assertThat(store.kittVoice().enabled()).isFalse();
+        switchTo("kitt", true);
+        switchTo("kitt_voice_approve", false);
+        assertThat(store.kittVoice().approve()).isFalse();
+    }
 }

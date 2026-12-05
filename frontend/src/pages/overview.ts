@@ -7,6 +7,7 @@ import { clockTime, dayLabel, dayTime, elapsed, minutesText } from "../format";
 import { LogView } from "../log";
 import { subscribe } from "../stream";
 import { homeCard, showHome } from "./home";
+import { voicePicker } from "./voice";
 
 type Overview = components["schemas"]["Overview"];
 type LiveItem = components["schemas"]["LiveItem"];
@@ -42,7 +43,7 @@ export async function renderOverview(main: HTMLElement): Promise<void> {
           ...changes(d.changes, tz))),
       el("div", {},
         section("sec-services", [el("h2", { text: "Services" }), note("only over Tailscale")], ...services(d.services)),
-        forge(d.forge_link), homeCard(d.services.find((x) => x.name === "Home Assistant" && /^https?:\/\//.test(x.address))?.address), discord(d.switches, csrf), kitt(d.switches, csrf),
+        forge(d.forge_link), homeCard(d.services.find((x) => x.name === "Home Assistant" && /^https?:\/\//.test(x.address))?.address), discord(d.switches, csrf), kitt(d.switches, csrf), kittVoice(d.switches, csrf),
         section("sec-week", [el("h2", { text: "This week" }), note("the last 7 days")], ...usage(d.usage)),
         el("section", { class: "sec-health" }, el("h2", { text: "Health" }), ...health(d.health, tz)))));
   live.start(hero);
@@ -268,6 +269,21 @@ function kitt(s: Overview["switches"], csrf: string): HTMLElement {
         el("br"), el("span", { id: "switch-kitt", role: "status", text: s.kitt ? "On" : "Off" }), " ",
         el("span", { class: "note", text: `may: ${s.kitt_may.join(", ") || "nothing"}` })),
       switchForm("kitt", s.kitt, csrf)));
+}
+
+// Kitt's voice (H-033): its own switches and the voice picker. Voice is off while the kitt switch is.
+function kittVoice(s: Overview["switches"], csrf: string): HTMLElement {
+  const row = (name: "kitt_voice" | "kitt_voice_approve", title: string, what: string): HTMLElement =>
+    el("div", { class: "switch-row" },
+      el("div", {}, el("strong", { text: title }), " ", el("span", { class: "note", text: what }), el("br"),
+        el("span", { id: `switch-${name}`, role: "status", text: s[name] ? "On" : "Off" })),
+      switchForm(name, s[name], csrf));
+  return el("section", { id: "kitt-voice", class: "sec-discord" },
+    el("div", { class: "section-head" }, el("h2", { text: "Kitt voice" }), note("speak to kitt and hear it answer")),
+    row("kitt_voice", "Voice", "the mic button in kitt; off hides it"),
+    s.kitt ? null : note("Kitt is off, so voice is off too."),
+    row("kitt_voice_approve", "Approve by voice", "approve a brief by saying yes; off by default"),
+    voicePicker());
 }
 
 function bars(values: number[], days: string[], cap?: number): HTMLElement {

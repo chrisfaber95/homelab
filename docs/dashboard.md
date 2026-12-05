@@ -25,6 +25,9 @@ zin of alles in orde is, wat er nu draait en welke job hierna komt. De tabs **Ta
   - tijd bespaard: de `minutes` uit het job-bestand, voor elke gelukte run (ok of PR), per soort job. Een job zonder
     `minutes` telt niet mee. De waarde wordt bij het starten van een run vastgelegd.
   Het echte verbruik van je Claude-abonnement kan de box niet lezen; de pagina telt alleen de runs van de box zelf.
+- **Kitt voice** (H-033): a **Voice** switch for kitt (off hides kitt's mic button), an **Approve by voice** switch (off by
+  default) and a voice picker: the English voices of the voice service, each with a **Play sample** button; picking one is
+  kitt's voice from the next voice turn. Nothing needs a restart. Details in `docs/voice.md`.
 - **Services**: the address of every service on the box (from `config/services.conf`: `name | address | what it is`;
   http(s) addresses are links, SSH commands are shown as code) and how to start the designer (`docs/briefs.md`).
 - **Gezondheid** (alleen lezen, uit F-020): de checks die niet in orde zijn, alle checks onder "Alle checks", de

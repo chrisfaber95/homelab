@@ -41,7 +41,7 @@ a job):
 
 | Route | Needs | Does |
 |---|---|---|
-| `GET /api/clients/kitt` | | `{enabled, permissions: {chat, jobs, approvals, usage, logs}}`; all false while the switch is off |
+| `GET /api/clients/kitt` | | `{enabled, permissions: {chat, jobs, approvals, usage, logs}, voice: {enabled, approve}}`; permissions all false while the switch is off. `voice.enabled` is false while kitt's voice switch (or the kitt switch) is off: kitt hides its mic button; `voice.approve` is the approve-by-voice switch (`docs/dashboard.md`, "Kitt voice"). Read on every call |
 | `GET /api/conversation?after=` | read | entries as kitt shows them (`message` from Chris becomes `question`, or `task` when it started a task or job; the inbox itself and ntfy show as `box`) |
 | `POST /api/conversation` `{kind, text}` | `ask` / `start_task` | a question is stored; the local model first reads it for a home command (`docs/conversation.md`, "Home commands"), and if it is one the reply is the answer, else the private search answers (the answer is an entry too, `client` kitt); a task is queued by `chat.start_task` on repo `auto`, like Discord's button, with source `kitt` and the daily cap |
 | `GET /api/logs`, `GET /api/logs/<id>?from=` | read | recent tasks and job runs; the log of one (`t<task>`, `r<run>`) from a position |

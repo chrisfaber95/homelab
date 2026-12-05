@@ -197,6 +197,11 @@ public class Settings {
         return conf("HOME_INTENT_MODEL", conf("LLM_MODEL", "llama3.1:8b"));
     }
 
+    /** The loopback voice service (H-033); it must stay a loopback address. */
+    public String voiceUrl() {
+        return stripSlash(conf("VOICE_URL", "http://127.0.0.1:8132"));
+    }
+
     public String forgeUrl() {
         return stripSlash(conf("FORGE_URL", "http://100.85.70.34:8120"));
     }

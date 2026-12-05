@@ -60,7 +60,7 @@ class ProxyControllersTest {
         try {
             java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("inbox-conf");
             java.nio.file.Files.writeString(dir.resolve("inbox.conf"),
-                    "FORGE_URL=\"" + forge + "\"\nSEARCH_URL=\"" + search + "\"\nROUTER_URL=\"" + router + "\"\n");
+                    "FORGE_URL=\"" + forge + "\"\nVOICE_URL=\"" + forge + "\"\nSEARCH_URL=\"" + search + "\"\nROUTER_URL=\"" + router + "\"\n");
             return dir.toString();
         } catch (IOException e) {
             throw new IllegalStateException(e);
@@ -88,6 +88,12 @@ class ProxyControllersTest {
         ANSWERS.put("/api/state", new Canned(200, "{\"running\":true,\"step\":2,\"project\":\"demo\",\"activity\":\"Edit: a.py\","
                 + "\"started_at\":\"2026-11-16T10:00:00+00:00\",\"paused\":false}"));
         ANSWERS.put("/api/log", new Canned(200, "{\"lines\":[\"2026-11-16T10:00:01+00:00 Bash: ls\",\"plain line\"],\"next\":2,\"running\":false}"));
+        ANSWERS.put("/v1/voices", new Canned(200, "{\"default\":\"en_US-lessac-medium\",\"voices\":["
+                + "{\"id\":\"en_US-lessac-medium\",\"name\":\"Lessac\",\"language\":\"en_US\",\"description\":\"a\"},"
+                + "{\"id\":\"en_GB-alan-medium\",\"name\":\"Alan\",\"language\":\"en_GB\",\"description\":\"b\"},"
+                + "{\"id\":\"en_GB-alba-medium\",\"name\":\"Alba\",\"language\":\"en_GB\",\"description\":\"c\"},"
+                + "{\"id\":\"nl_NL-x-medium\",\"name\":\"Dutch\",\"language\":\"nl_NL\",\"description\":\"d\"}]}"));
+        ANSWERS.put("/v1/voices/en_GB-alan-medium/sample", new Canned(200, "RIFFwav"));
         ANSWERS.put("/api/start", new Canned(200, "{}"));
         ANSWERS.put("/api/stop", new Canned(200, "{}"));
         ANSWERS.put("/v1/filters", new Canned(200, "{\"projects\":[\"homelab\"],\"types\":[\"doc\"]}"));
@@ -192,5 +198,32 @@ class ProxyControllersTest {
             assertJson(send("POST", "/api/search/feedback", "request_id=" + id), 400,
                     "{\"error\":\"That answer has no request id to mark.\"}");
         }
+    }
+
+    @Test
+    void voiceListsOnlyEnglishVoicesWithASampleEach() throws Exception {
+        HttpResponse<String> r = send("GET", "/api/voice", null);
+        assertThat(r.statusCode()).isEqualTo(200);
+        JsonNode v = new tools.jackson.databind.json.JsonMapper().readTree(r.body());
+        assertThat(v.path("reachable").asBoolean()).isTrue();
+        assertThat(v.path("voices")).hasSize(3);  // the Dutch voice is not offered
+        assertThat(v.path("voices").get(1).path("sample_url").asString()).isEqualTo("/api/voice/en_GB-alan-medium/sample");
+        assertThat(v.path("voice").asString()).as("nothing chosen: the service's default").isEqualTo("en_US-lessac-medium");
+        assertThat(v.path("approve").asBoolean()).isFalse();
+    }
+
+    @Test
+    void voiceSampleIsProxiedAsAudioAndAnUnknownVoiceIs404() throws Exception {
+        HttpResponse<String> r = send("GET", "/api/voice/en_GB-alan-medium/sample", null);
+        assertThat(r.statusCode()).isEqualTo(200);
+        assertThat(r.headers().firstValue("Content-Type")).contains("audio/wav");
+        assertThat(r.body()).isEqualTo("RIFFwav");
+        assertThat(send("GET", "/api/voice/nope/sample", null).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void choosingAnUnlistedVoiceIsRefused() throws Exception {
+        assertThat(send("POST", "/api/voice/choose", "voice=nl_NL-x-medium").statusCode()).isEqualTo(400);
+        assertThat(send("POST", "/api/voice/choose", "").statusCode()).isEqualTo(400);
     }
 }

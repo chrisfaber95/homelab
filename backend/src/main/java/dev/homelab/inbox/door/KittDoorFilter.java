@@ -1,11 +1,19 @@
 package dev.homelab.inbox.door;
 
 import dev.homelab.inbox.frontdoor.SecurityHeaders;
+import dev.homelab.inbox.door.KittStreams.Handle;
+import dev.homelab.inbox.door.KittStreams.Out;
+import dev.homelab.inbox.door.KittStreams.Prepared;
+import jakarta.servlet.AsyncContext;
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,16 +35,18 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @ConditionalOnProperty(name = "inbox.front-door.enabled", havingValue = "true")
-@Order(Ordered.HIGHEST_PRECEDENCE + 5)
+@Order(Ordered.HIGHEST_PRECEDENCE + 4)
 public class KittDoorFilter extends OncePerRequestFilter {
 
     private static final int MAX_BODY = 64 * 1024;
 
     private final KittDoor door;
+    private final KittStreams streams;
     private final JsonMapper json;
 
-    public KittDoorFilter(KittDoor door, JsonMapper json) {
+    public KittDoorFilter(KittDoor door, KittStreams streams, JsonMapper json) {
         this.door = door;
+        this.streams = streams;
         this.json = json;
     }
 
@@ -58,12 +68,75 @@ public class KittDoorFilter extends OncePerRequestFilter {
         byte[] body = method.equals("POST") ? in.getInputStream().readNBytes(MAX_BODY) : new byte[0];
         Req req = new Req(method, in.getRequestURI(), DoorHttp.query(in.getQueryString()), headers, body,
                 in.getRemoteAddr(), in.getRemotePort(), in.getLocalPort());
-        Result result = door.handle(req).orElseGet(() -> Result.error(403, "not a call this door answers"));
+        Result result = method.equals("GET") && KittStreams.PATHS.containsKey(req.path()) && door.identify(req) == null
+                ? stream(in, out, req) : door.handle(req).orElseGet(() -> Result.error(403, "not a call this door answers"));
+        if (result == null) {
+            return;  // the stream is open; it writes the rest
+        }
         byte[] data = json.writeValueAsBytes(result.body());
         SecurityHeaders.apply(out);
         out.setStatus(result.status());
         out.setHeader("Content-Type", "application/json; charset=utf-8");
         out.setContentLength(data.length);
         out.getOutputStream().write(data);
+    }
+
+    /** Opens a stream for a caller that passed the peer check; null when it is open, else the refusal to answer. */
+    private Result stream(HttpServletRequest in, HttpServletResponse out, Req req) throws IOException {
+        AtomicReference<Handle> handle = new AtomicReference<>();
+        AtomicReference<AsyncContext> async = new AtomicReference<>();
+        Out sink = new Out() {
+            @Override
+            public void write(String frame) throws IOException {
+                out.getOutputStream().write(frame.getBytes(StandardCharsets.UTF_8));
+                out.getOutputStream().flush();
+            }
+
+            @Override
+            public void end() {
+                try {
+                    async.get().complete();
+                } catch (IllegalStateException e) {
+                    // completed already
+                }
+            }
+        };
+        Prepared p = streams.prepare(req.path(), req.query(), sink);
+        if (p.refusal() != null) {
+            return p.refusal();
+        }
+        AsyncContext ac = in.startAsync(in, out);
+        ac.setTimeout(0);
+        async.set(ac);
+        handle.set(p.handle());
+        AsyncListener closer = new AsyncListener() {
+            @Override
+            public void onComplete(AsyncEvent e) {
+                handle.get().close();
+            }
+
+            @Override
+            public void onTimeout(AsyncEvent e) {
+                handle.get().close();
+            }
+
+            @Override
+            public void onError(AsyncEvent e) {
+                handle.get().close();
+            }
+
+            @Override
+            public void onStartAsync(AsyncEvent e) {
+            }
+        };
+        ac.addListener(closer);
+        SecurityHeaders.apply(out);
+        out.setStatus(200);
+        out.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        out.setHeader("Cache-Control", "no-store");
+        out.setHeader("X-Accel-Buffering", "no");
+        out.flushBuffer();
+        p.start().run();
+        return null;
     }
 }

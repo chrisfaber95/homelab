@@ -88,6 +88,13 @@ class DoorConfig {
                 coreExecutor, clock, door, json, home);
     }
 
+    @Bean(destroyMethod = "close")
+    KittStreams kittStreams(dev.homelab.inbox.push.ChangeBus bus, KittDoor kitt, ConversationStore conversation,
+                            dev.homelab.inbox.home.HomeFeed home, JsonMapper json,
+                            @Value("${push.keep-alive-seconds:10}") int heartbeatSeconds) {
+        return new KittStreams(bus, kitt, conversation, home, json, heartbeatSeconds);
+    }
+
     @Bean
     ChatDoor chatDoor(ChatActions chat, ConversationStore conversation, Clients clients, DoorSettings door,
                       JsonMapper json) {

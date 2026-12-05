@@ -92,6 +92,44 @@ switch off an action is refused ("home control is off"); an action on an unticke
 mode uses, so ticking in one shows in the other after a reload. The door has no route for the switch itself: that stays
 on the homelab page.
 
+## Live streams
+
+Three server-sent event streams (H-032), next to the routes above, all `GET` with `Content-Type: text/event-stream`:
+`/api/home/stream`, `/api/chat/stream` and `/api/logs/stream` (`KittStreams`). They are behind the same check as every
+other kitt route (`X-Homelab-Client: kitt`, kitt's service account, the gate's `Tailscale-User-Login`): a call without
+the owner identity or from another account gets the same 403 as a normal route, not a stream. The chat and logs streams
+also need kitt's `read` permission and the kitt switch on (else 403 with the reason). Home's stream is served as client
+`kitt` like the Home routes: with kitt's home switch off it still streams the state, with `home_control: false`.
+
+Contract kitt relies on:
+
+- On every connect, the first event is `snapshot`, with the full current state in the same JSON shape the matching
+  route returns: Home's picked items with home-control state (`GET /api/home/state`), the recent chat messages
+  (`GET /api/conversation`: `{entries, cursor}`, the last 200), the recent log lines (a chunk of `GET /api/logs/<key>`:
+  `{lines, next, state}`, the last 200 lines, plus `log`, the key). This lets a reconnecting client catch up on anything
+  it missed, so a reconnect loses nothing; the stream keeps no history and ignores `Last-Event-ID`.
+- After that, `update` events push each change as it happens, each in the shape of one item of the matching route:
+  a Home item whose state changed (an entry of `items`, including a light switched in Home Assistant's own page); a new
+  chat message (one entry of `entries`, including one written in Discord; its `id` is the SSE `id`); a new log line
+  (`{log, line}`, the line as a string in the format of `lines`). If something changes that is not one item (Home
+  Assistant unreachable or back, kitt's home switch, an item ticked or unticked) Home's stream sends a new `snapshot`
+  instead: a client replaces everything it has when it gets one.
+- A comment line (`: keep-alive`) is sent every 10 seconds (`push.keep-alive-seconds`, never more than 20), so a stream
+  stays open for at least 10 minutes without updates. The first frame is `retry: 3000`, so browsers reconnect after 3 s.
+- Updates reach the stream within 2 seconds of the change on the box: Home Assistant's own change feed
+  (`HomeFeed`, its websocket, debounced 100 ms) and the inbox's change bus; nothing polls.
+
+`/api/logs/stream?log=<key>` follows one log (`t12`, `r7`); without `log` it follows the newest one at connect time, and
+the `snapshot` says which (`log`). To follow another log, reconnect with its key.
+
+Cleanup: when the client disconnects (or a write fails, found at the latest by the next heartbeat) the stream, its
+Home listener and, when it was the last one, the Home Assistant websocket are freed. `GET /api/clients/kitt` reports
+`streams`, the number of open kitt streams, and the journal logs `kitt stream <kind> opened|closed (<n> open)`.
+
+The streams are not closed by the box before the gate's limit: the gate's 300 s request timeout (`KittGate`) only
+covers waiting for the response headers, which a stream sends at once, so a stream runs until the client or the adapter
+closes it. If a deployment in between did cut streams, the reconnect is lossless thanks to the snapshot on connect.
+
 ## After a rebuild
 
 Merge, then `18-projects.sh` installs the unit and `21-inbox.sh` the inbox (both run by `homelab-admin` after a merge,

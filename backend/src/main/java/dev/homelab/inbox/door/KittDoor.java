@@ -55,7 +55,7 @@ public class KittDoor {
     static final Map<String, List<String>> CAPABILITIES = capabilities();
     private static final Set<String> KINDS =
             Set.of("question", "task", "answer", "notification", "approval_request", "approval");
-    private static final Pattern LOG_ID = Pattern.compile("[tr][0-9]+");
+    static final Pattern LOG_ID = Pattern.compile("[tr][0-9]+");
     private static final Pattern LOG_PATH = Pattern.compile("/api/logs/([^/]+)");
     private static final Pattern APPROVAL_PATH = Pattern.compile("/api/approvals/([^/]+)");
     private static final Pattern JOB_PATH = Pattern.compile("/api/jobs/([a-z0-9-]+)/(run|pause|resume)");
@@ -208,12 +208,27 @@ public class KittDoor {
         return out;
     }
 
+    /** Set by {@link KittStreams} when it is built; the count of its open streams is part of the client state. */
+    private volatile KittStreams streams;
+
+    void attach(KittStreams streams) {
+        this.streams = streams;
+    }
+
+    KittStreams streams() {
+        return streams;
+    }
+
     Result clientState() {
-        return Result.of(200, "enabled", conversation.switchOn(CLIENT), "permissions", permissions());
+        Result r = Result.of(200, "enabled", conversation.switchOn(CLIENT), "permissions", permissions());
+        if (streams != null) {
+            r.body().put("streams", streams.open());  // open event streams of kitt, for the box's own check
+        }
+        return r;
     }
 
     /** Null when kitt may do this; otherwise the refusal to return (the refusal is logged by {@code allowed}). */
-    private Result need(String action) {
+    Result need(String action) {
         return conversation.allowed(CLIENT, action) ? null : refuseText(action);
     }
 

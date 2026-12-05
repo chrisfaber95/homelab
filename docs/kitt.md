@@ -76,7 +76,21 @@ The picked list is kept by the box (`/var/lib/homelab-inbox/home/picked.json`). 
 shows the same items afterwards. Home control for kitt is the `home` flag of client `kitt` in `config/clients.json` and the
 switch on the homelab page (`docs/home.md`).
 
-The door's `/api/home/*` routes for kitt are not part of this wiring; until they exist, Home shows "unreachable".
+The door passes these Home routes on to the home service (H-032), after the same gate check as every other kitt route
+(client header, kitt's service account, Chris's identity from the gate; anything else is a 403):
+
+| Call | What it does |
+|---|---|
+| `GET /api/home/state` | the ticked items and the header; with kitt's home switch off it still answers, with `home_control: false` and `home_control_message` |
+| `GET /api/home/items` | edit mode: everything pickable by area, with the ticks |
+| `POST /api/home/pick` `{item, shown, card}` | ticks or unticks an item |
+| `POST /api/home/action` `{item, action, value \| rgb}` | switch a light, start a scene, turn an automation off or on, run it now |
+
+Every one of these is made as client `kitt`, whatever `client` the caller puts in the query or body (it is ignored). With the
+switch off an action is refused ("home control is off"); an action on an unticked item is refused and logged as from `kitt`
+(`actions.jsonl`). The ticks are the home service's own stored choice (`picked.json`), the one the homelab page's edit
+mode uses, so ticking in one shows in the other after a reload. The door has no route for the switch itself: that stays
+on the homelab page.
 
 ## After a rebuild
 

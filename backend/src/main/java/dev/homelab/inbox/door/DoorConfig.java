@@ -83,9 +83,9 @@ class DoorConfig {
     KittDoor kittDoor(ChatActions chat, ConversationStore conversation, Clients clients, ConversationNotes notes,
                       TaskStore tasks, Briefs briefs, JobsPort jobs, Search search, Health health, Logs logs,
                       OwnerCheck owner, Peers peers, ExecutorService coreExecutor, Clock clock, DoorSettings door,
-                      JsonMapper json) {
+                      JsonMapper json, dev.homelab.inbox.home.HomeService home) {
         return new KittDoor(chat, conversation, clients, notes, tasks, briefs, jobs, search, health, logs, owner, peers,
-                coreExecutor, clock, door, json);
+                coreExecutor, clock, door, json, home);
     }
 
     @Bean

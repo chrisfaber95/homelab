@@ -1,0 +1,39 @@
+{
+  "_comment": "Voice service (H-033), docs/voice.md. Read by voice/server.py. port: loopback only (the unit sets VOICE_HOST=127.0.0.1). stt: faster-whisper on the CPU; the model must be multilingual (no .en) so Dutch only needs another language code; default_language 'en' skips language detection (about 1.5 s faster), use 'auto' to detect. min_seconds/silence_rms/min_voiced_seconds decide 'too_short' and 'silence' before the model runs. tts: Piper voices, files in /var/lib/homelab-voice/voices installed by scripts/31-voice.sh (sha256 of the .onnx, files at the pinned piper-voices revision).",
+  "port": 8132,
+  "stt": {
+    "model": "faster-whisper-small",
+    "repo": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "device": "cpu",
+    "compute_type": "int8",
+    "cpu_threads": 4,
+    "default_language": "en",
+    "min_seconds": 0.5,
+    "silence_rms": 0.01,
+    "min_voiced_seconds": 0.15
+  },
+  "tts": {
+    "default_voice": "en_US-lessac-medium",
+    "sample_text": "Hello, I am {name}. This is how I sound when I read you the state of the box.",
+    "revision": "0e65c26a78e9a841beb05f417d0240aca74d38cb",
+    "voices": [
+      {"id": "en_US-lessac-medium", "name": "Lessac", "language": "en_US", "path": "en/en_US/lessac/medium",
+       "description": "American English, female, clear and even",
+       "sha256": "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f",
+       "json_sha256": "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0"},
+      {"id": "en_US-ryan-medium", "name": "Ryan", "language": "en_US", "path": "en/en_US/ryan/medium",
+       "description": "American English, male, warm",
+       "sha256": "33b53106e049f68a51f014e4fa10bf5a04e0f7d6668692dc05228cc4554c1d71",
+       "json_sha256": "d29061675e660113d51f81650e922134d94cab750271f9ce2bcb05121f925a60"},
+      {"id": "en_GB-alan-medium", "name": "Alan", "language": "en_GB", "path": "en/en_GB/alan/medium",
+       "description": "British English, male, calm",
+       "sha256": "149984ff0aedb53d9d5a0051f5ce5d0532bca5237d7a8f16ec624d4d98904dd1",
+       "json_sha256": "7031e69a78c5341023de991664157704abc5c2e1e8068cdf0e91c7338fcfe685"},
+      {"id": "en_GB-alba-medium", "name": "Alba", "language": "en_GB", "path": "en/en_GB/alba/medium",
+       "description": "Scottish English, female, bright",
+       "sha256": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
+       "json_sha256": "ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b"}
+    ]
+  }
+}

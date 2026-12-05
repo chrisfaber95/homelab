@@ -1,0 +1,6 @@
+# The voice service (H-033), installed into /var/lib/homelab-voice/venv by scripts/31-voice.sh. Versions are exact: they
+# are the ones the service was measured with. av is held below 17 because faster-whisper 1.2 passes an argument newer
+# PyAV releases dropped.
+faster-whisper==1.2.1
+piper-tts==1.9.0
+av==16.1.0

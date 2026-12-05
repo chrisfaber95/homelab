@@ -451,3 +451,11 @@ Root-stappen schrijft Claude als script in de repo; jij voert ze uit met je eige
 - [ ] H-024 M6 job files (Java is the only writer of `jobs-repo`): after the merge `scripts/jobs-import.sh` (called by `21-inbox.sh` and `27-backend.sh`) runs `import-jobs --if-not-imported`. Check `jobs-repo/.git/inbox-jobs-owner`, pause, resume, change and delete a job on the Jobs page and pause one from kitt, and see the commits on the `jobs` branch. The backend unit's `ReadWritePaths` now has `jobs-repo` too. Rollback: `docs/inbox-backend.md`, "Job files (M6)".
 
 - [ ] H-028 X2 clean-up: the Python inbox is removed (`bin/homelab_inbox/`, `web/`, `homelab-inbox.service`, the import scripts). After the merge `21-inbox.sh` reruns (rerun line changed), removes the old unit and checks `/api/backend/health` on 8105 (200). Check the phone page on 8105 and that a Discord message gets an answer.
+
+## H-033: voice service
+
+- [ ] A new script only gets a baseline from `homelab-admin`, so run it by hand once: `sudo bash /var/lib/homelab/repo/scripts/31-voice.sh`
+      (needs the network for PyPI and huggingface.co; about 1 GB of downloads). It ends with "voice service ready on 127.0.0.1:8132" and
+      "sample ok" for each of the 4 voices. Check: `ss -ltn | grep 8132` shows `127.0.0.1` only, `bin/homelab-exposure` passes (voice lines OK),
+      `curl -s http://127.0.0.1:8132/v1/voices` lists 4 voices, and `find / -xdev \( -name '*.webm' -o -name '*.wav' \) -mmin -5 2>/dev/null`
+      lists no recording of a turn after you have made some. Docs: `docs/voice.md`.

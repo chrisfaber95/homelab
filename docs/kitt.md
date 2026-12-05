@@ -144,6 +144,14 @@ no nginx or Caddy in front of it and no `tailscale serve`. What it does for `tex
 - If kitt or the inbox restarts, the open streams end. The kitt app reconnects with backoff and the first event of the new
   stream is a `snapshot`, so nothing is lost.
 
+Checked against kitt's merged PRs (`docs/deploy.md` and `docs/adapter.md` in the kitt repo): the adapter passes the box's
+streams through as `/v1/home/stream`, `/v1/chat/stream` and `/v1/logs/stream` (the browser only talks to kitt), sets
+`X-Accel-Buffering: no`, does not compress, and has no overall timeout on an open stream (`KITT_BOX_TIMEOUT_MS`, 10 s,
+only bounds the wait for the first answer). Its older `/v1/conversation/stream` and `/v1/logs/:id/stream` still poll the
+box every `KITT_POLL_MS` (default 1500, optional in `/etc/kitt/env`; the unit does not set it) and use ordinary door
+routes. Kitt's `docs/deploy.md` still names `bin/homelab_inbox/gate.py` for the gate: that Python gate is gone, the gate is
+`KittGate.java`.
+
 There is nothing to change in `config/repos.conf` (the `kitt` `service` line), `deploy/kitt.service` (no new variable,
 port or state directory) or `config/services.conf` (`http://homelab:8121`, the gate); streams use the same address and port
 as every other kitt call, and `bin/homelab-exposure` still sees the same listeners.

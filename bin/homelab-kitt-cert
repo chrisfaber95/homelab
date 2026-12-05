@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# homelab: H-033, fetches and renews the Tailscale certificate the kitt gate serves HTTPS with (docs/kitt.md, "HTTPS").
+# Run as root by homelab-kitt-cert.service (daily, homelab-kitt-cert.timer) and once by scripts/32-kitt-cert.sh.
+# `tailscale cert` returns the cached certificate and only asks for a new one when it is close to expiry, so a daily run is
+# cheap. The gate (KittGate) reads the files from DIR; it needs a PKCS#8 key, so the key from tailscale is converted. The
+# files are only replaced when they changed (the gate reloads on a new modification time, within an hour, no restart).
+# Needs "HTTPS Certificates" enabled for the tailnet in the Tailscale admin console (it publishes the node name in the
+# public Certificate Transparency logs). Without it tailscale says so and this exits non-zero.
+set -euo pipefail
+DIR=${KITT_CERT_DIR:-/var/lib/homelab-kitt-cert}
+GROUP=${KITT_CERT_GROUP:-inbox-runner}
+[[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
+
+name=$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')
+[[ -n $name && $name != null ]] || { echo "cannot read this node's tailnet name from tailscale" >&2; exit 1; }
+
+install -d -m 750 -o root -g "$GROUP" "$DIR"
+work=$(mktemp -d "$DIR/.work.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+tailscale cert --cert-file "$work/fullchain.pem" --key-file "$work/ec.key" "$name"
+openssl pkcs8 -topk8 -nocrypt -in "$work/ec.key" -out "$work/key.pem"
+# the key must match the certificate, and the certificate must be valid for at least a day
+[[ $(openssl x509 -in "$work/fullchain.pem" -noout -pubkey) == $(openssl pkey -in "$work/key.pem" -pubout) ]] \
+  || { echo "the key does not match the certificate" >&2; exit 1; }
+openssl x509 -in "$work/fullchain.pem" -noout -checkend 86400 >/dev/null \
+  || { echo "tailscale returned a certificate that expires within a day" >&2; exit 1; }
+
+changed=0
+for f in fullchain.pem key.pem; do
+  if ! cmp -s "$work/$f" "$DIR/$f"; then
+    install -m 640 -o root -g "$GROUP" "$work/$f" "$DIR/$f.new"
+    mv -f "$DIR/$f.new" "$DIR/$f"
+    changed=1
+  fi
+done
+echo "$name: certificate $( ((changed)) && echo updated || echo unchanged ), expires $(openssl x509 -in "$DIR/fullchain.pem" -noout -enddate | cut -d= -f2)"

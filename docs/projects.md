@@ -63,7 +63,7 @@ a new push: a repo with no release on disk does not count as deployed.
   In gebruik: 8101 claude-dashboard, 8102 ntfy, 8103 bevestigpagina, 8104 overzicht, 8105 inbox/dashboard,
   8106-8108 visualshopping, 8109 f1-dashboard, 8110 Home Assistant, 8111 sdlc-studio (via `tailscale serve`;
   the app itself on 127.0.0.1:8112), 8113 pixel-quest (via `tailscale serve`; the app itself on 127.0.0.1:8114), 8120 forge (Tailscale address),
-  8121 kitt (the gate in the inbox, Tailscale address; the adapter itself on 127.0.0.1:8122, `docs/kitt.md`),
+  8121 kitt (the gate in the inbox, HTTPS, Tailscale address; the adapter itself on 127.0.0.1:8122, `docs/kitt.md`),
   8123 ashfall-world (Tailscale address), 8130 inbox backend (H-023; 127.0.0.1 only, `docs/inbox-backend.md`).
   Kijk bij twijfel met `ss -ltn`.
   Zet `restart: unless-stopped` in het compose-bestand; na een reboot start homelab-deploy de containers ook zelf.
@@ -309,7 +309,7 @@ plus the build (the first build compiles every dependency: several minutes; late
 
 The OpenJarvis frontend in KITT colours (`chrisfaber95/kitt`, private): a cockpit for the box. `service` repo:
 `homelab-app-kitt.service` (`deploy/kitt.service`) runs `npm start`, the adapter on `127.0.0.1:8122`. The address is
-**`http://homelab:8121`**, the gate in the inbox, which answers only your own tailnet devices. The app keeps no state,
+**`https://homelab.tail4eb878.ts.net:8121`**, the gate in the inbox, which serves HTTPS with a Tailscale certificate (renewed by a timer, `docs/kitt.md`, "HTTPS") and answers only your own tailnet devices; plain HTTP on that port no longer answers. The app keeps no state,
 so there is nothing to back up and nothing to do after a rebuild. All of it, the permission list and the switch:
 `docs/kitt.md`.
 

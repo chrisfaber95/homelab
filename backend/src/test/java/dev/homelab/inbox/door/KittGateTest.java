@@ -256,4 +256,69 @@ class KittGateTest {
         assertThat(g.isListening()).isFalse();
         on.stop();
     }
+
+    // --- HTTPS (H-033) ---
+
+    static java.nio.file.Path certDir(java.nio.file.Path tmp) throws IOException {
+        for (String f : List.of("fullchain.pem", "key.pem")) {
+            try (var in = KittGateTest.class.getResourceAsStream("/kitt-gate-tls/" + f)) {
+                java.nio.file.Files.write(tmp.resolve(f), in.readAllBytes());
+            }
+        }
+        return tmp;
+    }
+
+    static HttpClient trusting(java.nio.file.Path dir) throws Exception {
+        var ks = java.security.KeyStore.getInstance("PKCS12");
+        ks.load(null, null);
+        try (var in = java.nio.file.Files.newInputStream(dir.resolve("fullchain.pem"))) {
+            ks.setCertificateEntry("t", java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(in));
+        }
+        var tmf = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init(ks);
+        var ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+        ctx.init(null, tmf.getTrustManagers(), null);
+        return HttpClient.newBuilder().sslContext(ctx).build();
+    }
+
+    @Test
+    void withACertificateTheGateSpeaksHttpsOnlyAndStillChecksTheOwner(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
+            throws Exception {
+        java.nio.file.Path dir = certDir(tmp);
+        KittGate g = new KittGate(owner, "http://127.0.0.1:" + upstream.getAddress().getPort(), false, dir);
+        try {
+            int p = g.listen("127.0.0.1", 0).orElseThrow();
+            HttpClient client = trusting(dir);
+            HttpResponse<String> ok = client.send(HttpRequest.newBuilder(URI.create("https://localhost:" + p + "/x")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(ok.statusCode()).isEqualTo(200);
+            assertThat(seen.get(seen.size() - 1).get("tailscale-user-login")).isEqualTo(OWNER);
+            // plain HTTP on the same port gets no answer
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + p + "/x")).build(),
+                    HttpResponse.BodyHandlers.ofString())).isInstanceOf(IOException.class);
+            // another device still gets a 403 over HTTPS
+            owner.verdicts.put("127.0.0.1", new Verdict(false, ""));
+            assertThat(client.send(HttpRequest.newBuilder(URI.create("https://localhost:" + p + "/x")).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        } finally {
+            g.stop();
+        }
+    }
+
+    @Test
+    void withoutAUsableCertificateTheGateDoesNotListenAtAll(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) {
+        KittGate g = new KittGate(owner, "http://127.0.0.1:1", false, tmp); // empty directory
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> g.listen("127.0.0.1", 0)).isInstanceOf(IOException.class);
+        assertThat(g.isListening()).isFalse();
+    }
+
+    @Test
+    void aVoiceUploadOfFourMegabytesPassesTheGate() throws Exception {
+        byte[] audio = new byte[4 * 1024 * 1024];
+        HttpResponse<String> r = HttpClient.newHttpClient().send(HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/v1/voice/turn"))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(audio)).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(r.statusCode()).isEqualTo(200);
+    }
 }

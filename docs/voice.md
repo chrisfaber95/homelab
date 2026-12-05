@@ -211,3 +211,48 @@ forms; the route maps them to `VoiceSettings`' `voice:enabled` and `voice:approv
 
 The backend's address for the service is `VOICE_URL` in `config/inbox.conf` (loopback). The voice turn reads the same keys through
 `VoiceSettings` on every turn. Voice in Discord or on the homelab page itself is out of scope.
+
+## Measuring speed (`bin/homelab-voice-bench`)
+
+Brief H-033's speed criteria are measured with `bin/homelab-voice-bench` (Python stdlib only; run it on the box, as `inbox`,
+`claude` or any account that can reach the services; it switches nothing and writes no audio or text to disk):
+
+```
+bin/homelab-voice-bench turns --runs 10 [--kinds home,status] [--json out.json]   # per-step medians of a home and a status turn
+bin/homelab-voice-bench llm   --runs 10 [--voice-pause 8] [--json out.json]       # typed home commands, voice idle vs voice busy
+python3 -m unittest tests.test_voice_bench                                        # the script's own checks (no services)
+```
+
+`turns` speaks the recorded test phrases (`phrases.json`) with the box's Piper (in memory only) and times, from the release of
+the button: **upload** (the clip POSTed to a throwaway loopback receiver; the phone's own network leg is not included),
+**stt** (`/v1/transcribe`), **intent** (the local model, with the prompt and options of `HomeIntent`/`OllamaModel`, read from the
+Java source; every transcript goes through it, status turns included), **action** (home turns: one unauthenticated round trip to
+Home Assistant's address, because the token is root-only and no light may be switched; it times the network leg only),
+**answer** (status turns: the box notes, i.e. `bin/homelab-health` and the private search's `/v1/ask`, plus the Claude run through
+`homelab-inbox-task route` with a throwaway runner home) and **sound** (`/v1/speak` for the first sentence; the end of that call is
+the first sound; playback start in the browser is not included). One warm-up call runs first, so the numbers are for a loaded
+recogniser and model (Ollama unloads the model after 5 idle minutes; the first turn after that is slower).
+
+`llm` sends typed home commands straight to Ollama (same prompt and options), 10 times while voice is idle and 10 times while a
+background loop does speech-to-text and speech (`--voice-pause 0`, the default, is nonstop: the worst case; `--voice-pause 8`
+is a turn about every 8 s plus its own length), and compares the generation speed (Ollama's own `eval_count/eval_duration`) and
+the request's wall time. Targets: a home command's first sound within 4 s of release (median of 10), and no more than 10% worse
+typed home-command speed while voice runs.
+
+### Measured on the laptop (2026-12-05, GTX 1050, `faster-whisper-small` int8 on 4 threads, `llama3.1:8b`)
+
+Medians of 10, seconds from release of the button:
+
+| turn | upload | stt | intent | action | answer | first sound | total |
+|---|---|---|---|---|---|---|---|
+| home | 0.00 | 1.60 | 4.98 | 0.00 | | 0.09 | **6.68** |
+| status | 0.00 | 1.59 | 10.53 | | 34.98 | 0.22 | **49.02** |
+
+The 4 s target for a home command's first sound is **missed** (6.68 s). The slowest step is the intent: the local model writes
+about 25 tokens at 4 to 6 tokens/s on the CPU. Speech-to-text is 1.6 s. A status turn is slow because every status turn pays for
+the private search's cited answer (about 40 s of the answer step, run on the same local model) before Claude is asked.
+
+Typed home commands, voice idle against voice busy (generation speed / wall time): voice work nonstop 5.3 to 3.4 tokens/s
+(-35.8%) and 5.37 to 8.24 s (+53.5%); a voice turn about every 8 s 5.4 to 5.2 tokens/s (-3.3%) and 4.87 to 5.72 s (+17.3%).
+The 10% limit is **missed** on wall time (and on speed when voice runs nonstop); the recogniser and the model compete for the
+same CPU cores. Not tuned here; the follow-up for the GTX 1080 decides whether speech-to-text moves to the GPU.

@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Voice turn latency per step, and what voice does to the local model (H-033, docs/voice.md "Measuring speed").
+
+  homelab-voice-bench turns [--runs 10] [--kinds home,status] [--json FILE]
+  homelab-voice-bench llm   [--runs 10] [--json FILE]
+  homelab-voice-bench all   [--runs 10]
+
+`turns` plays the part of kitt and of the backend's VoiceTurns, one turn at a time, and times each step from the moment
+the button is released (t0): upload, speech-to-text, intent, action or answer, first sound. The clips are the recorded
+test phrases (backend/src/test/resources/voice/phrases.json), spoken by the box's own Piper and kept in memory only (audio
+is never written to a file, as in the voice service). Every step calls the real thing the backend calls:
+
+  upload   the clip is POSTed to a throwaway loopback receiver (the phone's own network leg is not included)
+  stt      POST /v1/transcribe on the voice service
+  intent   the local model (Ollama /api/chat, the same prompt and options as HomeIntent/OllamaModel); every voice
+           transcript goes through it first, status turns included
+  action   home turns: one round trip to Home Assistant's address, unauthenticated, so no light is ever switched
+           (the token is root-only). It times the network leg, not the service call itself
+  answer   status turns, when the local model says "not a home command": the box notes (bin/homelab-health and the
+           private search's /v1/ask) and the Claude run (homelab-inbox-task route, as ClaudeVoiceAnswerer does it)
+  sound    POST /v1/speak for the first sentence of the reply; the turn's first sound is the end of that call
+
+`llm` measures the local model alone: typed home commands (no voice involved) once while voice is idle and once while a
+background loop keeps doing voice work (speech-to-text and speech, back to back), and reports the difference in the model's
+generation speed (tokens per second from Ollama's own counters) and in the wall time of a request.
+
+Needs the voice service (127.0.0.1:8132), Ollama and, for status turns, the private search API and the inbox's task
+script. Only the Python standard library. Nothing is switched, written or kept.
+"""
+import argparse
+import http.server as httpsrv
+import json
+import os
+import re
+import statistics
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PHRASES = ROOT / "backend/src/test/resources/voice/phrases.json"
+TASK_SCRIPT = ROOT / "bin/homelab-inbox-task"
+HEALTH_SCRIPT = ROOT / "bin/homelab-health"
+HOME_INTENT = ROOT / "backend/src/main/java/dev/homelab/inbox/home/HomeIntent.java"
+ANSWERER = ROOT / "backend/src/main/java/dev/homelab/inbox/voice/ClaudeVoiceAnswerer.java"
+
+VOICE_URL = os.environ.get("VOICE_URL", "http://127.0.0.1:8132")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+MODEL = os.environ.get("HOME_INTENT_MODEL", "llama3.1:8b")
+NUM_CTX = int(os.environ.get("HOME_INTENT_NUM_CTX", "2048"))
+SEARCH_URL = os.environ.get("SEARCH_URL", "http://127.0.0.1:8019")
+HOME_URL = os.environ.get("HOME_URL", "http://100.85.70.34:8110")
+VOICE = os.environ.get("VOICE_VOICE", "")
+# The ticked items of the fake box the test phrases are written for (phrases.json "_comment").
+ITEMS = 'Items:\n- light.desk "Desk lamp" light\n- scene.movie "Movie" scene\n- automation.night "Night mode" automation\n'
+STEPS = ["upload", "stt", "intent", "action", "answer", "sound", "total"]
+
+
+def java_text_block(path, name):
+    """The text block assigned to `name` in a Java file, with Java's indentation stripping (no escapes are used there)."""
+    src = path.read_text()
+    m = re.search(r'String\s+' + name + r'\s*=\s*"""\n(.*?)"""', src, re.S)
+    if not m:
+        raise SystemExit(f"cannot find {name} in {path}")
+    lines = m.group(1).split("\n")  # the last element is the closing delimiter's indentation
+    indent = min(len(l) - len(l.lstrip()) for l in lines if l.strip() or l is lines[-1])
+    return "\n".join(l[indent:].rstrip() for l in lines[:-1]) + "\n"
+
+
+def http(method, url, body=None, headers=None, timeout=300):
+    req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def post_json(url, obj, timeout=300):
+    status, data = http("POST", url, json.dumps(obj).encode(), {"Content-Type": "application/json"}, timeout)
+    if status != 200:
+        raise RuntimeError(f"{url}: HTTP {status}: {data[:200]!r}")
+    return data
+
+
+def phrases(group):
+    turns = json.loads(PHRASES.read_text())["turns"]
+    wanted = [t for t in turns if t["group"] == group and "unclear" not in t["id"] and "missing" not in t["id"]]
+    if group == "home":
+        wanted = [t for t in wanted if t["model"]["result"] == "command"]
+    return wanted
+
+
+class Sink(httpsrv.BaseHTTPRequestHandler):
+    """Receives the upload on loopback, like the door that takes the recording, and keeps nothing."""
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.send_response(202)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+def start_sink():
+    srv = httpsrv.ThreadingHTTPServer(("127.0.0.1", 0), Sink)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def speak(text):
+    body = {"text": text}
+    if VOICE:
+        body["voice"] = VOICE
+    return post_json(f"{VOICE_URL}/v1/speak", body, 120)
+
+
+def transcribe(clip):
+    return json.loads(http("POST", f"{VOICE_URL}/v1/transcribe", clip, {"Content-Type": "audio/wav"}, 120)[1])
+
+
+def ask_local_model(system, user, keep=None):
+    body = {"model": MODEL, "stream": False, "format": "json",
+            "options": {"temperature": 0, "num_ctx": NUM_CTX, "num_predict": 200},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    return json.loads(post_json(f"{OLLAMA_URL}/api/chat", body, 300))
+
+
+def first_sentence(text):
+    m = re.match(r"(.+?[.!?])(\s|$)", text.strip(), re.S)
+    return (m.group(1) if m else text).strip()
+
+
+def box_notes(question):
+    """What ClaudeVoiceAnswerer.notes puts in the prompt: health checks, and the private search's answer."""
+    health = subprocess.run([str(HEALTH_SCRIPT)], capture_output=True, text=True, timeout=60).stdout
+    status, data = http("GET", f"{SEARCH_URL}/v1/ask?q=" + urllib.parse.quote(question), timeout=300)
+    found = json.loads(data).get("answer", "") if status == 200 else ""
+    return ("Health checks:\n" + health + "Running, queued and waiting tasks:\nnone\n"
+            "Draft briefs waiting for Chris to approve:\n- H-016 Chat\n" + (f"Private search says: {found}\n" if found else ""))
+
+
+def ask_claude(system, prompt):
+    """The route runner's own call, with a throwaway runner home so nothing of the box's share folder is touched."""
+    with tempfile.TemporaryDirectory(prefix="voice-bench-") as home:
+        run = Path(home) / "share/r900000"
+        run.mkdir(parents=True)
+        (run / "prompt.txt").write_text(prompt)
+        (run / "system.txt").write_text(system)
+        out = subprocess.run([str(TASK_SCRIPT), "route", "r900000"], capture_output=True, text=True, timeout=300,
+                             env={**os.environ, "INBOX_RUNNER_HOME": home}).stdout
+    doc = json.JSONDecoder().raw_decode(out[out.index("{"):])[0]
+    if doc.get("is_error") or not str(doc.get("result", "")).strip():
+        raise RuntimeError(f"Claude gave no answer: {str(doc.get('result'))[:100]}")
+    return doc["result"].strip()
+
+
+def one_turn(kind, phrase, clip, sink, intent_system, claude_system):
+    t = {}
+    t0 = time.perf_counter()  # the button is released
+    http("POST", f"http://127.0.0.1:{sink.server_port}/", clip, {"Content-Type": "audio/wav"})
+    t["upload"] = time.perf_counter() - t0
+    mark = time.perf_counter()
+    heard = transcribe(clip)
+    t["stt"] = time.perf_counter() - mark
+    text = heard.get("text", "")
+    mark = time.perf_counter()
+    answer = ask_local_model(intent_system, ITEMS + "\nMessage: " + text)
+    raw = answer["message"]["content"]
+    t["intent"] = time.perf_counter() - mark
+    t["_intent_tokens"] = answer["eval_count"]
+    t["_intent_tok_s"] = answer["eval_count"] / (answer["eval_duration"] / 1e9)
+    try:
+        verdict = json.loads(raw).get("result")
+    except ValueError:
+        verdict = None
+    is_home = verdict == "command"
+    t["action"] = t["answer"] = 0.0
+    if is_home:
+        mark = time.perf_counter()
+        http("GET", HOME_URL + "/api/", timeout=30)  # unauthenticated: the round trip only, never a light
+        t["action"] = time.perf_counter() - mark
+        reply = phrase["expect"]["answer"]
+    else:
+        mark = time.perf_counter()
+        reply = ask_claude(claude_system, f"Chris asked: {text}\n\nBox notes:\n{box_notes(text)}")
+        t["answer"] = time.perf_counter() - mark
+    mark = time.perf_counter()
+    speak(first_sentence(reply))
+    t["sound"] = time.perf_counter() - mark
+    t["total"] = time.perf_counter() - t0
+    t["_ok"] = (is_home == (kind == "home")) and bool(text)
+    t["_heard"], t["_verdict"] = text, verdict
+    return t
+
+
+def table(rows, steps):
+    head = "| step | " + " | ".join(steps) + " |"
+    return "\n".join([head, "|" + "---|" * (len(steps) + 1),
+                      *("| " + name + " | " + " | ".join(f"{v:.2f}" for v in vals) + " |" for name, vals in rows)])
+
+
+def run_turns(args):
+    for url, name in ((VOICE_URL + "/health", "voice service"), (OLLAMA_URL + "/api/tags", "Ollama")):
+        if http("GET", url, timeout=10)[0] != 200:
+            raise SystemExit(f"{name} is not answering at {url}")
+    intent_system = java_text_block(HOME_INTENT, "SYSTEM")
+    claude_system = java_text_block(ANSWERER, "SYSTEM")
+    sink = start_sink()
+    ask_local_model(intent_system, ITEMS + "\nMessage: warm up")  # the model is loaded and in memory, as after any turn
+    report, result = [], {}
+    for kind in args.kinds.split(","):
+        pool = phrases(kind)
+        if not pool:
+            raise SystemExit(f"no test phrases for {kind}")
+        clips = {p["id"]: speak(p["say"]) for p in pool}  # in memory only
+        transcribe(clips[pool[0]["id"]])  # first use of the recogniser after idle is not what is measured
+        runs = []
+        for i in range(args.runs):
+            p = pool[i % len(pool)]
+            runs.append(one_turn(kind, p, clips[p["id"]], sink, intent_system, claude_system))
+            print(f"{kind} {i + 1}/{args.runs}: {runs[-1]['total']:.2f}s  heard {runs[-1]['_heard']!r} -> {runs[-1]['_verdict']}, "
+                  f"intent {runs[-1]['_intent_tokens']} tokens at {runs[-1]['_intent_tok_s']:.1f}/s",
+                  flush=True)
+        steps = [s for s in STEPS if s in ("upload", "stt", "intent", "sound", "total")
+                 or (s == "action" and kind == "home") or (s == "answer" and kind == "status")]
+        med = {s: statistics.median(r[s] for r in runs) for s in steps}
+        bad = sum(not r["_ok"] for r in runs)
+        result[kind] = {"median_s": med, "runs": [{k: v for k, v in r.items()} for r in runs], "misrouted_or_unheard": bad}
+        report.append((kind, med, bad))
+    print(f"\nMedians over {args.runs} runs, seconds from release of the button (model {MODEL}):\n")
+    for kind, med, bad in report:
+        steps = list(med)
+        print(f"{kind} turn" + (f" ({bad} of {args.runs} not heard or routed as expected)" if bad else ""))
+        print(table([("median", [med[s] for s in steps])], steps))
+        slowest = max((s for s in steps if s != "total"), key=lambda s: med[s])
+        print(f"slowest step: {slowest} ({med[slowest]:.2f} s)")
+        if kind == "home":
+            first = med["total"]
+            print(f"first sound {first:.2f} s: " + ("within" if first <= 4 else "OVER") + " the 4 s target")
+        print()
+    return result
+
+
+def voice_load(stop, clip, counter, pause):
+    while not stop.is_set():
+        transcribe(clip)
+        speak("The desk lamp is now red.")
+        counter[0] += 1
+        stop.wait(pause)
+
+
+def run_llm(args):
+    intent_system = java_text_block(HOME_INTENT, "SYSTEM")
+    pool = phrases("home")
+    clip = speak(pool[0]["say"])
+    ask_local_model(intent_system, ITEMS + "\nMessage: warm up")
+    transcribe(clip)
+
+    def phase(label, busy):
+        stop, counter, thread = threading.Event(), [0], None
+        if busy:
+            thread = threading.Thread(target=voice_load, args=(stop, clip, counter, args.voice_pause), daemon=True)
+            thread.start()
+            time.sleep(3)  # let the voice work get going before the first request
+        rates, walls = [], []
+        for i in range(args.runs):
+            msg = pool[i % len(pool)]["say"]
+            t = time.perf_counter()
+            r = ask_local_model(intent_system, ITEMS + "\nMessage: " + msg)
+            walls.append(time.perf_counter() - t)
+            rates.append(r["eval_count"] / (r["eval_duration"] / 1e9))
+            print(f"{label} {i + 1}/{args.runs}: {walls[-1]:.2f}s, {rates[-1]:.1f} tok/s", flush=True)
+        stop.set()
+        if thread:
+            thread.join()
+        return statistics.median(rates), statistics.median(walls), counter[0]
+
+    idle = phase("voice idle", False)
+    busy = phase("voice busy", True)
+    rate_drop = (idle[0] - busy[0]) / idle[0] * 100
+    wall_rise = (busy[1] - idle[1]) / idle[1] * 100
+    print(f"\nTyped home commands on {MODEL}, median of {args.runs}:\n")
+    print("| | voice idle | voice busy | difference |\n|---|---|---|---|")
+    print(f"| generation speed (tokens/s) | {idle[0]:.1f} | {busy[0]:.1f} | {-rate_drop:+.1f}% |")
+    print(f"| request wall time (s) | {idle[1]:.2f} | {busy[1]:.2f} | {wall_rise:+.1f}% |")
+    print(f"\nvoice work during the busy phase: {busy[2]} speech-to-text + speech rounds, " + (f"{args.voice_pause:g} s apart" if args.voice_pause else "back to back"))
+    worst = max(rate_drop, wall_rise)
+    print(f"worst difference {worst:.1f}%: " + ("within" if worst <= 10 else "OVER") + " the 10% limit")
+    return {"idle": {"tok_s": idle[0], "wall_s": idle[1]}, "busy": {"tok_s": busy[0], "wall_s": busy[1], "voice_rounds": busy[2]},
+            "speed_drop_pct": rate_drop, "wall_rise_pct": wall_rise}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("mode", choices=["turns", "llm", "all"])
+    ap.add_argument("--runs", type=int, default=10)
+    ap.add_argument("--kinds", default="home,status", help="turns: home, status or both")
+    ap.add_argument("--voice-pause", type=float, default=0.0,
+                    help="llm: seconds of rest between the voice rounds of the busy phase (0 = nonstop, the worst case)")
+    ap.add_argument("--json", help="also write the raw numbers (timings only, no audio) to this file")
+    args = ap.parse_args()
+    out = {}
+    if args.mode in ("turns", "all"):
+        out["turns"] = run_turns(args)
+    if args.mode in ("llm", "all"):
+        out["llm"] = run_llm(args)
+    if args.json:
+        Path(args.json).write_text(json.dumps(out, indent=1))
+
+
+if __name__ == "__main__":
+    main()

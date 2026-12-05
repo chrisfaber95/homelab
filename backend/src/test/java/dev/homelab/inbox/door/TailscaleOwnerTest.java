@@ -77,8 +77,36 @@ class TailscaleOwnerTest {
         TailscaleOwner garbage = new TailscaleOwner(cli("{\"Self\": {}}"), DoorFixture.JSON, clock);
         garbage.init();
         assertThat(garbage.allowed("100.64.0.2").ok()).isFalse();
-        TailscaleOwner never = new TailscaleOwner(cli(STATUS), DoorFixture.JSON, clock); // init was never called
-        assertThat(never.allowed("100.64.0.2").ok()).isFalse();
+    }
+
+    @Test
+    void withoutInitTheFirstRequestLearnsTheOwner() {
+        // H-033 cut-over: the bean was never initialised, so the gate refused Chris's own phone
+        TailscaleOwner never = new TailscaleOwner(cli(STATUS), DoorFixture.JSON, clock);
+        assertThat(never.allowed("100.64.0.2")).isEqualTo(new Verdict(true, "phone"));
+        assertThat(never.owner()).isEqualTo("chris@example.com");
+    }
+
+    @Test
+    void aFailedStatusIsTriedAgainAfterThirtySeconds() {
+        String[] status = {null};
+        calls.clear(); // forget setUp's status call
+        TailscaleOwner late = new TailscaleOwner(args -> {
+            calls.add(String.join(" ", args));
+            if (args.get(0).equals("status")) {
+                if (status[0] == null) {
+                    throw new IllegalStateException("tailscaled is not up yet");
+                }
+                return status[0];
+            }
+            return cli(STATUS).apply(args);
+        }, DoorFixture.JSON, clock);
+        late.init();
+        status[0] = STATUS; // tailscaled comes up
+        assertThat(late.allowed("100.64.0.2").ok()).isFalse(); // within 30 s: not asked again
+        assertThat(calls.stream().filter(c -> c.startsWith("status")).count()).isEqualTo(1);
+        clock.advance(Duration.ofSeconds(30));
+        assertThat(late.allowed("100.64.0.2")).isEqualTo(new Verdict(true, "phone"));
     }
 
     @Test

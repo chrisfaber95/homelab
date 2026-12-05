@@ -31,7 +31,15 @@ public final class Ports {
          * Approve a draft (a commit to the product repo) and queue its build task; returns the task id. Throws
          * {@link IllegalStateException} with the reason when it cannot ({@code start_build}'s ValueError).
          */
-        long startBuild(String id, boolean unattended, String who, String source);
+        default long startBuild(String id, boolean unattended, String who, String source) {
+            return startBuild(id, unattended, who, source, false);
+        }
+
+        /**
+         * As above; {@code byVoice} makes the approval commit say "approved by voice from kitt by Chris" (H-033), so a
+         * voice approval can be told from a typed one in the history of the brief.
+         */
+        long startBuild(String id, boolean unattended, String who, String source, boolean byVoice);
     }
 
     /** A job file as the door shows it; {@code error} is set for a job that does not parse. */

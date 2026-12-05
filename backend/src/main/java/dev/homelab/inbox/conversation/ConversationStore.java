@@ -217,6 +217,29 @@ public class ConversationStore {
         changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.SWITCH, name);
     }
 
+    /** A voice setting (H-033) from {@code kv}, read on every call so a change on the page needs no restart; null when unset. */
+    public String voiceSetting(String name) {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
+            ps.setString(1, "voice:" + name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+        }
+    }
+
+    public void setVoiceSetting(String name, String value) {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
+            ps.setString(1, "voice:" + name);
+            ps.setString(2, value);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+        }
+    }
+
     /** The id of the newest entry, 0 when there is none. */
     public long lastId() {
         try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT COALESCE(MAX(id), 0) FROM conversation");

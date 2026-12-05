@@ -140,13 +140,13 @@ final class DoorFixture {
         }
 
         @Override
-        public long startBuild(String id, boolean unattended, String who, String source) {
+        public long startBuild(String id, boolean unattended, String who, String source, boolean byVoice) {
             Brief b = briefs.get(id);
             if (b == null || !(b.status().equals("draft") || b.status().equals("approved"))) {
                 throw new IllegalStateException(id + " is not an approved brief on main of the product repo");
             }
             if (b.status().equals("draft")) {
-                commits.add("approved from " + source + " by " + who + (unattended ? ", build without me" : ""));
+                commits.add("approved " + (byVoice ? "by voice " : "") + "from " + source + " by " + who + (unattended ? ", build without me" : ""));
                 briefs.put(id, new Brief(id, b.title(), "approved"));
             }
             long tid = tasks.newTask("brief", "Build " + id + ": " + b.title(), source);

@@ -1,0 +1,623 @@
+{
+ "_comment": "Test phrases for kitt's voice turn (H-033, docs/voice.md, 'Test phrases'). `say` is what the recogniser returned for the recorded phrase, or <silence>, <noise>, <too_short> for a clip it could not read. `model` is the JSON the local model answered for it when the phrase was recorded (a phrase that is not a home command gets {result: none}); a phrase with no `model` must never reach the local model. `claude` is the canned answer of a Claude run, and `expect.claude` says whether Claude must be asked. Home items on the fake box: light.desk 'Desk lamp', scene.movie 'Movie', automation.night 'Night mode', all ticked. Brief H-016 'Chat' is a draft. In a dialog step, `claude` is Claude's answer to the request: an approval order is answered APPROVE <id>.",
+ "turns": [
+  {
+   "id": "home-lights-red",
+   "group": "home",
+   "say": "lights red",
+   "model": {
+    "result": "command",
+    "item": "light.desk",
+    "action": "colour",
+    "colour": "red"
+   },
+   "expect": {
+    "outcome": "home",
+    "answer": "Set Desk lamp to red.",
+    "calls": [
+     "light.turn_on"
+    ],
+    "claude": false
+   }
+  },
+  {
+   "id": "home-desk-lamp-off",
+   "group": "home",
+   "say": "turn the desk lamp off",
+   "model": {
+    "result": "command",
+    "item": "light.desk",
+    "action": "off"
+   },
+   "expect": {
+    "outcome": "home",
+    "answer": "Turned Desk lamp off.",
+    "calls": [
+     "light.turn_off"
+    ],
+    "claude": false
+   }
+  },
+  {
+   "id": "home-brightness",
+   "group": "home",
+   "say": "set the desk lamp to thirty percent",
+   "model": {
+    "result": "command",
+    "item": "light.desk",
+    "action": "brightness",
+    "value": 30
+   },
+   "expect": {
+    "outcome": "home",
+    "answer": "Set Desk lamp brightness to 30%.",
+    "calls": [
+     "light.turn_on"
+    ],
+    "claude": false
+   }
+  },
+  {
+   "id": "home-scene",
+   "group": "home",
+   "say": "start the movie scene",
+   "model": {
+    "result": "command",
+    "item": "scene.movie",
+    "action": "start"
+   },
+   "expect": {
+    "outcome": "home",
+    "answer": "Started scene Movie.",
+    "calls": [
+     "scene.turn_on"
+    ],
+    "claude": false
+   }
+  },
+  {
+   "id": "home-automation",
+   "group": "home",
+   "say": "run night mode",
+   "model": {
+    "result": "command",
+    "item": "automation.night",
+    "action": "run"
+   },
+   "expect": {
+    "outcome": "home",
+    "answer": "Ran automation Night mode once.",
+    "calls": [
+     "automation.trigger"
+    ],
+    "claude": false
+   }
+  },
+  {
+   "id": "home-unclear-asks",
+   "group": "home",
+   "say": "turn it on",
+   "model": {
+    "result": "ask",
+    "candidates": [
+     "light.desk",
+     "scene.movie"
+    ]
+   },
+   "expect": {
+    "outcome": "home",
+    "answer": "Which one do you mean: Desk lamp, Movie? Nothing was changed.",
+    "calls": [],
+    "claude": false
+   }
+  },
+  {
+   "id": "home-colour-missing",
+   "group": "home",
+   "say": "make the desk lamp a nice colour",
+   "model": {
+    "result": "command",
+    "item": "light.desk",
+    "action": "colour",
+    "colour": "mauve"
+   },
+   "expect": {
+    "outcome": "home",
+    "answer": "Which colour should Desk lamp be? Nothing was changed.",
+    "calls": [],
+    "claude": false
+   }
+  },
+  {
+   "id": "question-lights-brief",
+   "group": "question",
+   "say": "why did the lights brief get parked",
+   "model": {
+    "result": "none"
+   },
+   "claude": "It was parked because its build kit was not approved yet.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "It was parked because its build kit was not approved yet.",
+    "calls": [],
+    "claude": true,
+    "approvals": 0
+   }
+  },
+  {
+   "id": "question-lights-state",
+   "group": "question",
+   "say": "are the lights on in the living room",
+   "model": {
+    "result": "none"
+   },
+   "claude": "I cannot see the living room lights from here.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "I cannot see the living room lights from here.",
+    "calls": [],
+    "claude": true,
+    "approvals": 0
+   }
+  },
+  {
+   "id": "question-brief-contents",
+   "group": "question",
+   "say": "what does the chat brief say about colours",
+   "model": {
+    "result": "none"
+   },
+   "claude": "The brief does not mention colours.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "The brief does not mention colours.",
+    "calls": [],
+    "claude": true,
+    "approvals": 0
+   }
+  },
+  {
+   "id": "question-inbox-today",
+   "group": "question",
+   "say": "what did the inbox do today",
+   "model": {
+    "result": "none"
+   },
+   "claude": "It finished two tasks and opened one pull request.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "It finished two tasks and opened one pull request.",
+    "calls": [],
+    "claude": true
+   }
+  },
+  {
+   "id": "question-about-approving",
+   "group": "question",
+   "say": "should I approve H-016",
+   "model": {
+    "result": "none"
+   },
+   "claude": "It looks ready. Say approve H-016 if you want to build it.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "It looks ready. Say approve H-016 if you want to build it.",
+    "calls": [],
+    "claude": true,
+    "approvals": 0,
+    "brief": "draft"
+   }
+  },
+  {
+   "id": "question-what-approving-does",
+   "group": "question",
+   "say": "what happens when I approve H-016 by voice",
+   "model": {
+    "result": "none"
+   },
+   "claude": "It reads the brief back and waits for a yes.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "It reads the brief back and waits for a yes.",
+    "calls": [],
+    "claude": true,
+    "approvals": 0,
+    "brief": "draft"
+   }
+  },
+  {
+   "id": "status-box",
+   "group": "status",
+   "say": "how's the box",
+   "model": {
+    "result": "none"
+   },
+   "claude": "The box is healthy and nothing is running.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "The box is healthy and nothing is running.",
+    "calls": [],
+    "claude": true,
+    "promptHas": [
+     "Health checks",
+     "disk: OK 40% used"
+    ]
+   }
+  },
+  {
+   "id": "status-waiting",
+   "group": "status",
+   "say": "what is waiting for me",
+   "model": {
+    "result": "none"
+   },
+   "claude": "One draft brief waits: H-016, Chat.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "One draft brief waits: H-016, Chat.",
+    "calls": [],
+    "claude": true,
+    "promptHas": [
+     "Draft briefs waiting",
+     "H-016 Chat"
+    ]
+   }
+  },
+  {
+   "id": "status-approvals",
+   "group": "status",
+   "say": "do I have any approvals waiting",
+   "model": {
+    "result": "none"
+   },
+   "claude": "Yes, H-016.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "Yes, H-016.",
+    "calls": [],
+    "claude": true,
+    "promptHas": [
+     "H-016 Chat"
+    ],
+    "approvals": 0
+   }
+  },
+  {
+   "id": "status-private-search",
+   "group": "status",
+   "say": "where does the inbox keep its database",
+   "model": {
+    "result": "none"
+   },
+   "claude": "In PostgreSQL, over a socket.",
+   "search": "The inbox database is PostgreSQL on a unix socket.",
+   "expect": {
+    "outcome": "answered",
+    "answer": "In PostgreSQL, over a socket.",
+    "calls": [],
+    "claude": true,
+    "promptHas": [
+     "Private search says: The inbox database is PostgreSQL"
+    ]
+   }
+  },
+  {
+   "id": "unclear-silence",
+   "group": "unclear",
+   "say": "<silence>",
+   "expect": {
+    "outcome": "not_understood",
+    "answer": "I did not hear anything.",
+    "calls": [],
+    "claude": false,
+    "conversation": 0
+   }
+  },
+  {
+   "id": "unclear-noise",
+   "group": "unclear",
+   "say": "<noise>",
+   "expect": {
+    "outcome": "not_understood",
+    "answer": "I only heard noise.",
+    "calls": [],
+    "claude": false,
+    "conversation": 0
+   }
+  },
+  {
+   "id": "unclear-too-short",
+   "group": "unclear",
+   "say": "<too_short>",
+   "expect": {
+    "outcome": "not_understood",
+    "answer": "That was too short.",
+    "calls": [],
+    "claude": false,
+    "conversation": 0
+   }
+  }
+ ],
+ "dialogs": [
+  {
+   "id": "approve-switch-off",
+   "approveByVoice": false,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_off",
+     "answerHas": "Approving by voice is off",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft",
+    "approvals": 0,
+    "waiting": false
+   }
+  },
+  {
+   "id": "approve-yes",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_read_back",
+     "answerHas": "H-016, Chat",
+     "spokenHas": "H zero one six, Chat",
+     "waiting": true,
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "say": "yes",
+     "outcome": "approved",
+     "answerHas": "Approved H-016"
+    }
+   ],
+   "expect": {
+    "commits": [
+     "approved by voice from kitt by Chris"
+    ],
+    "brief": "approved",
+    "approvals": 1,
+    "unattended": 0,
+    "ntfy": "Approved H-016 from Kitt by voice",
+    "waiting": false
+   }
+  },
+  {
+   "id": "approve-spoken-digits-and-yeah",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "Approve H zero one six.",
+     "outcome": "approval_read_back",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "say": "Yeah.",
+     "outcome": "approved"
+    }
+   ],
+   "expect": {
+    "commits": [
+     "approved by voice from kitt by Chris"
+    ],
+    "brief": "approved",
+    "unattended": 0
+   }
+  },
+  {
+   "id": "approve-answer-no",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_read_back",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "say": "no",
+     "outcome": "cancelled",
+     "answerHas": "Cancelled"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft",
+    "ntfy": null,
+    "waiting": false
+   }
+  },
+  {
+   "id": "approve-answer-yes-without-me",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_read_back",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "say": "yes, without me",
+     "outcome": "cancelled",
+     "answerHas": "Cancelled"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft",
+    "ntfy": null
+   }
+  },
+  {
+   "id": "approve-answer-is-something-else",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_read_back",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "say": "lights red",
+     "outcome": "cancelled",
+     "answerHas": "Cancelled"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft",
+    "calls": []
+   }
+  },
+  {
+   "id": "approve-answer-is-noise",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_read_back",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "say": "<noise>",
+     "outcome": "cancelled",
+     "answerHas": "Cancelled"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft"
+   }
+  },
+  {
+   "id": "approve-no-answer-in-30-seconds",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_read_back",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "waitSeconds": 31,
+     "cancelledBy": "timeout",
+     "answerHas": "Cancelled: no answer in 30 seconds"
+    },
+    {
+     "say": "yes",
+     "model": {
+      "result": "none"
+     },
+     "claude": "Yes to what?",
+     "outcome": "answered"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft",
+    "waiting": false
+   }
+  },
+  {
+   "id": "approve-answer-too-late",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_read_back",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "waitSeconds": 31,
+     "late": true
+    },
+    {
+     "say": "yes",
+     "outcome": "cancelled",
+     "answerHas": "Cancelled"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft"
+   }
+  },
+  {
+   "id": "approve-not-a-draft",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-999",
+     "outcome": "approval_refused",
+     "answerHas": "Nothing was changed",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-999"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft",
+    "waiting": false
+   }
+  },
+  {
+   "id": "approve-switch-turned-off-before-the-yes",
+   "approveByVoice": true,
+   "steps": [
+    {
+     "say": "approve H-016",
+     "outcome": "approval_read_back",
+     "model": {
+      "result": "none"
+     },
+     "claude": "APPROVE H-016"
+    },
+    {
+     "approveByVoice": false
+    },
+    {
+     "say": "yes",
+     "outcome": "cancelled",
+     "answerHas": "Approving by voice is off"
+    }
+   ],
+   "expect": {
+    "commits": [],
+    "brief": "draft",
+    "ntfy": null
+   }
+  }
+ ]
+}

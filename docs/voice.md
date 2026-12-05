@@ -97,5 +97,95 @@ python3 -m unittest tests.test_voice                          # fake engines, no
 VOICE_TEST_DATA=/var/lib/homelab-voice python3 -m unittest tests.test_voice   # also the real engines (use the service's venv)
 ```
 
-The backend's address for it (for example `VOICE_URL=http://127.0.0.1:8132` in `config/inbox.conf`) belongs to the task that
-runs voice turns in the backend; it must stay a loopback address.
+The backend's address for it is `VOICE_URL` in `config/inbox.conf` (default `http://127.0.0.1:8132`); the backend refuses a
+non-loopback address.
+
+## The voice turn (backend)
+
+The backend runs each turn (`backend/.../voice/VoiceTurns.java`); kitt only records, uploads and plays. Kitt's door
+(`KittDoorFilter`, same peer check as every kitt route) has three routes, handled by `door/VoiceDoor.java`:
+
+| Route | What |
+|---|---|
+| `POST /api/voice/turn` | body = one recording (up to 8 MB). 202 `{"turn": n}`; 403 when voice is off or kitt may not ask; 413 when too big |
+| `GET /api/voice/audio/<turn>/<n>` | one spoken sentence as WAV, from memory, for five minutes (never written to a file) |
+| `GET /api/voice/state` | `{"enabled": bool, "voice": id or null}`; the same object is `voice` in `GET /api/clients/kitt`, so kitt can hide the mic |
+
+A turn:
+
+1. The upload goes to the voice service (`/v1/transcribe`) and is dropped.
+2. Not understood (silence, noise, too short, unreadable): kitt says so, spoken, and nothing else happens (no conversation
+   entry, nothing run).
+3. The transcript is written to the conversation (author `chris`, client `kitt`, kind `question`, `ref = "voice"`; kitt's
+   entries carry `"spoken": true`, Discord shows it like any message). The answer is written after it as kind `answer`.
+4. Routing:
+   - Every transcript is read by the local model first, exactly like typed chat (`ChatActions.plainMessage`, H-019): a home
+     command is carried out and the reply says what was done to which items (or asks which one, changing nothing).
+   - If it is not a home command it goes to Claude as text (`ClaudeVoiceAnswerer`). Claude runs without tools (the router's
+     `route` runner); its prompt holds the transcript, the monitor's health checks, the running/waiting tasks, the draft
+     briefs waiting for approval and the private search's answer. Audio never reaches it. Voice runs use ids from
+     `r900000` up in `share/` so they never meet a router run. Claude changes nothing itself.
+   - **Approval requests go to Claude too, and Claude may approve on a voice request.** When Chris orders "approve H-033"
+     (not a question about approving), Claude answers exactly `APPROVE H-033`; that starts the approval. A question about
+     approving is answered in words. Claude's answer only starts the rails below (the setting, a draft brief, the read-back,
+     a spoken yes); it never approves by itself.
+5. Speech: the answer is cut into sentences and each is made with `/v1/speak` and announced before the next is made, so a long
+   answer starts at its first sentence. The chosen voice is read on every turn. Typed questions never speak.
+
+### Approving by voice
+
+Own setting `approve` (below), **off by default**, read on every turn.
+
+- Off: "Approving by voice is off. Nothing was changed."
+- On: the backend starts the normal two-step approval as client kitt in plain mode `build` (never "without me", which does
+  not exist by voice), and kitt reads back the id and title ("Approve and build H zero one six, Chat? Say yes to confirm.").
+  The next upload within 30 seconds is the answer. Only a whole answer that is a yes ("yes", "yeah", "yep", "yes please",
+  "confirm", "do it", ...) approves; "yes, without me", "no", another request, noise, or the switch turned off meanwhile cancels.
+  After 30 seconds without an answer the backend cancels by itself and kitt says so (a turn of its own).
+- An approval needs kitt's `approve` permission as well. It is logged (conversation entry kind `approval`, "Approved H-033
+  from Kitt by voice and started the build"), the brief's commit says "approved by voice from kitt by Chris", and ntfy is sent
+  as for every approval. Deny by voice is not built.
+
+### Settings (read on every turn, no restart)
+
+Stored in the inbox database table `kv` (`ConversationStore.voiceSetting`), read through `VoiceSettings`:
+
+| Key | Meaning | Default |
+|---|---|---|
+| `voice:enabled` | voice for kitt; kitt's own switch off also turns it off. Off: uploads are refused (403) | on |
+| `voice:approve` | approving by voice | off |
+| `voice:voice` | chosen Piper voice id; empty = the voice service's default | empty |
+
+The homelab page's switches and voice picker are another task of H-033; they must write these keys (`VoiceSettings.setEnabled`,
+`setApproveByVoice`, `setVoice`).
+
+### Progress events
+
+On kitt's existing chat stream (`GET /api/chat/stream`, H-032) the backend sends `event: voice` with a JSON body
+`{"turn": n, "stage": ..., ...}`. They go through the same sender as the conversation entries, so the order is the order they
+happened. Stages in turn order:
+
+| stage | fields | when |
+|---|---|---|
+| `transcribing` | | the upload was accepted (kitt shows the thinking scanner) |
+| `not_understood` | `reason`, `message` | nothing usable was heard; `message` is spoken |
+| `heard` | `text` | the transcript |
+| `thinking` | | the request is being read and answered |
+| `confirming` | `brief`, `title`, `expires_in` | an approval was read back; the next upload answers it |
+| `answering` | `text` | the answer starts (it is already in the conversation) |
+| `audio` | `index`, `text`, `url`, `last` | one sentence is ready at `url`; play them in order |
+| `speech_failed` | `message` | speaking failed; the text answer stands |
+| `cancelled` | `reason` (`not_yes`, `timeout`, `switched_off`) | an approval was cancelled |
+| `failed` | `message` | the turn broke (voice service down) |
+| `done` | `outcome` | last event: `home`, `answered`, `not_understood`, `approval_read_back`, `approved`, `cancelled`, `approval_off`, `approval_refused`, `failed` |
+
+A stream that is still sending its snapshot misses an event; the turn's outcome is in the conversation.
+
+### Test phrases
+
+`backend/src/test/resources/voice/phrases.json` holds the English phrases (home commands, questions that only mention lights or
+briefs, status, unclear clips) and the approval dialogs (switch off, yes, other answers, no answer in 30 s, answer too late,
+"without me", unknown brief, switch turned off in between), each with what it must lead to. `say` is the transcript the
+recogniser returned for the recorded phrase (the clip's audio is not stored: audio is never kept); `model` is what the local
+model answered. `VoiceTurnTest` runs them through the real turn (fakes only for the voice service, local model, Home Assistant,
+Claude, search and ntfy). Add a phrase there when a case is found.

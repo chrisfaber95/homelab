@@ -127,6 +127,27 @@ if [[ -e $backend_unit ]]; then
     report OK "exposure:backend:no-ufw" "scripts/27-backend.sh opens no port"
   fi
 fi
+# --- H-033 voice service (speech-to-text and speech): loopback only, no ufw rule, no tailnet port, no writable path and no
+#     network beyond loopback for the unit (audio stays on the box and off the disk). Static: unit, config and script agree.
+#     Live (only once the unit is installed): nothing but 127.0.0.1:<port> listens. ---
+voice_unit="$REPO/systemd/homelab-voice.service"
+voice_port=$(jq -r '.port // empty' "$REPO/config/voice.json" 2>/dev/null)
+if [[ -e $voice_unit ]]; then
+  if [[ $(sed -n 's/^Environment=VOICE_HOST=//p' "$voice_unit") == 127.0.0.1 \
+        && $(sed -n 's/^Environment=VOICE_PORT=//p' "$voice_unit") == "$voice_port" && $voice_port =~ ^81[0-9][0-9]$ ]] \
+     && ! grep -vE '^[[:space:]]*#' "$voice_unit" | grep -qE '0\.0\.0\.0|VOICE_HOST=(::|\*)|^ReadWritePaths=' \
+     && grep -q '^IPAddressDeny=any' "$voice_unit" && grep -q '^IPAddressAllow=localhost' "$voice_unit" \
+     && grep -q 'VOICE_HOST' "$REPO/voice/voice_server.py" && grep -q 'loopback only' "$REPO/voice/voice_server.py"; then
+    report OK "exposure:voice:bind" "systemd/homelab-voice.service: listens on 127.0.0.1:$voice_port only (port in config/voice.json), writes nowhere, talks to loopback only"
+  else
+    report FAIL "exposure:voice:bind" "the voice unit must set VOICE_HOST=127.0.0.1 and the 8100-8199 VOICE_PORT of config/voice.json, no ReadWritePaths, IPAddressDeny=any with IPAddressAllow=localhost; voice/voice_server.py must refuse other hosts"
+  fi
+  if grep -vE '^[[:space:]]*#' "$REPO/scripts/31-voice.sh" | grep -q ufw; then
+    report FAIL "exposure:voice:no-ufw" "scripts/31-voice.sh touches ufw; the voice service is loopback only and gets no rule"
+  else
+    report OK "exposure:voice:no-ufw" "scripts/31-voice.sh opens no port"
+  fi
+fi
 # --- H-015 ashfall-world: the Rust server binds the --host it is given, on the Tailscale address in 8100-8199 ---
 ashfall_unit="$REPO/deploy/ashfall-world.service"
 if [[ -e $ashfall_unit ]]; then
@@ -194,6 +215,18 @@ if (( live )) && [[ $kitt_port =~ ^[0-9]+$ ]]; then
   fi
 fi
 
+# H-033 voice service, live: only checked once the unit is installed (scripts/31-voice.sh), so a merge before the install
+# does not turn the check red.
+if (( live )) && [[ -e /etc/systemd/system/homelab-voice.service && $voice_port =~ ^[0-9]+$ ]]; then
+  voice=$(listeners_of "$voice_port")
+  if [[ -z $voice ]]; then
+    report FAIL "exposure:live:$voice_port" "nothing listens on $voice_port (is homelab-voice running?)"
+  elif [[ $(grep -v -x -F "127.0.0.1:$voice_port" <<<"$voice" || true) ]]; then
+    report FAIL "exposure:live:$voice_port" "the voice service listens on $(paste -sd' ' <<<"$voice"), expected only 127.0.0.1:$voice_port"
+  else
+    report OK "exposure:live:$voice_port" "the voice service listens on 127.0.0.1:$voice_port only"
+  fi
+fi
 # After the cut-over (changes/0011, its drop-in) the backend is the inbox: 127.0.0.1:8105 for the doors and the tailnet
 # address on 8105 for the page; 8121 (the kitt gate) is checked with the other ports. Before it: 127.0.0.1:BACKEND_PORT only.
 cutover_dropin=/etc/systemd/system/homelab-inbox-backend.service.d/10-cutover.conf

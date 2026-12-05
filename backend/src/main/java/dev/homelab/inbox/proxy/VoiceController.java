@@ -1,10 +1,10 @@
 package dev.homelab.inbox.proxy;
 
 import dev.homelab.inbox.conversation.ConversationDb;
-import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.proxy.Upstream.Answer;
 import dev.homelab.inbox.proxy.Upstream.Reply;
 import dev.homelab.inbox.read.Settings;
+import dev.homelab.inbox.voice.VoiceSettings;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
@@ -28,7 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The voice section of the homelab page (H-033): kitt's voice switches, the English voices of the loopback voice service
  * ({@code GET /api/voice}), a sample of one ({@code GET /api/voice/<id>/sample}) and the choice
- * ({@code POST /api/voice/choose}). The choice is the kv key {@link ConversationStore#VOICE_KEY}; a voice turn reads it,
+ * ({@code POST /api/voice/choose}). The choice is the kv key {@code voice:voice}; a voice turn reads it,
  * and the two switches, on every turn, so nothing needs a restart. The page never talks to the voice service itself.
  */
 @RestController
@@ -39,11 +39,11 @@ public class VoiceController {
     private static final HttpClient CLIENT = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     private final Settings settings;
-    private final ConversationStore store;
+    private final VoiceSettings voice;
 
-    public VoiceController(Settings settings, ConversationStore store) {
+    public VoiceController(Settings settings, VoiceSettings voice) {
         this.settings = settings;
-        this.store = store;
+        this.voice = voice;
     }
 
     @GetMapping("/api/voice")
@@ -57,9 +57,9 @@ public class VoiceController {
         boolean approve = false;
         String chosen = null;
         try {
-            enabled = store.switchOn("kitt_voice");
-            approve = store.switchOn("kitt_voice_approve");
-            chosen = store.kittVoice().voice();
+            enabled = voice.voiceEnabled();
+            approve = voice.approveByVoice();
+            chosen = voice.voice();
         } catch (ConversationDb.Unavailable e) {
             LOG.warn("voice settings: {}", e.getMessage());  // the page still shows the defaults and the voices
         }
@@ -145,7 +145,7 @@ public class VoiceController {
             return;
         }
         try {
-            store.setVoice(id);
+            voice.setVoice(id);
         } catch (ConversationDb.Unavailable e) {
             Upstream.write(out, Upstream.plainError(503, "The store is not available: " + e.getMessage()));
             return;

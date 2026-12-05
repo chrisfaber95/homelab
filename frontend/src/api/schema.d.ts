@@ -1209,7 +1209,7 @@ export interface paths {
         put?: never;
         /**
          * Choose the voice kitt speaks with
-         * @description Form field `voice`: an id from `GET /api/voice`. Stored in `kv` (`kitt:voice`) and used by the next voice turn; no restart.
+         * @description Form field `voice`: an id from `GET /api/voice`. Stored in `kv` (`voice:voice`) and used by the next voice turn; no restart.
          *     400 for an id that is not an English voice of the service, 502 while the voice service is down. Answers like `GET /api/voice`.
          */
         post: {
@@ -2733,8 +2733,8 @@ export interface paths {
         /**
          * Switch Discord, Discord approvals, kitt, kitt's voice or approving by voice on or off
          * @description Stores `switch:<name>` in the `kv` table and logs `switch <name> <state> by <device>`. 303 to `/#kitt` for the
-         *     kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`), `/#discord` for the others. `kitt_voice` is on unless turned off;
-         *     `kitt_voice_approve` is off until turned on (H-033).
+         *     kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
+         *     voice is on unless turned off, approving by voice is off until turned on.
          */
         post: {
             parameters: {
@@ -3263,12 +3263,12 @@ export interface paths {
                     content: {
                         "application/json; charset=utf-8": {
                             enabled: boolean;
-                            /** @description Read on every call (H-033). kitt hides its mic button while `enabled` is false; `approve` is false while voice is off. */
+                            /** @description Read on every call (H-033). kitt hides its mic button while `enabled` is false. */
                             voice: {
                                 /** @description the kitt switch and kitt's voice switch are both on */
                                 enabled: boolean;
-                                /** @description approve by voice is on (off by default) */
-                                approve: boolean;
+                                /** @description the chosen voice id, null for the voice service's default */
+                                voice: string | null;
                             };
                             permissions: {
                                 /** @description read, write, ask */

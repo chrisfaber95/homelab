@@ -42,7 +42,7 @@ public class ShadowPorts implements Briefs, JobsPort, Search {
     }
 
     @Override
-    public long startBuild(String id, boolean unattended, String who, String source) {
+    public long startBuild(String id, boolean unattended, String who, String source, boolean byVoice) {
         calls.add("startBuild " + id);
         throw new IllegalStateException("the Java core is in shadow: it starts no build");
     }

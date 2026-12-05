@@ -43,11 +43,13 @@ public class KittDoorFilter extends OncePerRequestFilter {
     private final KittDoor door;
     private final KittStreams streams;
     private final JsonMapper json;
+    private final VoiceDoor voice;
 
-    public KittDoorFilter(KittDoor door, KittStreams streams, JsonMapper json) {
+    public KittDoorFilter(KittDoor door, KittStreams streams, JsonMapper json, VoiceDoor voice) {
         this.door = door;
         this.streams = streams;
         this.json = json;
+        this.voice = voice;
     }
 
     @Override
@@ -62,6 +64,10 @@ public class KittDoorFilter extends OncePerRequestFilter {
         Map<String, String> headers = new LinkedHashMap<>();
         for (String name : Collections.list(in.getHeaderNames())) {
             headers.put(name, in.getHeader(name));
+        }
+        if (in.getRequestURI().startsWith("/api/voice/")) {
+            voiceCall(in, out, method, headers);
+            return;
         }
         // the peer is the connection's own address, never a forwarded header; the body is not parsed before KittDoor
         // has identified the caller
@@ -79,6 +85,31 @@ public class KittDoorFilter extends OncePerRequestFilter {
         out.setHeader("Content-Type", "application/json; charset=utf-8");
         out.setContentLength(data.length);
         out.getOutputStream().write(data);
+    }
+
+    /**
+     * Kitt's voice routes (H-033). The recording is up to {@link VoiceDoor#MAX_AUDIO} bytes, so it is read only after the
+     * peer check has passed, and the answer may be audio, not JSON.
+     */
+    private void voiceCall(HttpServletRequest in, HttpServletResponse out, String method, Map<String, String> headers)
+            throws IOException {
+        Req probe = new Req(method, in.getRequestURI(), DoorHttp.query(in.getQueryString()), headers, new byte[0],
+                in.getRemoteAddr(), in.getRemotePort(), in.getLocalPort());
+        String why = door.identify(probe);
+        VoiceDoor.Reply reply;
+        if (why != null) {
+            byte[] data = json.writeValueAsBytes(Result.error(403, "refused: " + why).body());
+            reply = new VoiceDoor.Reply(403, "application/json; charset=utf-8", data);
+        } else {
+            byte[] body = method.equals("POST") ? in.getInputStream().readNBytes(VoiceDoor.MAX_AUDIO + 1) : new byte[0];
+            reply = voice.handle(method, in.getRequestURI(), body, in.getContentType());
+        }
+        SecurityHeaders.apply(out);
+        out.setStatus(reply.status());
+        out.setHeader("Content-Type", reply.contentType());
+        out.setHeader("Cache-Control", "no-store");
+        out.setContentLength(reply.body().length);
+        out.getOutputStream().write(reply.body());
     }
 
     /** Opens a stream for a caller that passed the peer check; null when it is open, else the refusal to answer. */

@@ -5,6 +5,7 @@ import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.Task;
 import dev.homelab.inbox.home.HomeIntent;
+import dev.homelab.inbox.voice.VoiceSettings;
 import dev.homelab.inbox.home.HomeService;
 import dev.homelab.inbox.core.TaskStore;
 import dev.homelab.inbox.door.Ports.Brief;
@@ -215,19 +216,24 @@ public class KittDoor {
         this.streams = streams;
     }
 
+    /** Set by {@link VoiceDoor} when it is built (H-033): the voice settings are part of the client state. */
+    private volatile VoiceSettings voice;
+
+    void attachVoice(VoiceSettings voice) {
+        this.voice = voice;
+    }
+
     KittStreams streams() {
         return streams;
     }
 
     Result clientState() {
         Result r = Result.of(200, "enabled", conversation.switchOn(CLIENT), "permissions", permissions());
-        var voice = conversation.kittVoice();  // read per call: kitt hides its mic button while voice is off
-        Map<String, Object> voiceState = new LinkedHashMap<>();
-        voiceState.put("enabled", voice.enabled());
-        voiceState.put("approve", voice.approve());
-        r.body().put("voice", voiceState);
         if (streams != null) {
             r.body().put("streams", streams.open());  // open event streams of kitt, for the box's own check
+        }
+        if (voice != null) {
+            r.body().put("voice", voice.state());  // enabled and the chosen voice: kitt hides the mic when it is off
         }
         return r;
     }
@@ -268,6 +274,9 @@ public class KittDoor {
         out.put("client", client);
         out.put("kind", kind);
         out.put("text", e.get("text"));
+        if ("voice".equals(e.get("ref"))) {
+            out.put("spoken", true);  // the transcript of a voice turn (H-033)
+        }
         return out;
     }
 

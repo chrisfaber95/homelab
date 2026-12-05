@@ -442,6 +442,16 @@ public class OverviewService {
         }
     }
 
+    /** A voice setting of kitt (H-033): on unless set to off, or (for {@code dflt} false) off unless set to on. */
+    private boolean voiceOn(String name, boolean dflt) {
+        try {
+            String v = conversation.voiceSetting(name);
+            return dflt ? !"off".equals(v) : "on".equals(v);
+        } catch (ConversationDb.Unavailable e) {
+            return dflt;
+        }
+    }
+
     private List<String> clientMay(String client) {
         String text = settings.clientsJson();
         if (text == null) {
@@ -508,8 +518,8 @@ public class OverviewService {
                 "services", services,
                 "forge_link", forgeLink,
                 "switches", map("discord", discord, "discord_approvals", switchOn("discord_approvals"),
-                        "discord_on", discord, "kitt", switchOn("kitt"), "kitt_voice", switchOn("kitt_voice"),
-                        "kitt_voice_approve", switchOn("kitt_voice_approve"), "kitt_may", clientMay("kitt")),
+                        "discord_on", discord, "kitt", switchOn("kitt"), "kitt_voice", voiceOn("enabled", true),
+                        "kitt_voice_approve", voiceOn("approve", false), "kitt_may", clientMay("kitt")),
                 "usage", usage,
                 "health", map("checks", checks, "last", h.last(), "deploys", deploys, "backup", backup));
     }

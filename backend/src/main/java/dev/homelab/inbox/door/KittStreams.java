@@ -397,6 +397,24 @@ public class KittStreams {
         }
     }
 
+    /**
+     * One progress event of a voice turn (H-033) to every open chat stream, as {@code event: voice}. It goes through
+     * the same sender thread as the conversation entries, so kitt sees the transcript, the stages and the answer in the
+     * order they happened. A stream that is not ready (its snapshot is not sent yet) misses it; kitt reads the turn's
+     * outcome from the conversation then.
+     */
+    public void progress(Map<String, Object> event) {
+        for (Sub s : subs) {
+            if (s instanceof ChatSub chat) {
+                sender.execute(() -> {
+                    if (!chat.closed.get() && chat.ready) {
+                        event(chat, "voice", null, event);
+                    }
+                });
+            }
+        }
+    }
+
     /** Waits until everything queued so far has been sent (for tests). */
     public void drain() {
         try {

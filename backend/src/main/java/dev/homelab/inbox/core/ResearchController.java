@@ -94,7 +94,12 @@ public class ResearchController {
         if (request.getQueryString() != null) {
             return TaskController.notFoundPage();
         }
-        conversation.setSwitch(name, state.equals("on"));
+        boolean on = state.equals("on");
+        switch (name) {  // kitt's voice settings are the voice:* keys of kv (H-033, VoiceSettings); the rest are switch:* keys
+            case "kitt_voice" -> conversation.setVoiceSetting("enabled", on ? "on" : "off");
+            case "kitt_voice_approve" -> conversation.setVoiceSetting("approve", on ? "on" : "off");
+            default -> conversation.setSwitch(name, on);
+        }
         org.apache.commons.logging.LogFactory.getLog(ResearchController.class)
                 .info("switch " + name + " " + state + " by " + TaskController.who(request));
         return TaskController.redirect(name.startsWith("kitt") ? "/#kitt" : "/#discord");

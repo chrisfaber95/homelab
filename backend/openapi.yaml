@@ -650,7 +650,7 @@ paths:
       x-access: page
       x-machine: true
       description: |
-        Form field `voice`: an id from `GET /api/voice`. Stored in `kv` (`kitt:voice`) and used by the next voice turn; no restart.
+        Form field `voice`: an id from `GET /api/voice`. Stored in `kv` (`voice:voice`) and used by the next voice turn; no restart.
         400 for an id that is not an English voice of the service, 502 while the voice service is down. Answers like `GET /api/voice`.
       parameters:
         - {$ref: "#/components/parameters/Origin"}
@@ -1195,8 +1195,8 @@ paths:
       x-access: page
       description: |
         Stores `switch:<name>` in the `kv` table and logs `switch <name> <state> by <device>`. 303 to `/#kitt` for the
-        kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`), `/#discord` for the others. `kitt_voice` is on unless turned off;
-        `kitt_voice_approve` is off until turned on (H-033).
+        kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
+        voice is on unless turned off, approving by voice is off until turned on.
       parameters:
         - {name: switch, in: path, required: true, schema: {type: string, enum: [discord, discord_approvals, kitt, kitt_voice, kitt_voice_approve]}}
         - {name: state, in: path, required: true, schema: {type: string, enum: ["on", "off"]}}
@@ -1468,11 +1468,11 @@ paths:
                   enabled: {type: boolean}
                   voice:
                     type: object
-                    required: [enabled, approve]
-                    description: "Read on every call (H-033). kitt hides its mic button while `enabled` is false; `approve` is false while voice is off."
+                    required: [enabled, voice]
+                    description: "Read on every call (H-033). kitt hides its mic button while `enabled` is false."
                     properties:
                       enabled: {type: boolean, description: "the kitt switch and kitt's voice switch are both on"}
-                      approve: {type: boolean, description: "approve by voice is on (off by default)"}
+                      voice: {type: string, nullable: true, description: "the chosen voice id, null for the voice service's default"}
                   permissions:
                     type: object
                     required: [chat, jobs, approvals, usage, logs]

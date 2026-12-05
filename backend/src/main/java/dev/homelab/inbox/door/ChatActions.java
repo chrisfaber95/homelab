@@ -333,6 +333,11 @@ public class ChatActions {
      * checked again now, so turning approvals off between the steps stops it.
      */
     public Result approvalConfirm(String client, String token) {
+        return approvalConfirm(client, token, false);
+    }
+
+    /** As above; {@code byVoice} (H-033: only kitt, only plain "build") is said in the commit, the note and the ntfy. */
+    public Result approvalConfirm(String client, String token, boolean byVoice) {
         if (!conversation.allowed(client, "approve")) {
             return refused(client, "approve");
         }
@@ -380,15 +385,19 @@ public class ChatActions {
             if (b == null || !b.status().equals("draft")) {
                 throw new IllegalStateException(bid + " is no longer a draft brief");
             }
-            tid = briefs.startBuild(bid, unattended, "Chris", client);
+            tid = briefs.startBuild(bid, unattended, "Chris", client, byVoice);
         } catch (RuntimeException e) {
             setApproval(row.token(), "UPDATE approvals SET status='failed' WHERE token=?", null);
             LOG.warn("chat: approval of {} by {} failed: {}", bid, client, e.getMessage());
             return Result.error(409, String.valueOf(e.getMessage()));
         }
         setApproval(row.token(), "UPDATE approvals SET task_id=? WHERE token=?", tid);
-        String what = "Approved " + bid + " from " + Texts.capitalize(client) + " and started the build"
+        String what = "Approved " + bid + " from " + Texts.capitalize(client) + (byVoice ? " by voice" : "")
+                + " and started the build"
                 + (unattended ? " without me" : "");
+        if (byVoice) {
+            LOG.info("chat: {} approved by voice from {} (build #{})", bid, client, tid);
+        }
         notes.note("chris", client, "approval", what, pageUrl(tid), "brief:" + bid);
         notifier.notify(what, "Build #" + tid, pageUrl(tid)); // an approval is never silent
         return Result.of(200, "task", tid, "url", pageUrl(tid), "brief", bid, "mode", row.mode());

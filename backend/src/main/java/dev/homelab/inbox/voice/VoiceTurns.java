@@ -31,11 +31,14 @@ import org.slf4j.LoggerFactory;
  * <li>speech that was not understood is said so (spoken) and nothing else happens;</li>
  * <li>otherwise the transcript is written to the conversation, marked as spoken ({@code ref = "voice"}), and
  *     routed. If an approval is waiting for a spoken answer, this upload is that answer;</li>
- * <li>"approve H-033" (a strict imperative, never a model's reading) is the approval by voice: with its own setting off,
- *     kitt says so and nothing changes; with it on, kitt reads back the id and title and waits 30 seconds for a spoken
- *     yes. Only a yes approves, as plain "Approve &amp; build". Anything else or silence cancels;</li>
- * <li>anything else is read by the local model for a home command first (the same {@link ChatActions#plainMessage}
- *     as typed chat, H-019) and carried out; a message that is not one goes to Claude as text ({@link VoiceAnswerer}).</li>
+ * <li>the local model reads it for a home command first (the same {@link ChatActions#plainMessage} as typed chat, H-019)
+ *     and carries it out; a message that is not one goes to Claude as text ({@link VoiceAnswerer}), approval requests
+ *     and status included;</li>
+ * <li>when Claude reads the transcript as "approve H-033" it answers {@code APPROVE H-033}. The backend accepts that only if
+ *     its own strict parser ({@link #approvalCommand}) finds the same brief in the words, so a question or a made-up id
+ *     starts nothing. Then: with its own setting off, kitt says so and nothing changes; with it on, kitt reads back the id
+ *     and title and waits 30 seconds for a spoken yes. Only a yes approves, as plain "Approve &amp; build". Anything else or
+ *     silence cancels;</li>
  * </ol>
  * The answer is written to the conversation as text and then spoken sentence by sentence: the first sentence is made and
  * announced before the others are. Progress goes to kitt as {@code voice} events on its chat stream; see {@link #emit}.
@@ -50,6 +53,8 @@ public class VoiceTurns {
     static final String NOT_UNDERSTOOD = "Sorry, I did not catch that.";
     static final String NO_ANSWER = "Sorry, I could not get an answer just now.";
     private static final Pattern APPROVE = Pattern.compile("^(?:please )?approve(?: and build)?(?: brief)?(?: number)? ([a-z])(?: ?-?)(.*)$");
+    /** Claude's one-line answer when the transcript asks to approve a brief ({@link ClaudeVoiceAnswerer#SYSTEM}). */
+    private static final Pattern APPROVE_REQUEST = Pattern.compile("APPROVE ([A-Z]-[0-9]{3,4})");
     private static final Map<String, String> DIGITS = Map.ofEntries(Map.entry("zero", "0"), Map.entry("oh", "0"),
             Map.entry("one", "1"), Map.entry("two", "2"), Map.entry("three", "3"), Map.entry("four", "4"),
             Map.entry("five", "5"), Map.entry("six", "6"), Map.entry("seven", "7"), Map.entry("eight", "8"),
@@ -158,10 +163,6 @@ public class VoiceTurns {
         String text = t.text();
         emit(turn, "heard", "text", text);
         conversation.append("chris", CLIENT, "question", text, null, "voice");
-        String brief = approvalCommand(text);
-        if (brief != null) {
-            return approve(turn, brief);
-        }
         emit(turn, "thinking");
         HomeIntent.Outcome home = chat.plainMessage(CLIENT, text);  // the local model reads it first, as for typed chat
         if (home.handled()) {
@@ -170,6 +171,16 @@ public class VoiceTurns {
             return "home";
         }
         String answer = answerer.answer(text);
+        Matcher request = answer == null ? null : APPROVE_REQUEST.matcher(answer.strip());
+        if (request != null && request.matches()) {
+            // Claude read this as a request to approve. It only names the brief: the backend checks that the words really
+            // were an approval command naming that brief, and the read-back and a spoken yes still follow.
+            if (request.group(1).equals(approvalCommand(text))) {
+                return approve(turn, request.group(1));
+            }
+            reply(turn, "I did not take that as a request to approve a brief. Nothing was changed.", null);
+            return "answered";
+        }
         reply(turn, answer == null ? NO_ANSWER : answer, null);
         return answer == null ? "failed" : "answered";
     }

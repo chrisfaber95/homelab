@@ -166,6 +166,13 @@ class VoiceTurnTest {
 
     // --- helpers ----------------------------------------------------------------------------------------------------
 
+    /** "approve H-016": the local model says none, Claude reads it as an approval order. */
+    void sayApprove() {
+        modelAnswers.put("approve H-016", "{\"result\":\"none\"}");
+        claudeAnswer = "APPROVE H-016";
+        say("approve H-016");
+    }
+
     Result say(String phrase) {
         return turns.accept(phrase.getBytes(StandardCharsets.UTF_8), "audio/webm");
     }
@@ -307,6 +314,11 @@ class VoiceTurnTest {
                 settle(step);
                 assertThat(say(step.get("say").asString()).status()).as(label).isEqualTo(202);
                 assertThat(outcome()).as(label).isEqualTo(step.get("outcome").asString());
+                if (step.get("say").asString().toLowerCase().startsWith("approve")) {
+                    // the approval request goes to Claude as text, with the drafts waiting in its notes
+                    assertThat(claudePrompts.get(claudePrompts.size() - 1)).as(label)
+                            .startsWith("Chris asked: " + step.get("say").asString() + "\n").contains("H-016 Chat");
+                }
                 if (step.has("answerHas")) {
                     assertThat(answerText()).as(label).contains(step.get("answerHas").asString());
                 }
@@ -345,8 +357,6 @@ class VoiceTurnTest {
             if (expect.has("calls")) {
                 assertThat(homeCalls).as(id + " home calls").isEmpty();
             }
-            assertThat(claudePrompts).as(id + ": approvals are done by the backend, not by Claude").hasSize(
-                    id.equals("approve-no-answer-in-30-seconds") ? 1 : 0);
             tearDown();
         }
     }
@@ -354,7 +364,7 @@ class VoiceTurnTest {
     @Test
     void aVoiceApprovalIsLoggedInTheConversationAsApprovedByVoice() throws Exception {
         settings.setApproveByVoice(true);
-        say("approve H-016");
+        sayApprove();
         say("yes");
         Map<String, Object> approval = entries().stream().filter(e -> "approval".equals(e.get("kind"))).findFirst().orElseThrow();
         assertThat(approval.get("text").toString()).isEqualTo("Approved H-016 from Kitt by voice and started the build");
@@ -366,14 +376,14 @@ class VoiceTurnTest {
 
     @Test
     void theApproveSettingIsReadOnEveryTurnWithoutARestart() {
-        say("approve H-016");
+        sayApprove();
         assertThat(outcome()).isEqualTo("approval_off");
         settings.setApproveByVoice(true);
-        say("approve H-016");
+        sayApprove();
         assertThat(outcome()).isEqualTo("approval_read_back");
         say("no");
         settings.setApproveByVoice(false);
-        say("approve H-016");
+        sayApprove();
         assertThat(outcome()).isEqualTo("approval_off");
         assertThat(f.briefs.commits).isEmpty();
     }
@@ -381,7 +391,7 @@ class VoiceTurnTest {
     @Test
     void theReadBackSaysTheIdAndTheTitleAndTheTurnTellsKittToWait() {
         settings.setApproveByVoice(true);
-        say("approve H-016");
+        sayApprove();
         Map<String, Object> confirming = last("confirming");
         assertThat(confirming).containsEntry("brief", "H-016").containsEntry("title", "Chat").containsEntry("expires_in", 30);
         assertThat(answerText()).startsWith("Approve and build H-016, Chat? Say yes to confirm.");
@@ -392,7 +402,7 @@ class VoiceTurnTest {
     void anApprovalNeedsKittsOwnApprovePermissionToo() throws Exception {
         f.setClients("{\"clients\": {\"kitt\": {\"permissions\": [\"read\",\"write\",\"ask\"], \"home\": true}}}");
         settings.setApproveByVoice(true);
-        say("approve H-016");
+        sayApprove();
         assertThat(outcome()).isEqualTo("approval_refused");
         assertThat(turns.waitingForAnswer()).isFalse();
         assertThat(f.briefs.commits).isEmpty();
@@ -406,9 +416,11 @@ class VoiceTurnTest {
         for (String phrase : List.of("should I approve H-016", "what happens if I approve H-016", "I would not approve H-016",
                 "approve", "approve it", "don't approve H-016", "approve the lights brief")) {
             modelAnswers.put(phrase, "{\"result\":\"none\"}");
+            claudeAnswer = "APPROVE H-016";  // even if Claude misreads it as an order, the backend's own check says no
             say(phrase);
             assertThat(turns.waitingForAnswer()).as(phrase).isFalse();
             assertThat(outcome()).as(phrase).isEqualTo("answered");
+            assertThat(answerText()).as(phrase).startsWith("I did not take that as a request to approve");
         }
         assertThat(f.briefs.commits).isEmpty();
     }

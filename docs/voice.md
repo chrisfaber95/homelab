@@ -119,16 +119,17 @@ A turn:
 3. The transcript is written to the conversation (author `chris`, client `kitt`, kind `question`, `ref = "voice"`; kitt's
    entries carry `"spoken": true`, Discord shows it like any message). The answer is written after it as kind `answer`.
 4. Routing:
-   - **"approve H-033"** (a strict imperative: `approve [and build] [brief] <letter><digits>`, also "approve H zero three
-     three"; a question like "should I approve H-033?" never matches) is the approval below. The backend decides this, not a
-     model's reading: approvals stay explicit (`chat-clients`). This is the one place where a spoken request does not go to
-     Claude.
-   - Anything else is read by the local model first, exactly like typed chat (`ChatActions.plainMessage`, H-019): a home
+   - Every transcript is read by the local model first, exactly like typed chat (`ChatActions.plainMessage`, H-019): a home
      command is carried out and the reply says what was done to which items (or asks which one, changing nothing).
    - If it is not a home command it goes to Claude as text (`ClaudeVoiceAnswerer`). Claude runs without tools (the router's
      `route` runner); its prompt holds the transcript, the monitor's health checks, the running/waiting tasks, the draft
      briefs waiting for approval and the private search's answer. Audio never reaches it. Voice runs use ids from
-     `r900000` up in `share/` so they never meet a router run. Claude changes nothing.
+     `r900000` up in `share/` so they never meet a router run. Claude changes nothing itself.
+   - **Approval requests go to Claude too.** When Chris orders "approve H-033" (not a question about approving), Claude
+     answers exactly `APPROVE H-033`. The backend accepts that only if its own strict parser (`approve [and build] [brief]
+     <letter><digits>`, also "approve H zero three three") finds the same brief in the words, so a misreading, a question or
+     a made-up id starts nothing ("I did not take that as a request to approve a brief. Nothing was changed."). A model's
+     words alone never start an approval; the rails below always follow.
 5. Speech: the answer is cut into sentences and each is made with `/v1/speak` and announced before the next is made, so a long
    answer starts at its first sentence. The chosen voice is read on every turn. Typed questions never speak.
 

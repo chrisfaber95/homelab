@@ -1099,6 +1099,169 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * kitt's voice settings and the English voices (voices proxied from VOICE_URL/v1/voices)
+         * @description The voice section of the homelab page (H-033). `voices` lists only English voices (language `en*`), each with a
+         *     `sample_url` on this server. `voice` is the chosen voice id, or the voice service's default while none is chosen (or
+         *     the chosen one is gone). With the voice service down this is still 200, with `reachable: false`, `error` and no voices.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The settings and the voices. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["VoiceState"];
+                    };
+                };
+                403: components["responses"]["ApiForbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/{id}/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A sample of one voice (audio/wav, from VOICE_URL/v1/voices/<id>/sample) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The voice saying a fixed line. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "audio/wav": string;
+                    };
+                };
+                403: components["responses"]["ApiForbidden"];
+                /** @description Unknown voice. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The voice service is not reachable. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose the voice kitt speaks with
+         * @description Form field `voice`: an id from `GET /api/voice`. Stored in `kv` (`voice:voice`) and used by the next voice turn; no restart.
+         *     400 for an id that is not an English voice of the service, 502 while the voice service is down. Answers like `GET /api/voice`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
+                    Origin: components["parameters"]["Origin"];
+                    /** @description Mutating /api/* only: the value of `GET /api/session`; missing or wrong gives 403 `{"error": ...}`. */
+                    "X-CSRF-Token": components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: components["requestBodies"]["ApiForm"];
+            responses: {
+                /** @description The settings after the choice. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["VoiceState"];
+                    };
+                };
+                /** @description Unknown voice. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["ApiForbiddenCsrf"];
+                /** @description The voice service is not reachable. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/search/filters": {
         parameters: {
             query?: never;
@@ -2568,9 +2731,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Switch Discord, Discord approvals or kitt on or off
+         * Switch Discord, Discord approvals, kitt, kitt's voice or approving by voice on or off
          * @description Stores `switch:<name>` in the `kv` table and logs `switch <name> <state> by <device>`. 303 to `/#kitt` for the
-         *     kitt switch, `/#discord` for the others.
+         *     kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
+         *     voice is on unless turned off, approving by voice is off until turned on.
          */
         post: {
             parameters: {
@@ -2580,7 +2744,7 @@ export interface paths {
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
-                    switch: "discord" | "discord_approvals" | "kitt";
+                    switch: "discord" | "discord_approvals" | "kitt" | "kitt_voice" | "kitt_voice_approve";
                     state: "on" | "off";
                 };
                 cookie?: never;
@@ -3099,6 +3263,13 @@ export interface paths {
                     content: {
                         "application/json; charset=utf-8": {
                             enabled: boolean;
+                            /** @description Read on every call (H-033). kitt hides its mic button while `enabled` is false. */
+                            voice: {
+                                /** @description the kitt switch and kitt's voice switch are both on */
+                                enabled: boolean;
+                                /** @description the chosen voice id, null for the voice service's default */
+                                voice: string | null;
+                            };
                             permissions: {
                                 /** @description read, write, ask */
                                 chat: boolean;
@@ -3976,6 +4147,10 @@ export interface components {
                 /** @description Discord is on (the page's 'Discord is off' note shows when false) */
                 discord_on: boolean;
                 kitt: boolean;
+                /** @description kitt's voice (the mic button); on unless turned off */
+                kitt_voice: boolean;
+                /** @description approving by voice from kitt; off until turned on */
+                kitt_voice_approve: boolean;
                 /** @description kitt's permissions, sorted */
                 kitt_may: string[];
             };
@@ -4179,6 +4354,23 @@ export interface components {
             lines: components["schemas"]["LogLine"][];
             next: number;
             done: boolean;
+        };
+        VoiceState: {
+            /** @description kitt's voice switch */
+            enabled: boolean;
+            /** @description the approve-by-voice switch */
+            approve: boolean;
+            reachable: boolean;
+            error?: string;
+            /** @description the voice in use */
+            voice: string;
+            voices: {
+                id: string;
+                name: string;
+                language: string;
+                description: string;
+                sample_url: string;
+            }[];
         };
         ForgeState: {
             running: boolean;

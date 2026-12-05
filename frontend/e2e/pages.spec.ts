@@ -7,7 +7,7 @@ import { API, LOG, NOW } from "./fixtures";
 
 // `heading` is the expected h1 (a string is an exact name, a RegExp a match).
 const PAGES: { name: string; path: string; heading: string | RegExp; sections?: string[] }[] = [
-  { name: "overview", path: "/", heading: /\S/, sections: ["Jobs", "Services", "Health", "Home"] },
+  { name: "overview", path: "/", heading: /\S/, sections: ["Jobs", "Services", "Health", "Home", "Kitt voice"] },
   { name: "jobs", path: "/jobs", heading: "Jobs" },
   { name: "tasks", path: "/taken", heading: "Tasks" },
   { name: "briefs", path: "/briefs", heading: "Briefs" },
@@ -70,3 +70,21 @@ for (const { name, path, heading, sections } of PAGES) {
     expect(assets.some((a) => a.type === "stylesheet"), "the page loaded a stylesheet").toBe(true);
   });
 }
+
+test("the Kitt voice section has both switches and at least 3 voices with a sample", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  await mockApi(page);
+  const chosen: string[] = [];
+  await page.route("**/api/voice/choose", async (route) => {
+    chosen.push(route.request().postData() ?? "");
+    await route.fulfill({ json: { ...(API["/api/voice"] as object), voice: "en_GB-alan-medium" } });
+  });
+  await page.goto("/");
+  const section = page.locator("#kitt-voice");
+  await expect(section.locator("#switch-kitt_voice")).toHaveText("On");
+  await expect(section.locator("#switch-kitt_voice_approve")).toHaveText("Off");
+  await expect(section.getByRole("button", { name: /Play a sample of/ })).toHaveCount(3);
+  await section.getByRole("radio").nth(2).check();
+  await expect.poll(() => chosen.length).toBe(1);
+  expect(chosen[0]).toContain("voice=en_GB-alan-medium");
+});

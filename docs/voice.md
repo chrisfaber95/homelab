@@ -156,8 +156,7 @@ Stored in the inbox database table `kv` (`ConversationStore.voiceSetting`), read
 | `voice:approve` | approving by voice | off |
 | `voice:voice` | chosen Piper voice id; empty = the voice service's default | empty |
 
-The homelab page's switches and voice picker are another task of H-033; they must write these keys (`VoiceSettings.setEnabled`,
-`setApproveByVoice`, `setVoice`).
+The Kitt voice section of the homelab page (below) writes these keys.
 
 ### Progress events
 
@@ -189,3 +188,26 @@ briefs, status, unclear clips) and the approval dialogs (switch off, yes, other 
 recogniser returned for the recorded phrase (the clip's audio is not stored: audio is never kept); `model` is what the local
 model answered. `VoiceTurnTest` runs them through the real turn (fakes only for the voice service, local model, Home Assistant,
 Claude, search and ntfy). Add a phrase there when a case is found.
+
+## On the homelab page: the Kitt voice section (H-033)
+
+The section **Kitt voice** on the overview (`#kitt-voice`, next to Kitt) controls the settings a voice turn reads. They are read
+fresh on every turn and every call of kitt's `GET /api/clients/kitt`, so a change needs no restart of any service.
+
+| Setting | Stored as | Default | Effect |
+|---|---|---|---|
+| **Voice** | `kv` `voice:enabled` | on | off: `voice.enabled` is false for kitt, which hides its mic button; uploads are refused. Off also while the Kitt switch is off |
+| **Approve by voice** | `kv` `voice:approve` | **off** | off: kitt says approvals by voice are off and nothing changes. Only counts while Voice is on |
+| **Voice** picker | `kv` `voice:voice` | the service's `default_voice` | the Piper voice id the turn passes as `voice` to `/v1/speak` |
+
+The switches post to `/discord/kitt_voice/(on|off)` and `/discord/kitt_voice_approve/(on|off)` (the page's ordinary switch
+forms; the route maps them to `VoiceSettings`' `voice:enabled` and `voice:approve`). The picker is `frontend/src/pages/voice.ts`:
+
+- `GET /api/voice`: the English voices (language `en*`, so at least the four above) from the voice service, each with a sample
+  URL, the chosen voice and both switches. With the voice service down it answers `reachable: false` and the page says so.
+- `GET /api/voice/<id>/sample`: the sample (`audio/wav`) through the inbox, so the browser never talks to the voice service.
+  A "Play sample" button sits by every voice.
+- `POST /api/voice/choose` (`voice=<id>`): stores the choice. An id that is not on the list is a 400. Choosing is the radio button.
+
+The backend's address for the service is `VOICE_URL` in `config/inbox.conf` (loopback). The voice turn reads the same keys through
+`VoiceSettings` on every turn. Voice in Discord or on the homelab page itself is out of scope.

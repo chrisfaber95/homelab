@@ -26,6 +26,11 @@ public class VoiceSettings {
         return store.switchOn("kitt") && !"off".equals(store.voiceSetting("enabled"));
     }
 
+    /** Kitt's own voice switch alone (what the page's Voice switch shows), without the kitt switch. */
+    public boolean voiceEnabled() {
+        return !"off".equals(store.voiceSetting("enabled"));
+    }
+
     public boolean approveByVoice() {
         return "on".equals(store.voiceSetting("approve"));
     }

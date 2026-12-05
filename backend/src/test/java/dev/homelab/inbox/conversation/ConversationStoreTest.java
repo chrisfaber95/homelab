@@ -272,4 +272,28 @@ class ConversationStoreTest {
                 HttpResponse.BodyHandlers.ofString());
         assertThat(naked.statusCode()).isEqualTo(403);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    dev.homelab.inbox.voice.VoiceSettings voice;
+
+    @Test
+    @Order(9)
+    void kittsVoiceSettingsAreReadFreshAndApprovingByVoiceIsOffByDefault() throws Exception {
+        switchTo("kitt", true);
+        assertThat(voice.enabled()).as("voice is on unless turned off").isTrue();
+        assertThat(voice.approveByVoice()).as("approve by voice is off by default").isFalse();
+        assertThat(voice.voice()).isNull();
+        voice.setApproveByVoice(true);  // no restart: the next read sees it
+        assertThat(voice.approveByVoice()).isTrue();
+        voice.setVoice("en_GB-alan-medium");
+        assertThat(voice.voice()).isEqualTo("en_GB-alan-medium");
+        voice.setEnabled(false);
+        assertThat(voice.enabled()).isFalse();
+        voice.setEnabled(true);
+        switchTo("kitt", false);  // kitt itself off: no voice either
+        assertThat(voice.enabled()).isFalse();
+        switchTo("kitt", true);
+        voice.setApproveByVoice(false);
+        assertThat(voice.approveByVoice()).isFalse();
+    }
 }

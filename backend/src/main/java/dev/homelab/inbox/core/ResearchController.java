@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The research, agent and Discord-switch routes of {@code server.py} (H-028 W3b): {@code GET /research},
  * {@code GET /api/research}, {@code POST /research/ask}, {@code POST /agents/{name}/on} and
- * {@code POST /discord/(discord|discord_approvals|kitt)/(on|off)}. Same paths, status codes, bodies and Dutch texts as
+ * {@code POST /discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve)/(on|off)}. Same paths, status codes, bodies and Dutch texts as
  * Python. Like {@link TaskController}, the owner, Origin and CSRF checks are the front door's, not this class's. A
  * research question starts Claude through {@link JobEngine}, so in shadow nothing runs.
  */
@@ -89,15 +89,20 @@ public class ResearchController {
     }
 
     /** A switch of the conversation store; 303 back to the page's Discord or kitt card. */
-    @PostMapping("/discord/{name:discord|discord_approvals|kitt}/{state:on|off}")
+    @PostMapping("/discord/{name:discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve}/{state:on|off}")
     public ResponseEntity<String> discord(@PathVariable String name, @PathVariable String state, HttpServletRequest request) {
         if (request.getQueryString() != null) {
             return TaskController.notFoundPage();
         }
-        conversation.setSwitch(name, state.equals("on"));
+        boolean on = state.equals("on");
+        switch (name) {  // kitt's voice settings are the voice:* keys of kv (H-033, VoiceSettings); the rest are switch:* keys
+            case "kitt_voice" -> conversation.setVoiceSetting("enabled", on ? "on" : "off");
+            case "kitt_voice_approve" -> conversation.setVoiceSetting("approve", on ? "on" : "off");
+            default -> conversation.setSwitch(name, on);
+        }
         org.apache.commons.logging.LogFactory.getLog(ResearchController.class)
                 .info("switch " + name + " " + state + " by " + TaskController.who(request));
-        return TaskController.redirect(name.equals("kitt") ? "/#kitt" : "/#discord");
+        return TaskController.redirect(name.startsWith("kitt") ? "/#kitt" : "/#discord");
     }
 
     @ExceptionHandler(Exception.class)

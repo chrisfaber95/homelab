@@ -126,9 +126,38 @@ Cleanup: when the client disconnects (or a write fails, found at the latest by t
 Home listener and, when it was the last one, the Home Assistant websocket are freed. `GET /api/clients/kitt` reports
 `streams`, the number of open kitt streams, and the journal logs `kitt stream <kind> opened|closed (<n> open)`.
 
-The streams are not closed by the box before the gate's limit: the gate's 300 s request timeout (`KittGate`) only
-covers waiting for the response headers, which a stream sends at once, so a stream runs until the client or the adapter
-closes it. If a deployment in between did cut streams, the reconnect is lossless thanks to the snapshot on connect.
+### Through the gate
+
+The gate (`KittGate`) is a plain relay, not a buffering reverse proxy, so streams need no extra setting on the box; there is
+no nginx or Caddy in front of it and no `tailscale serve`. What it does for `text/event-stream`:
+
+- It forwards the response body in 8 KiB reads and flushes after every read, so a frame reaches the browser as soon as the
+  adapter writes it (a gate test checks that a frame written after a quiet gap still arrives).
+- It sets `Connection: close` and sends no `Content-Length`, so the body is streamed until either side closes.
+- **Time limits:** the gate has no limit on how long a connection stays open. Its only timeout is `HEADERS_TIMEOUT`, 300 s
+  for kitt to answer with its response headers; a stream sends its headers at once, so the timeout never applies to a quiet
+  stream. The JDK HTTP server in the gate has no request or response time limit configured, and the adapter's `heartbeat`
+  comment (every 10 s) keeps any other hop in between busy. A stream with only heartbeats therefore stays open for at
+  least 10 minutes and keeps delivering afterwards.
+- When the browser leaves, the gate notices at the next write (at the latest the next heartbeat, 10 s) and closes its
+  connection to kitt, which closes the stream on the box.
+- If kitt or the inbox restarts, the open streams end. The kitt app reconnects with backoff and the first event of the new
+  stream is a `snapshot`, so nothing is lost.
+
+There is nothing to change in `config/repos.conf` (the `kitt` `service` line), `deploy/kitt.service` (no new variable,
+port or state directory) or `config/services.conf` (`http://homelab:8121`, the gate); streams use the same address and port
+as every other kitt call, and `bin/homelab-exposure` still sees the same listeners.
+
+### How many streams are open
+
+- From kitt's door: `GET /api/clients/kitt` returns `streams`, the number of open kitt streams (it needs the door's
+  identity, so it is the call the app itself makes).
+- In the inbox journal (root or a user in `adm`): `journalctl -u homelab-inbox-backend | grep 'kitt stream'`; each line
+  ends with the count, for example `kitt stream home closed (2 open)`.
+- Open connections on the gate, from the box (the gate sends `Connection: close`, so almost every long connection is a
+  stream): `ss -Htn state established '( sport = :8121 )' | wc -l`. Adapter side: the same with `sport = :8122`.
+
+After closing a kitt screen in the browser the count goes down within 10 s (the next heartbeat).
 
 ## After a rebuild
 

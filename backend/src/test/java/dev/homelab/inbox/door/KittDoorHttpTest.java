@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  * have their own tests ({@link KittDoorTest}).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-        properties = {"backend.secret=test-secret", "inbox.front-door.enabled=true"})
+        properties = {"backend.secret=test-secret", "inbox.front-door.enabled=true", "push.keep-alive-seconds=1"})
 class KittDoorHttpTest {
 
     static final Path DIR;
@@ -231,5 +231,77 @@ class KittDoorHttpTest {
         MockFilterChain chain = new MockFilterChain();
         filter.doFilter(in, new MockHttpServletResponse(), chain);
         assertThat(chain.getRequest()).isNotNull();
+    }
+
+    // --- the streams (H-032) ---------------------------------------------------------------------------------------
+
+    @Autowired
+    ConversationStore store;
+
+    int openStreams() throws Exception {
+        return json.readTree(get("/api/clients/kitt", "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER).body())
+                .path("streams").asInt(-1);
+    }
+
+    HttpResponse<java.io.InputStream> stream(String path, String... headers) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET();
+        for (int i = 0; i < headers.length; i += 2) {
+            b.header(headers[i], headers[i + 1]);
+        }
+        return HttpClient.newHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+    }
+
+    static String readEvent(java.io.BufferedReader in) throws IOException {
+        StringBuilder b = new StringBuilder();
+        String line;
+        while ((line = in.readLine()) != null) {
+            if (line.isEmpty()) {
+                return b.toString();
+            }
+            b.append(line).append('\n');
+        }
+        return null;
+    }
+
+    @Test
+    void theStreamsRefuseWhatTheOtherKittRoutesRefuse() throws Exception {
+        for (String path : new String[] {"/api/home/stream", "/api/chat/stream", "/api/logs/stream"}) {
+            HttpResponse<String> noLogin = get(path, "X-Homelab-Client", "kitt");
+            assertThat(noLogin.statusCode()).as(path).isEqualTo(403);
+            assertThat(noLogin.headers().firstValue("Content-Type").orElse("")).doesNotContain("event-stream");
+            assertThat(get(path, "X-Homelab-Client", "kitt", "Tailscale-User-Login", "x@y").statusCode()).as(path).isEqualTo(403);
+            assertThat(get(path, "X-Homelab-Client", "other", "Tailscale-User-Login", OWNER).statusCode()).as(path).isEqualTo(403);
+            account(ownUid() + 1);
+            assertThat(get(path, "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER).statusCode()).as(path).isEqualTo(403);
+            account(ownUid());
+        }
+        assertThat(openStreams()).isZero();
+    }
+
+    @Test
+    void aChatStreamStartsWithTheSnapshotDeliversAMessageAndIsFreedWhenTheClientCloses() throws Exception {
+        int before = openStreams();
+        HttpResponse<java.io.InputStream> r = stream("/api/chat/stream", "X-Homelab-Client", "kitt",
+                "Tailscale-User-Login", OWNER);
+        assertThat(r.statusCode()).isEqualTo(200);
+        assertThat(r.headers().firstValue("Content-Type").orElse("")).startsWith("text/event-stream");
+        java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(r.body()));
+        assertThat(readEvent(in)).isEqualTo("retry: 3000\n");
+        assertThat(readEvent(in)).startsWith("event: snapshot\ndata: ").contains("\"entries\"");
+        assertThat(openStreams()).isEqualTo(before + 1);
+
+        store.append("chris", "discord", "question", "hello from Discord", null, null);
+        String update = readEvent(in);
+        while (update != null && update.startsWith(":")) {
+            update = readEvent(in);  // a heartbeat may come first
+        }
+        assertThat(update).startsWith("event: update\nid: ").contains("hello from Discord");
+
+        in.close();  // the browser closes the screen
+        long end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (openStreams() > before && System.nanoTime() < end) {
+            Thread.sleep(100);
+        }
+        assertThat(openStreams()).isEqualTo(before);
     }
 }

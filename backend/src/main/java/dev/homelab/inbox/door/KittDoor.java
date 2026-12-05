@@ -5,6 +5,7 @@ import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.Task;
 import dev.homelab.inbox.home.HomeIntent;
+import dev.homelab.inbox.home.HomeService;
 import dev.homelab.inbox.core.TaskStore;
 import dev.homelab.inbox.door.Ports.Brief;
 import dev.homelab.inbox.door.Ports.Briefs;
@@ -94,11 +95,22 @@ public class KittDoor {
     private final Clock clock;
     private final DoorSettings settings;
     private final JsonMapper json;
+    private final HomeService home;
 
     public KittDoor(ChatActions chat, ConversationStore conversation, Clients clients, ConversationNotes notes,
                     TaskStore tasks, Briefs briefs, JobsPort jobs, Search search, Health health,
                     Logs logs, OwnerCheck owner, Peers peers, Executor background, Clock clock, DoorSettings settings,
                     JsonMapper json) {
+        this(chat, conversation, clients, notes, tasks, briefs, jobs, search, health, logs, owner, peers, background,
+                clock, settings, json, null);
+    }
+
+    /** {@code home} is the H-019 home service; without it the {@code /api/home/*} routes are not answered. */
+    public KittDoor(ChatActions chat, ConversationStore conversation, Clients clients, ConversationNotes notes,
+                    TaskStore tasks, Briefs briefs, JobsPort jobs, Search search, Health health,
+                    Logs logs, OwnerCheck owner, Peers peers, Executor background, Clock clock, DoorSettings settings,
+                    JsonMapper json, HomeService home) {
+        this.home = home;
         this.chat = chat;
         this.conversation = conversation;
         this.clients = clients;
@@ -601,6 +613,36 @@ public class KittDoor {
         if (path.equals("/api/health") && get) {
             return healthChecks();
         }
+        if (home != null && path.startsWith("/api/home/")) {
+            return homeRoute(path, get, post, body);
+        }
         return null;
+    }
+
+    /**
+     * Home through the door (H-019, H-032). Every call is made as client {@code kitt}: a {@code client} in the query or
+     * body is ignored. The home service decides: state is returned with the switch off (marked {@code home_control:
+     * false}), an action is refused then, and an action on an unticked item is refused and logged as from kitt. The
+     * ticks are the home service's own stored choice, the one the homelab page uses.
+     */
+    private Result homeRoute(String path, boolean get, boolean post, JsonNode body) {
+        if (path.equals("/api/home/state") && get) {
+            return homeResult(home.state(CLIENT));
+        }
+        if (path.equals("/api/home/items") && get) {
+            return homeResult(home.items(CLIENT));
+        }
+        if (path.equals("/api/home/pick") && post) {
+            return homeResult(home.pick(CLIENT, str(body, "item"), body.path("shown").asBoolean(false),
+                    body.path("card").asBoolean(false)));
+        }
+        if (path.equals("/api/home/action") && post) {
+            return homeResult(home.act(CLIENT, str(body, "item"), str(body, "action"), body));
+        }
+        return null;
+    }
+
+    private static Result homeResult(HomeService.Result r) {
+        return new Result(r.status(), r.body());
     }
 }

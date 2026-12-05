@@ -95,6 +95,45 @@ class KittGateTest {
     }
 
     @Test
+    void anEventStreamIsPassedOnAsItArrivesAndStaysOpenWhileQuiet() throws Exception {
+        java.util.concurrent.CountDownLatch firstRead = new java.util.concurrent.CountDownLatch(1);
+        HttpServer slow = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        slow.createContext("/", x -> {
+            x.getResponseHeaders().set("Content-Type", "text/event-stream");
+            x.sendResponseHeaders(200, 0);
+            var out = x.getResponseBody();
+            out.write("retry: 3000\n\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            try {
+                // the second frame is only written after the client has seen the first: nothing is buffered, and the
+                // quiet gap in between does not close the stream
+                firstRead.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                Thread.sleep(1500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            out.write(": keep-alive\n\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            x.close();
+        });
+        slow.start();
+        KittGate g = new KittGate(owner, "http://127.0.0.1:" + slow.getAddress().getPort(), false);
+        try {
+            int p = g.listen("127.0.0.1", 0).orElseThrow();
+            HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + p + "/api/home/stream")).build();
+            HttpResponse<java.io.InputStream> r = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofInputStream());
+            var in = new java.io.BufferedReader(new java.io.InputStreamReader(r.body(), StandardCharsets.UTF_8));
+            assertThat(in.readLine()).isEqualTo("retry: 3000");
+            firstRead.countDown();
+            in.readLine();
+            assertThat(in.readLine()).isEqualTo(": keep-alive");
+        } finally {
+            g.stop();
+            slow.stop(0);
+        }
+    }
+
+    @Test
     void aBodyAndTheMethodAreForwarded() throws Exception {
         assertThat(send("POST", "/v1/send", "{\"a\":1}", "Content-Type", "application/json").statusCode()).isEqualTo(200);
         assertThat(seen.get(0).get(":method")).isEqualTo("POST");

@@ -48,6 +48,12 @@ public class KittGate {
     /** Set by the HTTP client itself (it refuses to be told them): not forwarded as they are. */
     private static final Set<String> CLIENT_OWN = Set.of("host", "content-length", "expect");
     private static final int MAX_BODY = 1024 * 1024;
+    /**
+     * How long kitt may take to answer with its response headers. It does not limit the body: an event stream sends its
+     * headers at once and then stays open as long as the client and kitt keep it, so the gate has no time limit on an
+     * open connection (docs/kitt.md, "Live streams").
+     */
+    private static final Duration HEADERS_TIMEOUT = Duration.ofSeconds(300);
 
     private final OwnerCheck owner;
     private final String upstream;
@@ -146,7 +152,7 @@ public class KittGate {
             }
             byte[] body = x.getRequestBody().readNBytes((int) n);
             HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(upstream + x.getRequestURI().toString()))
-                    .timeout(Duration.ofSeconds(300)); // a stream may be quiet for a while
+                    .timeout(HEADERS_TIMEOUT);
             for (Map.Entry<String, List<String>> h : x.getRequestHeaders().entrySet()) {
                 String name = h.getKey().toLowerCase(Locale.ROOT);
                 if (HOP.contains(name) || IDENTITY.contains(name) || CLIENT_OWN.contains(name)) {

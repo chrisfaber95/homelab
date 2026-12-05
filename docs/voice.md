@@ -125,11 +125,10 @@ A turn:
      `route` runner); its prompt holds the transcript, the monitor's health checks, the running/waiting tasks, the draft
      briefs waiting for approval and the private search's answer. Audio never reaches it. Voice runs use ids from
      `r900000` up in `share/` so they never meet a router run. Claude changes nothing itself.
-   - **Approval requests go to Claude too.** When Chris orders "approve H-033" (not a question about approving), Claude
-     answers exactly `APPROVE H-033`. The backend accepts that only if its own strict parser (`approve [and build] [brief]
-     <letter><digits>`, also "approve H zero three three") finds the same brief in the words, so a misreading, a question or
-     a made-up id starts nothing ("I did not take that as a request to approve a brief. Nothing was changed."). A model's
-     words alone never start an approval; the rails below always follow.
+   - **Approval requests go to Claude too, and Claude may approve on a voice request.** When Chris orders "approve H-033"
+     (not a question about approving), Claude answers exactly `APPROVE H-033`; that starts the approval. A question about
+     approving is answered in words. Claude's answer only starts the rails below (the setting, a draft brief, the read-back,
+     a spoken yes); it never approves by itself.
 5. Speech: the answer is cut into sentences and each is made with `/v1/speak` and announced before the next is made, so a long
    answer starts at its first sentence. The chosen voice is read on every turn. Typed questions never speak.
 

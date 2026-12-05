@@ -34,9 +34,8 @@ import org.slf4j.LoggerFactory;
  * <li>the local model reads it for a home command first (the same {@link ChatActions#plainMessage} as typed chat, H-019)
  *     and carries it out; a message that is not one goes to Claude as text ({@link VoiceAnswerer}), approval requests
  *     and status included;</li>
- * <li>when Claude reads the transcript as "approve H-033" it answers {@code APPROVE H-033}. The backend accepts that only if
- *     its own strict parser ({@link #approvalCommand}) finds the same brief in the words, so a question or a made-up id
- *     starts nothing. Then: with its own setting off, kitt says so and nothing changes; with it on, kitt reads back the id
+ * <li>when Claude reads the transcript as "approve H-033" it answers {@code APPROVE H-033}, which starts the approval
+ *     (Claude may approve on a voice request, but only through these rails). Then: with its own setting off, kitt says so and nothing changes; with it on, kitt reads back the id
  *     and title and waits 30 seconds for a spoken yes. Only a yes approves, as plain "Approve &amp; build". Anything else or
  *     silence cancels;</li>
  * </ol>
@@ -52,13 +51,8 @@ public class VoiceTurns {
     private static final Logger LOG = LoggerFactory.getLogger(VoiceTurns.class);
     static final String NOT_UNDERSTOOD = "Sorry, I did not catch that.";
     static final String NO_ANSWER = "Sorry, I could not get an answer just now.";
-    private static final Pattern APPROVE = Pattern.compile("^(?:please )?approve(?: and build)?(?: brief)?(?: number)? ([a-z])(?: ?-?)(.*)$");
     /** Claude's one-line answer when the transcript asks to approve a brief ({@link ClaudeVoiceAnswerer#SYSTEM}). */
     private static final Pattern APPROVE_REQUEST = Pattern.compile("APPROVE ([A-Z]-[0-9]{3,4})");
-    private static final Map<String, String> DIGITS = Map.ofEntries(Map.entry("zero", "0"), Map.entry("oh", "0"),
-            Map.entry("one", "1"), Map.entry("two", "2"), Map.entry("three", "3"), Map.entry("four", "4"),
-            Map.entry("five", "5"), Map.entry("six", "6"), Map.entry("seven", "7"), Map.entry("eight", "8"),
-            Map.entry("nine", "9"));
     /** The whole answer must be one of these: a longer sentence that merely contains "yes" is not a yes. */
     private static final Set<String> YES = Set.of("yes", "yeah", "yep", "yup", "yes please", "yes i do", "yes approve",
             "yes approve it", "yes do it", "yes go ahead", "yes confirm", "confirm", "confirmed", "do it", "go ahead",
@@ -173,13 +167,9 @@ public class VoiceTurns {
         String answer = answerer.answer(text);
         Matcher request = answer == null ? null : APPROVE_REQUEST.matcher(answer.strip());
         if (request != null && request.matches()) {
-            // Claude read this as a request to approve. It only names the brief: the backend checks that the words really
-            // were an approval command naming that brief, and the read-back and a spoken yes still follow.
-            if (request.group(1).equals(approvalCommand(text))) {
-                return approve(turn, request.group(1));
-            }
-            reply(turn, "I did not take that as a request to approve a brief. Nothing was changed.", null);
-            return "answered";
+            // Claude read this as a request to approve and named the brief. That only starts the read-back: the setting,
+            // the brief being a draft, the id and title read aloud and a spoken yes still decide (approve below).
+            return approve(turn, request.group(1));
         }
         reply(turn, answer == null ? NO_ANSWER : answer, null);
         return answer == null ? "failed" : "answered";
@@ -219,23 +209,6 @@ public class VoiceTurns {
     }
 
     // --- approving by voice -----------------------------------------------------------------------------------------
-
-    /** The brief id of "approve H-033" and its spoken forms ("approve H zero three three"), else null. A question never matches. */
-    static String approvalCommand(String transcript) {
-        String t = transcript.toLowerCase().replaceAll("[^a-z0-9' -]", " ").replaceAll("\\s+", " ").strip();
-        Matcher m = APPROVE.matcher(t);
-        if (!m.matches()) {
-            return null;
-        }
-        StringBuilder digits = new StringBuilder();
-        for (String word : m.group(2).split("[ -]+")) {
-            if (word.isEmpty()) {
-                continue;
-            }
-            digits.append(DIGITS.getOrDefault(word, word));
-        }
-        return digits.toString().matches("[0-9]{3,4}") ? m.group(1).toUpperCase() + "-" + digits : null;
-    }
 
     static boolean isYes(String transcript) {
         return YES.contains(transcript.toLowerCase().replaceAll("[^a-z' ]", " ").replaceAll("\\s+", " ").strip());

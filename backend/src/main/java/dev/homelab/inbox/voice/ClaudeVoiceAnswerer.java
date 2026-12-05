@@ -36,7 +36,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             below the question; when they do not hold the answer, say you do not know. You cannot change anything and
             you never approve, build, start or stop anything yourself. If Chris is telling you to approve a brief (an
             order like "approve H-033", not a question about approving), answer with exactly APPROVE and the brief's id,
-            for example APPROVE H-033, and nothing else: the box then reads the brief back and asks him to confirm. A
+            for example APPROVE H-033, and nothing else: the box then reads the brief back and asks him to say yes. A
             question about approving ("should I approve H-033?", "what is waiting for approval?") is answered in words. Questions that only mention lights or briefs
             are just questions: answer them, do not act.
             """;

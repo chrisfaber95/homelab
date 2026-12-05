@@ -411,17 +411,27 @@ class VoiceTurnTest {
     // --- understanding ----------------------------------------------------------------------------------------------
 
     @Test
-    void theApproveCommandIsAStrictImperativeAndNeverAQuestion() throws Exception {
+    void claudeDecidesWhatIsAnApprovalRequestButOnlyARequestAndNeverTheApproval() {
         settings.setApproveByVoice(true);
-        for (String phrase : List.of("should I approve H-016", "what happens if I approve H-016", "I would not approve H-016",
-                "approve", "approve it", "don't approve H-016", "approve the lights brief")) {
+        for (String phrase : List.of("should I approve H-016", "what happens if I approve H-016", "approve it")) {
             modelAnswers.put(phrase, "{\"result\":\"none\"}");
-            claudeAnswer = "APPROVE H-016";  // even if Claude misreads it as an order, the backend's own check says no
+            claudeAnswer = "Say approve H-016 when you are ready.";  // a question is answered in words
             say(phrase);
             assertThat(turns.waitingForAnswer()).as(phrase).isFalse();
             assertThat(outcome()).as(phrase).isEqualTo("answered");
-            assertThat(answerText()).as(phrase).startsWith("I did not take that as a request to approve");
         }
+        // Claude may start an approval on a voice request, but that is only the read-back: nothing is approved
+        modelAnswers.put("go and approve the chat brief", "{\"result\":\"none\"}");
+        claudeAnswer = "APPROVE H-016";
+        say("go and approve the chat brief");
+        assertThat(outcome()).isEqualTo("approval_read_back");
+        assertThat(turns.waitingForAnswer()).isTrue();
+        assertThat(f.briefs.commits).isEmpty();
+        // a brief that is not a draft, named by Claude, is refused like any other
+        say("no");
+        claudeAnswer = "APPROVE H-999";
+        say("go and approve the chat brief");
+        assertThat(outcome()).isEqualTo("approval_refused");
         assertThat(f.briefs.commits).isEmpty();
     }
 

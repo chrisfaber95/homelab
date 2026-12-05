@@ -2,6 +2,7 @@ package dev.homelab.inbox.door;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsServer;
 import dev.homelab.inbox.door.Ports.OwnerCheck;
 import dev.homelab.inbox.door.Ports.Verdict;
 import java.io.IOException;
@@ -14,6 +15,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +23,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +40,11 @@ import org.slf4j.LoggerFactory;
  * wildcard host like {@code gate.run()}, and, while {@code exposed} is false (the default), every host that is not
  * loopback, so a shadow gate can never take the place of the Python gate on the Tailscale address (port 8121). An
  * exposed gate listens on loopback or on one address in the tailnet range ({@code 100.64.0.0/10}) only: never the LAN.
+ *
+ * <p>HTTPS (H-033): with a certificate directory ({@code KITT_GATE_TLS_DIR}) the gate speaks TLS and nothing else: a
+ * plain HTTP request on the port gets no answer, and if the certificate is missing or unusable the gate does not listen
+ * (it never falls back to HTTP). The certificate is a Tailscale one ({@link GateTls}); a renewed file is picked up within
+ * an hour without a restart. Without the directory (tests) the gate serves plain HTTP.
  */
 public class KittGate {
 
@@ -47,7 +56,7 @@ public class KittGate {
             Set.of("tailscale-user-login", "tailscale-user-name", "x-homelab-client", "x-forwarded-for");
     /** Set by the HTTP client itself (it refuses to be told them): not forwarded as they are. */
     private static final Set<String> CLIENT_OWN = Set.of("host", "content-length", "expect");
-    private static final int MAX_BODY = 1024 * 1024;
+    private static final int MAX_BODY = 5 * 1024 * 1024; // a voice turn is one upload of up to 4 MB (H-033)
     /**
      * How long kitt may take to answer with its response headers. It does not limit the body: an event stream sends its
      * headers at once and then stays open as long as the client and kitt keep it, so the gate has no time limit on an
@@ -60,10 +69,18 @@ public class KittGate {
     private final boolean exposed;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
+    private final GateTls tls;
     private volatile HttpServer server;
+    private volatile ScheduledExecutorService reloader;
 
     /** {@code upstream}: kitt's adapter, for example {@code http://127.0.0.1:8122}. */
     public KittGate(OwnerCheck owner, String upstream, boolean exposed) {
+        this(owner, upstream, exposed, null);
+    }
+
+    /** {@code tlsDir}: the directory with {@code fullchain.pem} and {@code key.pem}; null or empty: plain HTTP (tests only). */
+    public KittGate(OwnerCheck owner, String upstream, boolean exposed, Path tlsDir) {
+        this.tls = tlsDir == null ? null : new GateTls(tlsDir);
         this.owner = owner;
         this.upstream = upstream.replaceAll("/+$", "");
         this.exposed = exposed;
@@ -94,7 +111,15 @@ public class KittGate {
         if (server != null) {
             throw new IllegalStateException("the gate is already listening");
         }
-        HttpServer s = HttpServer.create(new InetSocketAddress(address, port), 0);
+        HttpServer s;
+        if (tls == null) {
+            s = HttpServer.create(new InetSocketAddress(address, port), 0);
+        } else {
+            HttpsServer https = HttpsServer.create(new InetSocketAddress(address, port), 0);
+            https.setHttpsConfigurator(tls.load()); // throws when there is no usable certificate: no listener, no HTTP
+            s = https;
+            watchCertificate(https);
+        }
         s.createContext("/", this::forward);
         s.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         s.start();
@@ -103,12 +128,35 @@ public class KittGate {
         return Optional.of(s.getAddress().getPort());
     }
 
+    /** Once an hour: if the renewal timer replaced the certificate, load it; a bad new file keeps the old one. */
+    private void watchCertificate(HttpsServer https) {
+        reloader = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "kitt-gate-cert");
+            t.setDaemon(true);
+            return t;
+        });
+        reloader.scheduleWithFixedDelay(() -> {
+            try {
+                if (tls.changed()) {
+                    https.setHttpsConfigurator(tls.load());
+                    LOG.info("kitt gate: loaded the renewed certificate");
+                }
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("kitt gate: could not load the renewed certificate, keeping the old one: {}", e.toString());
+            }
+        }, 1, 1, TimeUnit.HOURS);
+    }
+
     private static boolean tailnet(InetAddress a) {
         byte[] b = a.getAddress();
         return b.length == 4 && (b[0] & 0xff) == 100 && (b[1] & 0xc0) == 0x40;
     }
 
     public synchronized void stop() {
+        if (reloader != null) {
+            reloader.shutdownNow();
+            reloader = null;
+        }
         if (server != null) {
             server.stop(0);
             server = null;

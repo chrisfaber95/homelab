@@ -9,7 +9,8 @@ logs and an approval bell for the box, in one app. It keeps no data of its own. 
 | Part | Where | What |
 |---|---|---|
 | Adapter + built app | repo `kitt`, `service` line in `config/repos.conf`, unit `deploy/kitt.service` (`homelab-app-kitt`) | `npm ci`, `npm run build`, `npm start`; listens on **127.0.0.1:8122** (`KITT_HOST`, `KITT_PORT`), never on a wildcard. Nothing to back up. |
-| Gate | `backend/.../door/KittGate.java`, `KITT_GATE_*` in `config/inbox.conf` | The tailnet listener: **100.85.70.34:8121** (`http://homelab:8121`). Forwards to the adapter. |
+| Gate | `backend/.../door/KittGate.java`, `KITT_GATE_*` in `config/inbox.conf` | The tailnet listener: **100.85.70.34:8121**, served over **HTTPS** (`https://homelab.tail4eb878.ts.net:8121`, `KITT_GATE_TLS_DIR`). Forwards to the adapter. |
+| Certificate | `bin/homelab-kitt-cert`, `systemd/homelab-kitt-cert.{service,timer}`, `scripts/32-kitt-cert.sh`, `changes/0015-kitt-https` | The Tailscale certificate the gate serves, in `/var/lib/homelab-kitt-cert`, renewed by a daily timer. |
 | Door | `backend/.../door/KittDoor.java`, `KittDoorFilter.java` | What the adapter calls on the inbox (loopback, `KITT_BOX_URL`). |
 | Permissions | `kitt` in `config/clients.json` | What the app may do. |
 | Switch | the Kitt block on the homelab page | Off: the app shows itself as disconnected. |
@@ -21,7 +22,7 @@ on the peer address with `tailscale whois`; another tailnet user, the LAN (a req
 answered, since the gate binds only the Tailscale address) and the box itself get a 403. The adapter listens on loopback
 only, so there is no way round the gate. `bin/homelab-exposure` checks this: the unit binds loopback, the gate address
 is the Tailscale address, the gate runs `Access.allowed`, `ufw` opens 8100-8199 on `tailscale0` only, and live that 8121
-listens on the Tailscale address only and 8122 on loopback only. No `tailscale serve`, no funnel.
+listens on the Tailscale address only and 8122 on loopback only, that the gate serves HTTPS with the renewal timer in place (`exposure:kitt:https`), and live that plain HTTP on 8121 gets no answer (`exposure:live:kitt-http`). No `tailscale serve`, no funnel.
 
 The gate removes any `Tailscale-User-*` and `X-Homelab-Client` header the caller sent and sets `Tailscale-User-Login`
 to the owner (and `Tailscale-User-Name` to the device), because the adapter passes these on to the inbox.
@@ -167,10 +168,50 @@ as every other kitt call, and `bin/homelab-exposure` still sees the same listene
 
 After closing a kitt screen in the browser the count goes down within 10 s (the next heartbeat).
 
+## HTTPS
+
+Browsers only open the microphone on HTTPS, so the gate speaks TLS itself (H-033). There is no `tailscale serve`, nginx or
+Caddy in front of it.
+
+- **Address:** `https://homelab.tail4eb878.ts.net:8121` (the tailnet name, because the certificate is for that name; `https://homelab:8121`
+  gives a name mismatch). 8121 is the gate's own port, inside the `8100:8199` ufw rule on `tailscale0`: never a Funnel port
+  (443, 8443, 10000), and Funnel stays off for it (`exposure:kitt:no-funnel`).
+- **The old HTTP address no longer answers.** A plain `http://` request to 8121 is not a TLS handshake, so the connection is
+  dropped. With `KITT_GATE_TLS_DIR` set the gate never serves HTTP: if the certificate is missing or unusable it does not
+  listen at all (and retries every 30 s), so kitt is down rather than open.
+- **Who:** unchanged. The owner check (`Access.allowed`, Chris's own devices only) runs on every request after the TLS
+  handshake; another tailnet user, the LAN and the box itself still get a 403 (or no connection for the LAN).
+- **The certificate** comes from `tailscale cert` for the node's tailnet name (a Let's Encrypt certificate issued through
+  Tailscale, 90 days). It lives in `/var/lib/homelab-kitt-cert/` (`fullchain.pem`, `key.pem` as PKCS#8; the directory is
+  `root:inbox-runner` 0750 and the files 0640, so only the backend can read them). `bin/homelab-kitt-cert` writes them.
+
+### How the certificate renews
+
+1. `homelab-kitt-cert.timer` starts `homelab-kitt-cert.service` every day at 04:20 (up to 30 min random delay,
+   `Persistent=true`, so a run missed while the box was off happens at the next boot).
+2. The service runs `bin/homelab-kitt-cert` as root. `tailscale cert` returns the cached certificate and asks for a new
+   one only when the current one is near expiry, so most runs change nothing. The script checks that the key matches the
+   certificate and that the certificate is valid for at least another day, converts the key to PKCS#8, and replaces the
+   files only if their content changed.
+3. The gate checks the modification time of the two files every hour and loads a changed pair into its running TLS
+   configuration (`kitt gate: loaded the renewed certificate` in the journal). No restart; open connections go on, new
+   ones get the new certificate. A new file that cannot be read is logged and the old certificate stays in use.
+4. If renewal fails (Tailscale unreachable, HTTPS Certificates switched off), the service fails and the old certificate
+   keeps working until it expires; `systemctl status homelab-kitt-cert.service` and `journalctl -u homelab-kitt-cert`
+   show why. Renew by hand: `sudo systemctl start homelab-kitt-cert.service`.
+
+Check the dates: `sudo openssl x509 -in /var/lib/homelab-kitt-cert/fullchain.pem -noout -enddate`; the timer:
+`systemctl list-timers homelab-kitt-cert.timer`.
+
+**One manual step:** "HTTPS Certificates" must be on for the tailnet (Tailscale admin console, DNS page;
+`tailscale status --json | jq .CertDomains` must not be `null`). Switching it on publishes the node name in the public
+Certificate Transparency logs (no other change in who can reach anything). Without it `scripts/32-kitt-cert.sh` and
+`changes/0015-kitt-https` fail and say so; run `sudo bash /var/lib/homelab/repo/scripts/32-kitt-cert.sh` again afterwards.
+
 ## Voice
 
 Voice turns, their routes, settings and progress events (`event: voice` on the chat stream) are in `docs/voice.md`
-("The voice turn (backend)"). A recording reaches the door through the gate, whose request body limit is 1 MiB.
+("The voice turn (backend)"). A recording reaches the door through the gate, whose request body limit is 5 MiB (a voice upload is at most 4 MB).
 
 ## After a rebuild
 
@@ -178,5 +219,9 @@ Merge, then `18-projects.sh` installs the unit and `21-inbox.sh` the inbox (both
 `# homelab-rerun`). Nothing is created by hand and nothing needs backing up. If the gate cannot bind yet (Tailscale
 not up), the inbox logs it and tries again every 30 s.
 
-Check: `homelab-deploy status` shows kitt; `http://homelab:8121` opens from a device of yours; a request from the LAN
-address or from another tailnet user gets a 403; `bin/homelab-exposure` passes.
+`changes/0015-kitt-https` runs `scripts/32-kitt-cert.sh` (certificate and timer; a new script has no baseline, so
+`homelab-admin` would not run it by itself). It needs "HTTPS Certificates" on for the tailnet (see "HTTPS").
+
+Check: `homelab-deploy status` shows kitt; `https://homelab.tail4eb878.ts.net:8121` opens from a device of yours;
+`curl http://100.85.70.34:8121/` gets no answer; a request from the LAN address or from another tailnet user gets no
+answer or a 403; `bin/homelab-exposure` passes.

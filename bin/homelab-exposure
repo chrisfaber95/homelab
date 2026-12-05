@@ -104,6 +104,24 @@ if grep -q 'ProcPeers' "$REPO/backend/src/main/java/dev/homelab/inbox/door/KittD
 else
   report FAIL "exposure:kitt:door" "the inbox's kitt door has no account check"
 fi
+# H-033: kitt is served over HTTPS by the gate itself, with a Tailscale certificate, on its own port (never a Funnel port: 443,
+#     8443, 10000), and the certificate renews from a timer. Plain HTTP on that port must get no answer.
+kitt_tls_dir=$(sed -n 's/^KITT_GATE_TLS_DIR=//p' "$REPO/config/inbox.conf" | tr -d '"')
+if [[ -n $kitt_tls_dir && $kitt_gate_port =~ ^81[0-9][0-9]$ ]] \
+   && grep -q 'HttpsServer' "$REPO/backend/src/main/java/dev/homelab/inbox/door/KittGate.java" \
+   && grep -q 'it never falls back to HTTP' "$REPO/config/inbox.conf" \
+   && [[ -e $REPO/systemd/homelab-kitt-cert.timer && -e $REPO/bin/homelab-kitt-cert ]] \
+   && grep -q 'homelab-kitt-cert.timer' "$REPO/scripts/32-kitt-cert.sh"; then
+  report OK "exposure:kitt:https" "the gate serves HTTPS on $kitt_gate_port with the certificate in $kitt_tls_dir, renewed by homelab-kitt-cert.timer; port $kitt_gate_port is not a Funnel port"
+else
+  report FAIL "exposure:kitt:https" "KITT_GATE_TLS_DIR must be set in config/inbox.conf, KittGate must use HttpsServer, and the renewal timer (scripts/32-kitt-cert.sh) must exist"
+fi
+if grep -qE '^[^#]*tailscale +(funnel|serve) .*(8121|--https=(443|8443|10000))' "$REPO"/changes/*/*.sh "$REPO"/scripts/32-kitt-cert.sh "$REPO"/bin/homelab-kitt-cert 2>/dev/null \
+   | grep -v '/changes/0014-webhook-funnel/' | grep -q .; then
+  report FAIL "exposure:kitt:no-funnel" "something puts the kitt port through tailscale serve or funnel"
+else
+  report OK "exposure:kitt:no-funnel" "no tailscale serve or funnel for the kitt port"
+fi
 ports+=("$kitt_gate_port")
 svc_ports+=("$kitt_gate_port")
 # --- H-023 inbox backend (Spring Boot): loopback only. No ufw rule, no tailnet port: it binds 127.0.0.1 and the unit
@@ -212,6 +230,18 @@ if (( live )) && [[ $kitt_port =~ ^[0-9]+$ ]]; then
     report FAIL "exposure:live:$kitt_port" "kitt's adapter listens on $(paste -sd' ' <<<"$adapter"), expected only 127.0.0.1:$kitt_port"
   else
     report OK "exposure:live:$kitt_port" "kitt's adapter listens on 127.0.0.1:$kitt_port only"
+  fi
+fi
+
+# H-033 kitt over HTTPS, live: plain HTTP on the gate port gets no answer, and a TLS handshake works.
+# (only once the certificate exists, i.e. after changes/0015-kitt-https ran: before it the old gate still answers.)
+if (( live )) && [[ -s /var/lib/homelab-kitt-cert/fullchain.pem && $kitt_gate_port =~ ^[0-9]+$ && -n $(listeners_of "$kitt_gate_port") ]] \
+   && command -v curl >/dev/null; then
+  code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://$TS_IP:$kitt_gate_port/" 2>/dev/null || true)
+  if [[ $code == 000 ]]; then
+    report OK "exposure:live:kitt-http" "plain HTTP on $TS_IP:$kitt_gate_port gets no answer"
+  else
+    report FAIL "exposure:live:kitt-http" "plain HTTP on $TS_IP:$kitt_gate_port answered ($code): the gate must speak HTTPS only"
   fi
 fi
 

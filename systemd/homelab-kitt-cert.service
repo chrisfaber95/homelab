@@ -1,0 +1,13 @@
+# homelab: H-033, renews the Tailscale certificate of the kitt gate (bin/homelab-kitt-cert). Started daily by the timer.
+# Installed by scripts/32-kitt-cert.sh. Runs as root because `tailscale cert` needs it; it writes only the certificate directory.
+[Unit]
+Description=kitt gate: fetch or renew the Tailscale certificate (H-033)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/homelab/bin/homelab-kitt-cert
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

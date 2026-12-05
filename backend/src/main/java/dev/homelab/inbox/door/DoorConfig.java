@@ -130,7 +130,8 @@ class DoorConfig {
     /** The gate object: it listens only when {@link KittGateStarter} calls {@code listen}, i.e. with kitt.gate.enabled. */
     @Bean
     KittGate kittGate(OwnerCheck owner, DoorSettings door, @Value("${kitt.gate.enabled:false}") boolean enabled) {
-        return new KittGate(owner, door.kittUpstream(), enabled);
+        return new KittGate(owner, door.kittUpstream(), enabled,
+                door.gateTlsDir().isBlank() ? null : java.nio.file.Path.of(door.gateTlsDir()));
     }
 
     @Bean

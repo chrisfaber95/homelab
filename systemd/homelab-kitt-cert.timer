@@ -1,0 +1,12 @@
+# homelab: H-033, daily check of the kitt gate's Tailscale certificate (docs/kitt.md, "HTTPS"). Persistent: a run missed
+# while the box was off happens at the next boot. Tailscale renews a certificate well before it expires (they last 90 days).
+[Unit]
+Description=kitt gate: daily certificate renewal check (H-033)
+
+[Timer]
+OnCalendar=*-*-* 04:20:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

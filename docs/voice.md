@@ -256,3 +256,9 @@ Typed home commands, voice idle against voice busy (generation speed / wall time
 (-35.8%) and 5.37 to 8.24 s (+53.5%); a voice turn about every 8 s 5.4 to 5.2 tokens/s (-3.3%) and 4.87 to 5.72 s (+17.3%).
 The 10% limit is **missed** on wall time (and on speed when voice runs nonstop); the recogniser and the model compete for the
 same CPU cores. Not tuned here; the follow-up for the GTX 1080 decides whether speech-to-text moves to the GPU.
+
+Tried and ruled out on 2026-12-05: offloading more of `llama3.1:8b` to the 2 GiB GPU (`num_gpu` 10 gave 5.9 against 5.3
+tokens/s; 16 layers or more failed with out of memory next to the search embedder), so the intent step stays near 5 s here. What
+would reach the 4 s target: a smaller local model for intent (`HOME_INTENT_MODEL`, needs a model pulled and the test phrases
+re-run), a shorter answer from the intent prompt (about 27 tokens today), or the GTX 1080. Each changes the home-command code or
+the box and is a decision for the follow-up, not part of measuring.

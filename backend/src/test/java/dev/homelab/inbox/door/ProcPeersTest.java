@@ -40,6 +40,31 @@ class ProcPeersTest {
     }
 
     @Test
+    void aDynamicUserIsFoundThroughNssNotOnlyInThePasswdFile() {
+        // kitt runs with DynamicUser=yes: the account is not in /etc/passwd, only in NSS (getent), so the door refused it
+        ProcPeers dynamic = new ProcPeers(dir, dir.resolve("missing"), "homelab-app-kitt",
+                name -> name.equals("homelab-app-kitt") ? "homelab-app-kitt:x:63896:63896:Dynamic User:/:/usr/sbin/nologin\n" : null);
+        assertThat(dynamic.accountUid()).isEqualTo(OptionalLong.of(63896));
+        // NSS knows nothing or fails: the passwd file is still read
+        assertThat(new ProcPeers(dir, dir.resolve("passwd"), "homelab-app-kitt", name -> null).accountUid())
+                .isEqualTo(OptionalLong.of(61234));
+        assertThat(new ProcPeers(dir, dir.resolve("passwd"), "homelab-app-kitt", name -> {
+            throw new IllegalStateException("nss down");
+        }).accountUid()).isEqualTo(OptionalLong.of(61234));
+        // another account's line, or garbage, is not kitt
+        assertThat(new ProcPeers(dir, dir.resolve("missing"), "homelab-app-kitt", name -> "someone:x:1:1::/:/bin/sh\n")
+                .accountUid()).isEmpty();
+        assertThat(new ProcPeers(dir, dir.resolve("missing"), "homelab-app-kitt", name -> "homelab-app-kitt:x:nope:1::/:x\n")
+                .accountUid()).isEmpty();
+    }
+
+    @Test
+    void theRealGetentFindsRootAndNotAnUnknownAccount() {
+        assertThat(ProcPeers.getentPasswd("root")).startsWith("root:x:0:");
+        assertThat(ProcPeers.getentPasswd("no-such-account-h033")).isNull();
+    }
+
+    @Test
     void theOwnerOfTheConnectionIsTheClientsSocketNotTheServers() {
         assertThat(peers.peerUid("127.0.0.1", 50000, 8105)).isEqualTo(OptionalLong.of(61234));
         assertThat(peers.peerUid("127.0.0.1", 50001, 8105)).isEqualTo(OptionalLong.of(1000));

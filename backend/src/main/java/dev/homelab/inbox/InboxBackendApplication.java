@@ -10,7 +10,17 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication
 public class InboxBackendApplication {
 
+    /**
+     * The kitt gate passes the browser's {@code Host} on to kitt's adapter, whose origin check compares it with the
+     * {@code Origin} of a POST. The JDK's HTTP client only lets a caller set {@code Host} with this property, and it reads
+     * the property once, when its first request class loads: so it is set here, before anything else runs.
+     */
+    static final String RESTRICTED_HEADERS = "jdk.httpclient.allowRestrictedHeaders";
+
     public static void main(String[] args) {
+        if (System.getProperty(RESTRICTED_HEADERS) == null) {
+            System.setProperty(RESTRICTED_HEADERS, "host");
+        }
         if (args.length > 0 && ImportSqliteCommand.NAME.equals(args[0])) {
             // One-off command run by hand: no Spring context and no web server.
             System.exit(ImportSqliteCommand.run(java.util.Arrays.copyOfRange(args, 1, args.length), System.out,

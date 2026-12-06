@@ -95,6 +95,47 @@ class KittGateTest {
     }
 
     @Test
+    void theBrowsersHostIsPassedOnSoKittsOriginCheckMatches() throws Exception {
+        // kitt refuses a POST whose Origin is not its Host; before this the gate sent 127.0.0.1:8122 and every POST was a 403
+        HttpResponse<String> r = send("POST", "/v1/conversation", "{}", "Host", "homelab.tail4eb878.ts.net:8121",
+                "Origin", "https://homelab.tail4eb878.ts.net:8121", "Content-Type", "application/json");
+        assertThat(r.statusCode()).isEqualTo(200);
+        Map<String, String> got = seen.get(0);
+        assertThat(got.get("host")).isEqualTo("homelab.tail4eb878.ts.net:8121");
+        assertThat(got.get("origin")).isEqualTo("https://homelab.tail4eb878.ts.net:8121");
+    }
+
+    @Test
+    void theHostIsTheGatesOwnWhenTheCallerSendsNoOther() throws Exception {
+        send("GET", "/v1/x", null);
+        assertThat(seen.get(0).get("host")).isEqualTo("127.0.0.1:" + port);
+    }
+
+    @Test
+    void theGateSecretIsSentAndAForgedOneIsDropped(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        send("GET", "/v1/x", null, "X-Kitt-Gate", "forged");
+        assertThat(seen.get(0)).doesNotContainKey("x-kitt-gate"); // no secret file: nothing is sent, a forged one neither
+
+        java.nio.file.Path file = dir.resolve("kitt-gate-secret");
+        KittGate withSecret = new KittGate(owner, "http://127.0.0.1:" + upstream.getAddress().getPort(), false, null, file);
+        int p = withSecret.listen("127.0.0.1", 0).orElseThrow();
+        try {
+            HttpClient c = HttpClient.newHttpClient();
+            HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + p + "/v1/x"))
+                    .header("X-Kitt-Gate", "forged").build();
+            c.send(req, HttpResponse.BodyHandlers.ofString());
+            assertThat(seen.get(1)).doesNotContainKey("x-kitt-gate"); // the file does not exist yet
+
+            java.nio.file.Files.writeString(file, "s3cret\n");
+            c.send(req, HttpResponse.BodyHandlers.ofString());
+            assertThat(seen.get(2).get("x-kitt-gate")).isEqualTo("s3cret"); // read per request, trailing newline stripped
+        } finally {
+            withSecret.stop();
+        }
+    }
+
+    @Test
     void anEventStreamIsPassedOnAsItArrivesAndStaysOpenWhileQuiet() throws Exception {
         java.util.concurrent.CountDownLatch firstRead = new java.util.concurrent.CountDownLatch(1);
         HttpServer slow = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);

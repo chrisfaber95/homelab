@@ -104,6 +104,14 @@ if grep -q 'ProcPeers' "$REPO/backend/src/main/java/dev/homelab/inbox/door/KittD
 else
   report FAIL "exposure:kitt:door" "the inbox's kitt door has no account check"
 fi
+# Only the gate may reach the adapter: kitt gets the gate secret as a credential and refuses requests without it, and the gate
+# sends it (docs/kitt.md, "The gate secret").
+if grep -qx 'LoadCredential=gate-secret:/etc/homelab/kitt-gate-secret' "$kitt_unit" \
+   && grep -qx 'KITT_GATE_SECRET_FILE="/etc/homelab/kitt-gate-secret"' "$REPO/config/inbox.conf"; then
+  report OK "exposure:kitt:secret" "kitt's unit loads the gate secret and the gate sends it (X-Kitt-Gate)"
+else
+  report FAIL "exposure:kitt:secret" "deploy/kitt.service must LoadCredential the gate secret and config/inbox.conf set KITT_GATE_SECRET_FILE"
+fi
 # H-033: kitt is served over HTTPS by the gate itself, with a Tailscale certificate, on its own port (never a Funnel port: 443,
 #     8443, 10000), and the certificate renews from a timer. Plain HTTP on that port must get no answer.
 kitt_tls_dir=$(sed -n 's/^KITT_GATE_TLS_DIR=//p' "$REPO/config/inbox.conf" | tr -d '"')

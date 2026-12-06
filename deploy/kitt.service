@@ -25,6 +25,10 @@ Environment=KITT_CLIENT_ID=kitt
 Environment=NODE_ENV=production
 Environment=HOME=/run/kitt
 EnvironmentFile=-/etc/kitt/env
+# The gate secret (docs/kitt.md, "The gate secret"): the adapter refuses any request without it in X-Kitt-Gate, so only the
+# gate gets through, not another local account on 127.0.0.1:8122. Written by scripts/18-projects.sh before this unit is
+# installed; systemd copies it to $CREDENTIALS_DIRECTORY/gate-secret, readable by this unit's DynamicUser only.
+LoadCredential=gate-secret:/etc/homelab/kitt-gate-secret
 ExecStart=/usr/bin/npm start --silent
 Restart=always
 RestartSec=5

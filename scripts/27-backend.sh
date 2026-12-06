@@ -134,6 +134,16 @@ if [[ ! -s $SECRET_FILE ]]; then
 fi
 chown "$SERVICE_USER:$SERVICE_USER" "$SECRET_FILE"
 chmod 600 "$SECRET_FILE"
+# The kitt gate secret (docs/kitt.md, "The gate secret"): written by 18-projects.sh, which runs first; the gate in this
+# backend reads it, so $SERVICE_USER's group gets read access. Missing (18-projects.sh not run yet): the gate sends none.
+KITT_SECRET=/etc/homelab/kitt-gate-secret
+if [[ -s $KITT_SECRET ]]; then
+  chown "root:$SERVICE_USER" "$KITT_SECRET"
+  chmod 640 "$KITT_SECRET"
+  runuser -u "$SERVICE_USER" -- test -r "$KITT_SECRET" || { echo "$SERVICE_USER cannot read $KITT_SECRET" >&2; exit 1; }
+else
+  echo "WARNING: $KITT_SECRET is missing: run scripts/18-projects.sh; until then kitt refuses what the gate forwards." >&2
+fi
 # The memory and job clones are written by the backend (unit: ReadWritePaths), so the directories must exist before it starts.
 [[ -d /var/lib/homelab-inbox/memory-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/memory-repo
 [[ -d /var/lib/homelab-inbox/jobs-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/jobs-repo

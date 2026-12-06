@@ -132,7 +132,8 @@ class DoorConfig {
     @Bean
     KittGate kittGate(OwnerCheck owner, DoorSettings door, @Value("${kitt.gate.enabled:false}") boolean enabled) {
         return new KittGate(owner, door.kittUpstream(), enabled,
-                door.gateTlsDir().isBlank() ? null : java.nio.file.Path.of(door.gateTlsDir()));
+                door.gateTlsDir().isBlank() ? null : java.nio.file.Path.of(door.gateTlsDir()),
+                door.gateSecretFile().isBlank() ? null : java.nio.file.Path.of(door.gateSecretFile()));
     }
 
     @Bean

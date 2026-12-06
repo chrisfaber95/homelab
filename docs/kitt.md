@@ -24,8 +24,30 @@ only, so there is no way round the gate. `bin/homelab-exposure` checks this: the
 is the Tailscale address, the gate runs `Access.allowed`, `ufw` opens 8100-8199 on `tailscale0` only, and live that 8121
 listens on the Tailscale address only and 8122 on loopback only, that the gate serves HTTPS with the renewal timer in place (`exposure:kitt:https`), and live that plain HTTP on 8121 gets no answer (`exposure:live:kitt-http`). No `tailscale serve`, no funnel.
 
-The gate removes any `Tailscale-User-*` and `X-Homelab-Client` header the caller sent and sets `Tailscale-User-Login`
-to the owner (and `Tailscale-User-Name` to the device), because the adapter passes these on to the inbox.
+The gate removes any `Tailscale-User-*`, `X-Homelab-Client` and `X-Kitt-Gate` header the caller sent and sets
+`Tailscale-User-Login` to the owner (and `Tailscale-User-Name` to the device), because the adapter passes these on to the
+inbox.
+
+The gate passes the browser's `Host` on unchanged. The adapter refuses a POST whose `Origin` is not its `Host` (403
+`wrong origin`), so with the JDK client's own `Host` (`127.0.0.1:8122`) every POST from the app failed ("Not sent (403)"
+on a task). The JDK only lets the gate set `Host` with `jdk.httpclient.allowRestrictedHeaders=host`, which
+`InboxBackendApplication.main` sets before anything else (and the test run in `pom.xml`); without it the gate logs a
+warning at start.
+
+### The gate secret
+
+The adapter listens on loopback, and anything that reaches it with a `Tailscale-User-Login` header is passed to the door
+as kitt's own call. So that only the gate gets through and not another local account, the gate sends a secret in
+`X-Kitt-Gate` and kitt refuses every request without it (the kitt repo, `server/`).
+
+- `/etc/homelab/kitt-gate-secret`, 64 hex characters, `root:inbox-runner` 0640. Written once by `scripts/18-projects.sh`
+  (before it installs kitt's unit) and never replaced; `scripts/27-backend.sh` gives `inbox-runner` read access.
+- The gate (`KITT_GATE_SECRET_FILE` in `config/inbox.conf`) reads it on every request; a missing file is logged once and
+  nothing is sent.
+- Kitt gets it with `LoadCredential=gate-secret:...` in `deploy/kitt.service`, as `$CREDENTIALS_DIRECTORY/gate-secret`,
+  readable by its DynamicUser only. Kitt checks the header only when that credential is there.
+- New secret: `sudo rm /etc/homelab/kitt-gate-secret`, run `scripts/18-projects.sh` and `scripts/27-backend.sh` again,
+  then `sudo systemctl restart homelab-app-kitt` (the gate reads the new file at its next request).
 
 ## The door
 

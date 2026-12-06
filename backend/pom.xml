@@ -90,6 +90,8 @@
         <configuration>
           <systemPropertyVariables>
             <inbox.commands.deny>true</inbox.commands.deny>
+            <!-- As InboxBackendApplication.main sets it: the kitt gate passes the browser's Host on to kitt. -->
+            <jdk.httpclient.allowRestrictedHeaders>host</jdk.httpclient.allowRestrictedHeaders>
           </systemPropertyVariables>
         </configuration>
       </plugin>

@@ -52,10 +52,24 @@ public class KittGate {
     private static final Set<String> HOP = Set.of("connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
             "te", "trailers", "transfer-encoding", "upgrade", "proxy-connection");
     /** The identity headers the gate sets itself; anything the caller sent under these names is dropped. */
-    private static final Set<String> IDENTITY =
-            Set.of("tailscale-user-login", "tailscale-user-name", "x-homelab-client", "x-forwarded-for");
-    /** Set by the HTTP client itself (it refuses to be told them): not forwarded as they are. */
+    private static final Set<String> IDENTITY = Set.of("tailscale-user-login", "tailscale-user-name", "x-homelab-client",
+            "x-forwarded-for", "x-kitt-gate");
+    /** Set by the HTTP client itself: not forwarded as they are ({@code Host} is set on its own below, when allowed). */
     private static final Set<String> CLIENT_OWN = Set.of("host", "content-length", "expect");
+    /**
+     * The header with the gate secret: kitt's adapter refuses a request without it, so another local account that calls the
+     * adapter on loopback cannot pass as the gate (and so as Chris).
+     */
+    static final String SECRET_HEADER = "X-Kitt-Gate";
+    /**
+     * Whether the JDK's HTTP client lets the gate set {@code Host} ({@code jdk.httpclient.allowRestrictedHeaders}, set by
+     * {@code InboxBackendApplication.main} and by the test run). Kitt's adapter needs the browser's {@code Host}: it refuses
+     * a POST whose {@code Origin} is another host, and without it every POST from the app is a 403 "wrong origin".
+     */
+    static boolean hostAllowed() {
+        String allowed = System.getProperty("jdk.httpclient.allowRestrictedHeaders", "");
+        return java.util.Arrays.stream(allowed.split(",")).anyMatch(h -> h.strip().equalsIgnoreCase("host"));
+    }
     private static final int MAX_BODY = 5 * 1024 * 1024; // a voice turn is one upload of up to 4 MB (H-033)
     /**
      * How long kitt may take to answer with its response headers. It does not limit the body: an event stream sends its
@@ -70,6 +84,9 @@ public class KittGate {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
     private final GateTls tls;
+    private final Path secretFile;
+    /** So a missing or unreadable secret is logged once, not on every request. */
+    private volatile boolean secretWarned;
     private volatile HttpServer server;
     private volatile ScheduledExecutorService reloader;
 
@@ -80,6 +97,15 @@ public class KittGate {
 
     /** {@code tlsDir}: the directory with {@code fullchain.pem} and {@code key.pem}; null or empty: plain HTTP (tests only). */
     public KittGate(OwnerCheck owner, String upstream, boolean exposed, Path tlsDir) {
+        this(owner, upstream, exposed, tlsDir, null);
+    }
+
+    /** {@code secretFile}: the gate secret sent to kitt in {@link #SECRET_HEADER}; null: none is sent (tests). */
+    public KittGate(OwnerCheck owner, String upstream, boolean exposed, Path tlsDir, Path secretFile) {
+        this.secretFile = secretFile;
+        if (!hostAllowed()) {
+            LOG.warn("kitt gate: jdk.httpclient.allowRestrictedHeaders lacks host; kitt will refuse POSTs as 'wrong origin'");
+        }
         this.tls = tlsDir == null ? null : new GateTls(tlsDir);
         this.owner = owner;
         this.upstream = upstream.replaceAll("/+$", "");
@@ -163,6 +189,34 @@ public class KittGate {
         }
     }
 
+    /**
+     * The gate secret, read on every request (a few bytes; a file written after the start is picked up). Null without a
+     * file or when it cannot be read: then nothing is sent, and kitt refuses the request if it expects a secret.
+     */
+    private String secret() {
+        if (secretFile == null) {
+            return null;
+        }
+        try {
+            String s = java.nio.file.Files.readString(secretFile, StandardCharsets.UTF_8).strip();
+            if (!s.isEmpty()) {
+                secretWarned = false;
+                return s;
+            }
+            warnSecret("it is empty");
+        } catch (IOException | RuntimeException e) {
+            warnSecret(e.toString());
+        }
+        return null;
+    }
+
+    private void warnSecret(String why) {
+        if (!secretWarned) {
+            secretWarned = true;
+            LOG.warn("kitt gate: no gate secret from {} ({}); kitt refuses requests without it", secretFile, why);
+        }
+    }
+
     private static void refuse(HttpExchange x, int code, String text) throws IOException {
         byte[] data = text.getBytes(StandardCharsets.UTF_8);
         x.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
@@ -209,6 +263,14 @@ public class KittGate {
                 for (String v : h.getValue()) {
                     req.header(h.getKey(), v);
                 }
+            }
+            String host = x.getRequestHeaders().getFirst("Host");
+            if (host != null && !host.isBlank() && hostAllowed()) {
+                req.header("Host", host.strip());
+            }
+            String secret = secret();
+            if (secret != null) {
+                req.header(SECRET_HEADER, secret);
             }
             String login = owner.owner() == null ? "" : owner.owner();
             req.header("Tailscale-User-Login", login).header("Tailscale-User-Name", verdict.who());

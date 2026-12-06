@@ -141,6 +141,21 @@ as_deploy cargo --version >/dev/null
 echo "== Account and database for ashfall-world (H-015): before its unit starts"
 bash "$REPO/scripts/27-ashfall.sh"
 
+echo "== Gate secret for kitt: before its unit starts (LoadCredential needs the file)"
+# The kitt gate in the inbox sends it to kitt's adapter, which refuses requests without it (docs/kitt.md, "The gate
+# secret"). Written once and never replaced; never printed. 27-backend.sh gives the group inbox-runner read access.
+KITT_SECRET=/etc/homelab/kitt-gate-secret
+if [[ ! -s $KITT_SECRET ]]; then
+  install -d -m 755 -o root -g root /etc/homelab
+  tmp=$(umask 077 && mktemp /etc/homelab/.kitt-gate-secret.XXXXXX)
+  openssl rand -hex 32 > "$tmp"
+  [[ $(wc -c < "$tmp") -ge 64 ]] || { rm -f "$tmp"; echo "No kitt gate secret generated." >&2; exit 1; }
+  mv -f "$tmp" "$KITT_SECRET"
+fi
+getent group inbox-runner >/dev/null && chgrp inbox-runner "$KITT_SECRET"
+chmod 640 "$KITT_SECRET"
+[[ $(stat -c '%U %a' "$KITT_SECRET") == "root 640" ]] || { echo "$KITT_SECRET is not root-owned 0640." >&2; exit 1; }
+
 echo "== Services uit deploy/"
 installed=()
 changed=()

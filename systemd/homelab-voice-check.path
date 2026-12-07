@@ -1,0 +1,11 @@
+# homelab: H-034. homelab-deploy touches this file at the end of every homelab deploy; that starts the voice check.
+# Installed by scripts/33-voice-check.sh.
+[Unit]
+Description=Run the voice check after a homelab deploy (H-034)
+
+[Path]
+PathChanged=/srv/homelab/state/_voice-check-request
+Unit=homelab-voice-check.service
+
+[Install]
+WantedBy=multi-user.target

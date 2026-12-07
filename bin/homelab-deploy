@@ -569,6 +569,8 @@ def cycle(only=None, hints=None):
         if kind == "sync" and state.get("synced_sha") and state.get("deployed_sha") != state["synced_sha"]:
             state.update(deployed_sha=state["synced_sha"], deployed_subject=subject(name, state["synced_sha"]),
                          last_deploy={"at": now(), "sha": state["synced_sha"], "ok": True, "message": "gesynct"})
+            if name == HOMELAB:
+                request_voice_check()  # the end of every homelab deploy
         write_state(name, state)
         states[name] = state
 
@@ -589,6 +591,15 @@ def cycle(only=None, hints=None):
         write_state(name, deploy(name, kind, target, state))
         return True  # meteen een nieuwe ronde, zodat de andere repo's eerst weer gesynct worden
     return False
+
+
+def request_voice_check():
+    """Ask root to run bin/homelab-voice-check (H-034): touching this file starts homelab-voice-check.path. deploy cannot
+    make the check's kitt call itself (it needs kitt's account), so the root unit runs it and records the result."""
+    try:
+        (STATE / "_voice-check-request").touch()
+    except OSError as e:
+        log(HOMELAB, f"voice check not requested: {e}")
 
 
 def wait_for_hint(seconds):

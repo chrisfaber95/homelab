@@ -461,3 +461,4 @@ Root-stappen schrijft Claude als script in de repo; jij voert ze uit met je eige
       "sample ok" for each of the 4 voices. Check: `ss -ltn | grep 8132` shows `127.0.0.1` only, `bin/homelab-exposure` passes (voice lines OK),
       `curl -s http://127.0.0.1:8132/v1/voices` lists 4 voices, and `find / -xdev \( -name '*.webm' -o -name '*.wav' \) -mmin -5 2>/dev/null`
       lists no recording of a turn after you have made some. Docs: `docs/voice.md`.
+- [ ] H-034 voice check: run `sudo bash /var/lib/homelab/repo/scripts/33-voice-check.sh` once by hand (a new script only gets a baseline from `homelab-admin`). It installs `homelab-voice-check` and `homelab-voice-check.path`; after every homelab deploy the check runs and `homelab-health | grep voice` shows its result. It fails until the voice fixes of H-034 are in. `docs/voice.md`, "Deployed check".

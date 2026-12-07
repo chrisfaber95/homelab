@@ -1,0 +1,18 @@
+# homelab: H-034. Runs bin/homelab-voice-check against the deployed routes and records the result for homelab-health.
+# Root, because the check's kitt call must come from kitt's service account (setpriv). The recording is the one file
+# it keeps (/var/lib/homelab-voice-check/last.json, the result as JSON); no audio is written anywhere. A failed check
+# makes this unit fail, which is intended: the result shows in homelab-health as `voice`.
+# Installed by scripts/33-voice-check.sh.
+[Unit]
+Description=Voice check against the deployed routes (H-034)
+After=homelab-inbox-backend.service homelab-voice.service
+
+[Service]
+Type=oneshot
+StateDirectory=homelab-voice-check
+StateDirectoryMode=0755
+ExecStart=/bin/bash -c 'out=$$(/usr/local/lib/homelab/bin/homelab-voice-check --wait 90 --json); rc=$$?; printf "%%s\n" "$$out" > /var/lib/homelab-voice-check/last.json.new && mv /var/lib/homelab-voice-check/last.json.new /var/lib/homelab-voice-check/last.json && chmod 644 /var/lib/homelab-voice-check/last.json; exit $$rc'
+TimeoutStartSec=600
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

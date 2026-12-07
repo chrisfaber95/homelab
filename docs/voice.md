@@ -233,12 +233,13 @@ python3 -m unittest tests.test_voice_check       # the script against a stand-in
 It records no audio and writes no file: bodies stay in shell variables. Settings (environment): `VOICE_CHECK_BASE` (default
 `http://127.0.0.1:8105`), `VOICE_CHECK_KITT_ACCOUNT`, `VOICE_CHECK_OWNER`, `VOICE_CHECK_TIMEOUT`.
 
-**After every homelab deploy.** `homelab-deploy` (account `deploy`, which cannot act as kitt) touches
-`/srv/homelab/state/_voice-check-request` when the homelab repo's deploy lands (`request_voice_check`). That starts
+**After every homelab and kitt deploy.** `homelab-deploy` (account `deploy`, which cannot act as kitt) touches
+`/srv/homelab/state/_voice-check-request` when the homelab repo's deploy lands, and when a kitt deploy has started the service
+successfully (`request_voice_check`; a failed kitt deploy requests nothing, the deploy failure itself shows). That starts
 `homelab-voice-check.path` and so `homelab-voice-check.service` (root, oneshot, waits up to 90 s for the services), which writes the
 result to `/var/lib/homelab-voice-check/last.json` (the one file that stays: the JSON result, no audio). `bin/homelab-health` reads
-it as the check `voice`, so it shows in `homelab-overview` and `homelab-monitor` alerts like every other check. A later kitt deploy
-hook only needs `systemctl start homelab-voice-check.service` or the same request file. Install: `sudo bash
+it as the check `voice`, so it shows in `homelab-overview` and `homelab-monitor` alerts like every other check. Both deploys use the same request file, so
+there is nothing more to install for kitt. Install: `sudo bash
 /var/lib/homelab/repo/scripts/33-voice-check.sh` (first time by hand: a new script gets only a baseline from `homelab-admin`).
 
 Known limit: the homelab page refuses the box itself (`TailnetAccess`), so calls 2 and 3 are refused from the box until the page's

@@ -222,6 +222,25 @@ class ProxyControllersTest {
     }
 
     @Test
+    void voiceServiceDownIsReportedAsUnreachableNotAsNoVoices() throws Exception {
+        ANSWERS.put("/v1/voices", new Canned(503, "down"));
+        HttpResponse<String> r = send("GET", "/api/voice", null);
+        assertThat(r.statusCode()).isEqualTo(200);
+        JsonNode v = new tools.jackson.databind.json.JsonMapper().readTree(r.body());
+        assertThat(v.path("reachable").asBoolean(true)).isFalse();
+        assertThat(v.path("error").asString()).isEqualTo(VoiceController.UNREACHABLE);
+        assertThat(v.path("voices")).isEmpty();
+        ANSWERS.put("/v1/voices/en_GB-alan-medium/sample", new Canned(503, "down"));
+        assertThat(send("GET", "/api/voice/en_GB-alan-medium/sample", null).statusCode()).isEqualTo(502);
+    }
+
+    @Test
+    void pagesAllowAudioFromOwnOriginSoSamplesPlay() throws Exception {
+        assertThat(send("GET", "/api/voice", null).headers().firstValue("Content-Security-Policy").orElse(""))
+                .contains("media-src 'self'");
+    }
+
+    @Test
     void choosingAnUnlistedVoiceIsRefused() throws Exception {
         assertThat(send("POST", "/api/voice/choose", "voice=nl_NL-x-medium").statusCode()).isEqualTo(400);
         assertThat(send("POST", "/api/voice/choose", "").statusCode()).isEqualTo(400);

@@ -34,7 +34,7 @@ info:
     - Page POST bodies are `application/x-www-form-urlencoded`, read up to 64 KiB, first value of a repeated key.
     - Every response from `Handler.send` carries `Cache-Control: no-store` (static files: `private, max-age=86400`),
       the Content-Security-Policy `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src
-      'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      'self'; connect-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`. JSON from `send_upstream` is
       `application/json; charset=utf-8`; `/api/live` and `/api/log/<t|r>N` are plain `application/json`.
     - Text of errors and pages is partly Dutch (existing text stays as it is).

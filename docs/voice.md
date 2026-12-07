@@ -207,6 +207,9 @@ forms; the route maps them to `VoiceSettings`' `voice:enabled` and `voice:approv
   URL, the chosen voice and both switches. With the voice service down it answers `reachable: false` and the page says so.
 - `GET /api/voice/<id>/sample`: the sample (`audio/wav`) through the inbox, so the browser never talks to the voice service.
   A "Play sample" button sits by every voice.
+  The page's Content-Security-Policy has `media-src 'self'` for this: without it (`default-src 'none'`) the browser blocks
+  the sample audio and Play sample does nothing, although the route answers 200 (H-034). When the voice service is down
+  `GET /api/voice` answers `reachable: false` and the page says the voices can't be reached, not "no voices".
 - `POST /api/voice/choose` (`voice=<id>`): stores the choice. An id that is not on the list is a 400. Choosing is the radio button.
 
 The backend's address for the service is `VOICE_URL` in `config/inbox.conf` (loopback). The voice turn reads the same keys through

@@ -36,6 +36,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 BUILD_TIMEOUT = 20 * 60
 RETRY_SECONDS = 30 * 60  # een mislukte build (bijvoorbeeld npm even onbereikbaar) daarna opnieuw proberen
 HOMELAB = "homelab"
+KITT = "kitt"  # its deploys also start the voice check (H-034)
 CI_TIMEOUT = 30 * 60  # a commit whose CI hasn't finished by then is skipped (a later commit is still deployed)
 SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 # A run that ended like this is red; "success", "neutral" and "skipped" are fine.
@@ -439,6 +440,8 @@ def deploy(name, kind, sha, state):
         except StepError as e:
             log(name, f"oude images opruimen mislukt: {e}")
     log(name, f"{sha[:7]} draait")
+    if name == KITT:
+        request_voice_check()  # the end of every kitt deploy (H-034)
     return state
 
 
@@ -594,7 +597,7 @@ def cycle(only=None, hints=None):
 
 
 def request_voice_check():
-    """Ask root to run bin/homelab-voice-check (H-034): touching this file starts homelab-voice-check.path. deploy cannot
+    """Ask root to run bin/homelab-voice-check (H-034), after a homelab or a kitt deploy: touching this file starts homelab-voice-check.path. deploy cannot
     make the check's kitt call itself (it needs kitt's account), so the root unit runs it and records the result."""
     try:
         (STATE / "_voice-check-request").touch()

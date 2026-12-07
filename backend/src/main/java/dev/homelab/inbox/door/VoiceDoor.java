@@ -19,7 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>{@code GET /api/voice/audio/<turn>/<n>}: one spoken sentence as WAV, from memory, for five minutes.</li>
  * <li>{@code GET /api/voice/voices} and {@code /api/voice/voices/<id>/sample}: the voice list and a sample, as the
  * homelab page gets them, for the deployed voice check.</li>
- * <li>{@code GET /api/voice/state} and its alias {@code GET /api/voice}: the voice settings kitt needs ({@code enabled}, {@code voice}); the same object is
+ * <li>{@code GET /api/voice/state}: the voice settings kitt needs ({@code enabled}, {@code voice}); the same object is
  *     {@code voice} in {@code /api/clients/kitt}.</li>
  * </ul>
  */
@@ -63,9 +63,7 @@ public class VoiceDoor {
             }
             return json(turns.accept(body, contentType));
         }
-        // kitt as deployed asks for /api/voice (the name of the homelab page's voice list); with kitt's header it gets
-        // the state. Without the header the request never reaches this door and is the page's list.
-        if ((path.equals("/api/voice/state") || path.equals("/api/voice")) && get) {
+        if (path.equals("/api/voice/state") && get) {
             Result r = door.need("read");
             return json(r != null ? r : new Result(200, settings.state()));
         }

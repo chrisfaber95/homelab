@@ -109,7 +109,8 @@ The backend runs each turn (`backend/.../voice/VoiceTurns.java`); kitt only reco
 |---|---|
 | `POST /api/voice/turn` | body = one recording (up to 8 MB). 202 `{"turn": n}`; 403 when voice is off or kitt may not ask; 413 when too big |
 | `GET /api/voice/audio/<turn>/<n>` | one spoken sentence as WAV, from memory, for five minutes (never written to a file) |
-| `GET /api/voice/state` (also answered at `GET /api/voice` for kitt, whose deployed build asks that path) | `{"enabled": bool, "voice": id or null}`; the same object is `voice` in `GET /api/clients/kitt`, so kitt can hide the mic |
+| `GET /api/voice/state` | `{"enabled": bool, "voice": id or null}`; the same object is `voice` in `GET /api/clients/kitt`, so kitt can hide the mic |
+| `GET /api/voice/voices`, `GET /api/voice/voices/<id>/sample` | the homelab page's voice list and one sample (`audio/wav`), on kitt's door with the same peer check, so `bin/homelab-voice-check` can reach them without any loopback exemption on the front door. Not the choice (`POST /api/voice/choose` stays on the page) |
 
 A turn:
 
@@ -219,8 +220,8 @@ what came back:
 
 1. `kitt-voice-state`: `GET /api/voice/state` on the door, made the way kitt makes it: from kitt's service account (`setpriv`, root
    only; from another account the door's 403 is the answer, and is reported), with `X-Homelab-Client: kitt` and the owner's login.
-2. `voice-list`: the homelab page's `GET /api/voice`; fails when the list is empty or marked `reachable: false`.
-3. `sample:<id>`: `GET /api/voice/<id>/sample` for every listed voice. Passes only with a 2xx status, `audio/*` and a body over a WAV header.
+2. `voice-list`: `GET /api/voice/voices` on the door, the same way as call 1 (the front door refuses the box's own address, and gets no loopback exemption); fails when the list is empty or marked `reachable: false`.
+3. `sample:<id>`: `GET /api/voice/voices/<id>/sample` on the door for every listed voice. Passes only with a 2xx status, `audio/*` and a body over a WAV header.
 
 ```
 homelab-voice-check [--wait SECONDS] [--json]    # one command; --wait first waits for the inbox and voice service

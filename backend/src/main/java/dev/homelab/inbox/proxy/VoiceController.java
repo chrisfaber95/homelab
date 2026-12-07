@@ -51,7 +51,8 @@ public class VoiceController {
         Upstream.write(out, state());
     }
 
-    private Answer state() {
+    /** The page's voice view ({@code GET /api/voice}); kitt's door serves the same list at {@code /api/voice/voices}. */
+    public Answer state() {
         ObjectNode view = Upstream.JSON.createObjectNode();
         boolean enabled = true;
         boolean approve = false;
@@ -101,33 +102,42 @@ public class VoiceController {
         return false;
     }
 
+    /** A sample as the voice service made it: audio, or the refusal as JSON text with its status. */
+    public record Sample(int status, byte[] audio, String error) {}
+
     /** The voice saying its fixed sample line, as the voice service made it (audio/wav, kept in its memory). */
-    @GetMapping("/api/voice/{id}/sample")
-    public void sample(@PathVariable String id, HttpServletResponse out) throws IOException {
+    public Sample sampleOf(String id) {
         if (!id.matches("[A-Za-z0-9_-]{1,60}")) {
-            Upstream.write(out, Upstream.plainError(404, "Not found."));
-            return;
+            return new Sample(404, null, "Not found.");
         }
         try {
             HttpResponse<byte[]> r = CLIENT.send(HttpRequest.newBuilder(
                     URI.create(settings.voiceUrl() + "/v1/voices/" + id + "/sample")).timeout(Duration.ofSeconds(30)).GET().build(),
                     HttpResponse.BodyHandlers.ofByteArray());
             if (r.statusCode() != 200) {
-                Upstream.write(out, Upstream.plainError(r.statusCode() == 404 ? 404 : 502,
-                        r.statusCode() == 404 ? "Unknown voice." : UNREACHABLE));
-                return;
+                return r.statusCode() == 404 ? new Sample(404, null, "Unknown voice.") : new Sample(502, null, UNREACHABLE);
             }
-            out.setStatus(200);
-            out.setHeader("Content-Type", "audio/wav");
-            out.setHeader("Cache-Control", "no-store");
-            out.setContentLength(r.body().length);
-            out.getOutputStream().write(r.body());
+            return new Sample(200, r.body(), null);
         } catch (IOException e) {
-            Upstream.write(out, Upstream.plainError(502, UNREACHABLE));
+            return new Sample(502, null, UNREACHABLE);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            Upstream.write(out, Upstream.plainError(502, UNREACHABLE));
+            return new Sample(502, null, UNREACHABLE);
         }
+    }
+
+    @GetMapping("/api/voice/{id}/sample")
+    public void sample(@PathVariable String id, HttpServletResponse out) throws IOException {
+        Sample s = sampleOf(id);
+        if (s.audio() == null) {
+            Upstream.write(out, Upstream.plainError(s.status(), s.error()));
+            return;
+        }
+        out.setStatus(200);
+        out.setHeader("Content-Type", "audio/wav");
+        out.setHeader("Cache-Control", "no-store");
+        out.setContentLength(s.audio().length);
+        out.getOutputStream().write(s.audio());
     }
 
     @PostMapping("/api/voice/choose")

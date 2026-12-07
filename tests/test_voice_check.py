@@ -35,10 +35,10 @@ def good_routes():
     voices = {"voices": [{"id": "en_US-a"}, {"id": "en_GB-b"}, {"id": "en_GB-c"}]}
     routes = {
         "/api/voice/state": (200, "application/json", b'{"enabled": true, "voice": null}'),
-        "/api/voice": (200, "application/json", json.dumps(voices).encode()),
+        "/api/voice/voices": (200, "application/json", json.dumps(voices).encode()),
     }
     for v in voices["voices"]:
-        routes[f"/api/voice/{v['id']}/sample"] = (200, "audio/wav", WAV)
+        routes[f"/api/voice/voices/{v['id']}/sample"] = (200, "audio/wav", WAV)
     return routes
 
 
@@ -76,8 +76,8 @@ class VoiceCheck(unittest.TestCase):
 
     def test_sample_that_is_not_audio_fails(self):
         r = good_routes()
-        r["/api/voice/en_GB-b/sample"] = (200, "application/json", b'{"error":"upstream"}')
-        r["/api/voice/en_GB-c/sample"] = (502, "audio/wav", WAV)
+        r["/api/voice/voices/en_GB-b/sample"] = (200, "application/json", b'{"error":"upstream"}')
+        r["/api/voice/voices/en_GB-c/sample"] = (502, "audio/wav", WAV)
         p = self.run_check(r)
         self.assertEqual(p.returncode, 1)
         self.assertIn("FAIL sample:en_GB-b", p.stdout)
@@ -86,7 +86,7 @@ class VoiceCheck(unittest.TestCase):
 
     def test_unreachable_list_and_empty_list_fail(self):
         r = good_routes()
-        r["/api/voice"] = (200, "application/json", b'{"reachable": false, "voices": []}')
+        r["/api/voice/voices"] = (200, "application/json", b'{"reachable": false, "voices": []}')
         p = self.run_check(r)
         self.assertEqual(p.returncode, 1)
         self.assertIn("FAIL voice-list", p.stdout)

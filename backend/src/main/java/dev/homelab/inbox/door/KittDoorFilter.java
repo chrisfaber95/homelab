@@ -65,7 +65,7 @@ public class KittDoorFilter extends OncePerRequestFilter {
         for (String name : Collections.list(in.getHeaderNames())) {
             headers.put(name, in.getHeader(name));
         }
-        if (in.getRequestURI().startsWith("/api/voice/") || in.getRequestURI().equals("/api/voice")) {
+        if (in.getRequestURI().startsWith("/api/voice/")) {
             voiceCall(in, out, method, headers);
             return;
         }

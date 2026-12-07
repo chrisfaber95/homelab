@@ -2,6 +2,8 @@ package dev.homelab.inbox.door;
 
 import dev.homelab.inbox.voice.VoiceSettings;
 import dev.homelab.inbox.voice.VoiceTurns;
+import dev.homelab.inbox.proxy.Upstream.Answer;
+import dev.homelab.inbox.proxy.VoiceController;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -15,7 +17,9 @@ import tools.jackson.databind.json.JsonMapper;
  *     progress arrives as {@code voice} events on {@code /api/chat/stream}. 403 when voice is off or kitt may not ask,
  *     413 over {@link #MAX_AUDIO} bytes (the voice service's own limit).</li>
  * <li>{@code GET /api/voice/audio/<turn>/<n>}: one spoken sentence as WAV, from memory, for five minutes.</li>
- * <li>{@code GET /api/voice/state}: the voice settings kitt needs ({@code enabled}, {@code voice}); the same object is
+ * <li>{@code GET /api/voice/voices} and {@code /api/voice/voices/<id>/sample}: the voice list and a sample, as the
+ * homelab page gets them, for the deployed voice check.</li>
+ * <li>{@code GET /api/voice/state} and its alias {@code GET /api/voice}: the voice settings kitt needs ({@code enabled}, {@code voice}); the same object is
  *     {@code voice} in {@code /api/clients/kitt}.</li>
  * </ul>
  */
@@ -23,6 +27,7 @@ public class VoiceDoor {
 
     /** What the voice service accepts (8 MB). */
     public static final int MAX_AUDIO = 8 * 1024 * 1024;
+    private static final Pattern SAMPLE_PATH = Pattern.compile("/api/voice/voices/([A-Za-z0-9_-]{1,60})/sample");
     private static final Pattern AUDIO_PATH = Pattern.compile("/api/voice/audio/([0-9]+)/([0-9]+)");
 
     /** An answer that is not always JSON: a WAV goes out as it is. */
@@ -33,7 +38,16 @@ public class VoiceDoor {
     private final VoiceSettings settings;
     private final JsonMapper json;
 
+    private final VoiceController catalogue;
+
     public VoiceDoor(KittDoor door, VoiceTurns turns, VoiceSettings settings, JsonMapper json) {
+        this(door, turns, settings, json, null);
+    }
+
+    /** {@code catalogue} is the homelab page's voice list and samples, for kitt's door (the deployed voice check). */
+    public VoiceDoor(KittDoor door, VoiceTurns turns, VoiceSettings settings, JsonMapper json,
+                     VoiceController catalogue) {
+        this.catalogue = catalogue;
         this.door = door;
         this.turns = turns;
         this.settings = settings;
@@ -49,10 +63,28 @@ public class VoiceDoor {
             }
             return json(turns.accept(body, contentType));
         }
-        // kitt as deployed asks for /api/voice (the name of the homelab page's voice list); both give the state
+        // kitt as deployed asks for /api/voice (the name of the homelab page's voice list); with kitt's header it gets
+        // the state. Without the header the request never reaches this door and is the page's list.
         if ((path.equals("/api/voice/state") || path.equals("/api/voice")) && get) {
             Result r = door.need("read");
             return json(r != null ? r : new Result(200, settings.state()));
+        }
+        if (catalogue != null && get) {
+            // the voice list and a sample per voice, GET only, for the deployed check (never the choice)
+            Matcher v = SAMPLE_PATH.matcher(path);
+            if (path.equals("/api/voice/voices") || v.matches()) {
+                Result r = door.need("read");
+                if (r != null) {
+                    return json(r);
+                }
+                if (!v.matches()) {
+                    Answer a = catalogue.state();
+                    return new Reply(a.status(), "application/json; charset=utf-8", a.json().getBytes(StandardCharsets.UTF_8));
+                }
+                VoiceController.Sample s = catalogue.sampleOf(v.group(1));
+                return s.audio() != null ? new Reply(200, "audio/wav", s.audio())
+                        : json(Result.error(s.status(), s.error()));
+            }
         }
         Matcher m = AUDIO_PATH.matcher(path);
         if (m.matches() && get) {

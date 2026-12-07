@@ -112,6 +112,8 @@ The backend runs each turn (`backend/.../voice/VoiceTurns.java`); kitt only reco
 | `GET /api/voice/state` | `{"enabled": bool, "voice": id or null}`; the same object is `voice` in `GET /api/clients/kitt`, so kitt can hide the mic |
 | `GET /api/voice/voices`, `GET /api/voice/voices/<id>/sample` | the homelab page's voice list and one sample (`audio/wav`), on kitt's door with the same peer check, so `bin/homelab-voice-check` can reach them without any loopback exemption on the front door. Not the choice (`POST /api/voice/choose` stays on the page) |
 
+`GET /api/voice` is not on this door: it is only the homelab page's voice list.
+
 A turn:
 
 1. The upload goes to the voice service (`/v1/transcribe`) and is dropped.

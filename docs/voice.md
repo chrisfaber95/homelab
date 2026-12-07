@@ -212,6 +212,35 @@ forms; the route maps them to `VoiceSettings`' `voice:enabled` and `voice:approv
 The backend's address for the service is `VOICE_URL` in `config/inbox.conf` (loopback). The voice turn reads the same keys through
 `VoiceSettings` on every turn. Voice in Discord or on the homelab page itself is out of scope.
 
+## Deployed check (H-034)
+
+`bin/homelab-voice-check` calls the **real deployed routes** (never mocks) and exits non-zero, naming the call that failed and
+what came back:
+
+1. `kitt-voice-state`: `GET /api/voice/state` on the door, made the way kitt makes it: from kitt's service account (`setpriv`, root
+   only; from another account the door's 403 is the answer, and is reported), with `X-Homelab-Client: kitt` and the owner's login.
+2. `voice-list`: the homelab page's `GET /api/voice`; fails when the list is empty or marked `reachable: false`.
+3. `sample:<id>`: `GET /api/voice/<id>/sample` for every listed voice. Passes only with a 2xx status, `audio/*` and a body over a WAV header.
+
+```
+homelab-voice-check [--wait SECONDS] [--json]    # one command; --wait first waits for the inbox and voice service
+python3 -m unittest tests.test_voice_check       # the script against a stand-in server (checks no file is left behind)
+```
+
+It records no audio and writes no file: bodies stay in shell variables. Settings (environment): `VOICE_CHECK_BASE` (default
+`http://127.0.0.1:8105`), `VOICE_CHECK_KITT_ACCOUNT`, `VOICE_CHECK_OWNER`, `VOICE_CHECK_TIMEOUT`.
+
+**After every homelab deploy.** `homelab-deploy` (account `deploy`, which cannot act as kitt) touches
+`/srv/homelab/state/_voice-check-request` when the homelab repo's deploy lands (`request_voice_check`). That starts
+`homelab-voice-check.path` and so `homelab-voice-check.service` (root, oneshot, waits up to 90 s for the services), which writes the
+result to `/var/lib/homelab-voice-check/last.json` (the one file that stays: the JSON result, no audio). `bin/homelab-health` reads
+it as the check `voice`, so it shows in `homelab-overview` and `homelab-monitor` alerts like every other check. A later kitt deploy
+hook only needs `systemctl start homelab-voice-check.service` or the same request file. Install: `sudo bash
+/var/lib/homelab/repo/scripts/33-voice-check.sh` (first time by hand: a new script gets only a baseline from `homelab-admin`).
+
+Known limit: the homelab page refuses the box itself (`TailnetAccess`), so calls 2 and 3 are refused from the box until the page's
+voice routes can be reached by this check (the H-034 task "Forward the homelab page's voice routes").
+
 ## Measuring speed (`bin/homelab-voice-bench`)
 
 Brief H-033's speed criteria are measured with `bin/homelab-voice-bench` (Python stdlib only; run it on the box, as `inbox`,

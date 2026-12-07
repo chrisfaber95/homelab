@@ -246,4 +246,20 @@ if [[ -r "$CONFDIR/backup.conf" ]]; then
   fi
 fi
 
+# --- Voice (H-034): the last run of bin/homelab-voice-check, started by homelab-deploy after every deploy
+# (systemd/homelab-voice-check.path). The unit writes the result as JSON; this only reads it. Missing file: WARN
+# (the check is not installed or has not run yet). A failed run is FAIL, with the calls that failed.
+VOICE_CHECK_RESULT="${VOICE_CHECK_RESULT:-/var/lib/homelab-voice-check/last.json}"
+if [[ -e /etc/systemd/system/homelab-voice-check.path || -e $VOICE_CHECK_RESULT ]]; then
+  if [[ ! -r $VOICE_CHECK_RESULT ]]; then
+    report WARN voice "no voice check run yet (scripts/33-voice-check.sh; it runs after each deploy)"
+  elif ! jq -e '.ok | type == "boolean"' "$VOICE_CHECK_RESULT" >/dev/null 2>&1; then
+    report FAIL voice "$VOICE_CHECK_RESULT is not a voice check result"
+  elif [[ $(jq -r .ok "$VOICE_CHECK_RESULT") == true ]]; then
+    report OK voice "voice check passed at $(jq -r .at "$VOICE_CHECK_RESULT") ($(jq '.calls | length' "$VOICE_CHECK_RESULT") calls)"
+  else
+    report FAIL voice "voice check failed at $(jq -r .at "$VOICE_CHECK_RESULT"): $(jq -r '[.calls[] | select(.ok | not) | "\(.name): \(.detail)"] | join(" | ") | .[0:400]' "$VOICE_CHECK_RESULT")"
+  fi
+fi
+
 exit "$failed"

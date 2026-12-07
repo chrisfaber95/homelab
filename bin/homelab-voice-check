@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# homelab-voice-check (H-034): proves on the deployed box that voice works, by calling the real routes. No mocks.
+#   1. kitt's voice-state call through the box's door, made the way kitt makes it: from kitt's service account, with
+#      X-Homelab-Client: kitt and the owner's login from the gate (docs/kitt.md, "The peer check")
+#   2. the homelab page's voice list (GET /api/voice)
+#   3. one sample request per listed voice (GET /api/voice/<id>/sample): it passes only with a 2xx status and audio/*
+# Exit 0: every call passed. Exit 1: at least one failed; each line says which call and what came back. Exit 2: usage.
+# One command, so a later deploy hook (kitt's) can call it too:  homelab-voice-check [--wait SECONDS] [--json]
+#   --wait N   first wait up to N seconds for the inbox and the voice service to answer (right after a deploy)
+#   --json     print one JSON object {ok, at, calls: [{name, ok, detail}]} instead of the lines
+# It records no audio and writes no file: response bodies stay in shell variables and are dropped, and the one call
+# that needs kitt's account runs in a subshell (setpriv), not through a temp file. It keeps nothing, even on failure.
+# Run it as root for call 1 (only root can switch to kitt's account); as another account call 1 reports what the door
+# says to a stranger. Settings come from the environment (defaults match config/inbox.conf).
+set -uo pipefail
+
+BASE="${VOICE_CHECK_BASE:-http://127.0.0.1:8105}"        # the inbox: the door (1) and the homelab page (2, 3)
+VOICE_URL="${VOICE_CHECK_VOICE_URL:-http://127.0.0.1:8132}"   # only for --wait
+KITT_ACCOUNT="${VOICE_CHECK_KITT_ACCOUNT:-homelab-app-kitt}"
+TIMEOUT="${VOICE_CHECK_TIMEOUT:-60}"                       # per call; the first sample of a voice is made on request
+WAIT=0
+JSON=0
+while (( $# )); do
+  case $1 in
+    --wait) WAIT="${2:-}"; shift 2 || { echo "--wait needs seconds" >&2; exit 2; } ;;
+    --json) JSON=1; shift ;;
+    -h|--help) sed -n 2,14p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "usage: homelab-voice-check [--wait SECONDS] [--json]" >&2; exit 2 ;;
+  esac
+done
+[[ $WAIT =~ ^[0-9]+$ ]] || { echo "--wait needs whole seconds" >&2; exit 2; }
+for tool in curl jq; do command -v "$tool" >/dev/null || { echo "homelab-voice-check needs $tool" >&2; exit 2; }; done
+
+results=()   # one JSON object per call
+failed=0
+record() {   # record <name> <ok 0|1> <detail>
+  local name=$1 ok=$2 detail=$3
+  detail=$(printf '%s' "$detail" | tr -c '[:print:]' '.' | cut -c1-300)
+  results+=("$(jq -cn --arg n "$name" --argjson ok "$ok" --arg d "$detail" '{name:$n, ok:($ok==1), detail:$d}')")
+  (( ok == 1 )) || failed=1
+  (( JSON )) || printf '%-4s %-22s %s\n' "$([[ $ok == 1 ]] && echo PASS || echo FAIL)" "$name" "$detail"
+}
+
+# call <as-prefix...> -- <curl args>: sets CODE, CTYPE, SIZE, FULL (the whole body) and BODY (300 printable bytes).
+# The body is read into memory and dropped; nothing is written to disk.
+call() {
+  local prefix=()
+  while [[ $1 != -- ]]; do prefix+=("$1"); shift; done
+  shift
+  local raw meta
+  raw=$("${prefix[@]}" curl -sS -m "$TIMEOUT" -w '\n%{http_code} %{content_type} %{size_download}' "$@" 2>&1 | tr -d '\0')
+  meta=${raw##*$'\n'}
+  if [[ $meta =~ ^([0-9]{3})\ (.*)\ ([0-9]+)$ ]]; then
+    CODE=${BASH_REMATCH[1]}; CTYPE=${BASH_REMATCH[2]}; SIZE=${BASH_REMATCH[3]}
+    FULL=${raw%$'\n'*}
+  else
+    CODE=000; CTYPE=""; SIZE=0; FULL=$raw   # curl itself failed (connection refused, timeout): its message
+  fi
+  BODY=$(printf '%s' "$FULL" | head -c 300 | tr -c '[:print:]' '.')
+}
+
+if (( WAIT )); then
+  deadline=$(( SECONDS + WAIT ))
+  until curl -fsS -m 3 "$BASE/api/backend/health" >/dev/null 2>&1 && curl -fsS -m 3 "$VOICE_URL/health" >/dev/null 2>&1; do
+    (( SECONDS < deadline )) || break
+    sleep 2
+  done
+fi
+
+# 1. kitt's voice-state call, as kitt makes it
+prefix=(env)
+who=" (as $(id -un), not kitt's account)"
+if (( EUID == 0 )) && kitt=$(getent passwd "$KITT_ACCOUNT") && [[ -n $kitt ]]; then
+  IFS=: read -r _ _ kuid kgid _ <<<"$kitt"
+  prefix=(setpriv --reuid="$kuid" --regid="$kgid" --clear-groups)
+  who=" (as $KITT_ACCOUNT)"
+fi
+owner=${VOICE_CHECK_OWNER:-$(tailscale status --json 2>/dev/null | jq -r '.User[.Self.UserID|tostring].LoginName // empty' 2>/dev/null)}
+call "${prefix[@]}" -- -H 'X-Homelab-Client: kitt' ${owner:+-H "Tailscale-User-Login: $owner"} "$BASE/api/voice/state"
+if [[ $CODE == 200 ]] && jq -e 'has("enabled")' <<<"$BODY" >/dev/null 2>&1; then
+  record kitt-voice-state 1 "GET /api/voice/state$who: 200 $BODY"
+else
+  record kitt-voice-state 0 "GET /api/voice/state$who: HTTP $CODE ${CTYPE:+($CTYPE) }$BODY"
+fi
+
+# 2. the homelab page's voice list
+call -- -H 'Accept: application/json' "$BASE/api/voice"
+list=$FULL
+ids=()
+if [[ $CODE == 200 ]] && jq -e '.voices | type == "array"' <<<"$list" >/dev/null 2>&1; then
+  mapfile -t ids < <(jq -r '.voices[].id' <<<"$list")
+  reachable=$(jq -r 'if has("reachable") then .reachable else true end' <<<"$list")
+  if [[ $reachable == false ]]; then
+    record voice-list 0 "GET /api/voice: 200 but the voice service is marked unreachable: $BODY"
+  elif (( ${#ids[@]} == 0 )); then
+    record voice-list 0 "GET /api/voice: 200 but no voices listed: $BODY"
+  else
+    record voice-list 1 "GET /api/voice: 200, ${#ids[@]} voices: ${ids[*]}"
+  fi
+else
+  record voice-list 0 "GET /api/voice: HTTP $CODE ${CTYPE:+($CTYPE) }$BODY"
+fi
+unset list FULL
+
+# 3. one sample per listed voice: a 2xx status and audio, and the audio must not be empty
+for id in "${ids[@]}"; do
+  [[ $id =~ ^[A-Za-z0-9_.-]+$ ]] || { record "sample:$id" 0 "voice id has odd characters, not requested"; continue; }
+  call -- "$BASE/api/voice/$id/sample"
+  if [[ $CODE == 2?? && $CTYPE == audio/* && $SIZE -gt 44 ]]; then
+    record "sample:$id" 1 "GET /api/voice/$id/sample: $CODE $CTYPE, $SIZE bytes"
+  else
+    record "sample:$id" 0 "GET /api/voice/$id/sample: HTTP $CODE ${CTYPE:+($CTYPE) }$SIZE bytes${BODY:+: $BODY}"
+  fi
+done
+
+if (( JSON )); then
+  printf '%s\n' "${results[@]}" | jq -cs --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{ok: all(.[]; .ok), at: $at, calls: .}'
+elif (( failed )); then
+  echo "voice check FAILED: $(printf '%s\n' "${results[@]}" | jq -rs '[.[] | select(.ok|not) | .name] | join(", ")')"
+else
+  echo "voice check passed (${#results[@]} calls)"
+fi
+exit "$failed"

@@ -49,7 +49,8 @@ public class VoiceDoor {
             }
             return json(turns.accept(body, contentType));
         }
-        if (path.equals("/api/voice/state") && get) {
+        // kitt as deployed asks for /api/voice (the name of the homelab page's voice list); both give the state
+        if ((path.equals("/api/voice/state") || path.equals("/api/voice")) && get) {
             Result r = door.need("read");
             return json(r != null ? r : new Result(200, settings.state()));
         }

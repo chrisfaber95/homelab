@@ -109,7 +109,7 @@ The backend runs each turn (`backend/.../voice/VoiceTurns.java`); kitt only reco
 |---|---|
 | `POST /api/voice/turn` | body = one recording (up to 8 MB). 202 `{"turn": n}`; 403 when voice is off or kitt may not ask; 413 when too big |
 | `GET /api/voice/audio/<turn>/<n>` | one spoken sentence as WAV, from memory, for five minutes (never written to a file) |
-| `GET /api/voice/state` | `{"enabled": bool, "voice": id or null}`; the same object is `voice` in `GET /api/clients/kitt`, so kitt can hide the mic |
+| `GET /api/voice/state` (also answered at `GET /api/voice` for kitt, whose deployed build asks that path) | `{"enabled": bool, "voice": id or null}`; the same object is `voice` in `GET /api/clients/kitt`, so kitt can hide the mic |
 
 A turn:
 

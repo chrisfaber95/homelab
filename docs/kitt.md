@@ -234,6 +234,9 @@ Certificate Transparency logs (no other change in who can reach anything). Witho
 
 Voice turns, their routes, settings and progress events (`event: voice` on the chat stream) are in `docs/voice.md`
 ("The voice turn (backend)"). A recording reaches the door through the gate, whose request body limit is 5 MiB (a voice upload is at most 4 MB).
+The voice-state call passes the same peer check as every kitt call (client header, kitt's service account as the
+owner of the connection, the owner's login from the gate); any other account gets 403 `refused: not from kitt's service
+account`. kitt's deployed build asks `GET /api/voice`, the design says `GET /api/voice/state`: the door answers both.
 
 ## After a rebuild
 

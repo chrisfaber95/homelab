@@ -284,6 +284,26 @@ class KittDoorHttpTest {
         }
     }
 
+    @Test
+    void kittsVoiceStateCallIsAnsweredAtBothPathsAndOnlyForKittsAccount() throws Exception {
+        for (String path : new String[] {"/api/voice/state", "/api/voice"}) {
+            HttpResponse<String> ok = get(path, "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER);
+            assertThat(ok.statusCode()).as(path + " " + ok.body()).isEqualTo(200);
+            assertThat(json.readTree(ok.body()).path("enabled").asBoolean()).isTrue();
+        }
+        account(ownUid() + 1); // another account owns this connection: the voice state is refused too
+        try {
+            for (String path : new String[] {"/api/voice/state", "/api/voice"}) {
+                HttpResponse<String> r = get(path, "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER);
+                assertThat(r.statusCode()).as(path).isEqualTo(403);
+                assertThat(json.readTree(r.body()).path("error").asString())
+                        .isEqualTo("refused: not from kitt's service account");
+            }
+        } finally {
+            account(ownUid());
+        }
+    }
+
     // --- the streams (H-032) ---------------------------------------------------------------------------------------
 
     @Autowired

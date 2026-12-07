@@ -6,7 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 public final class SecurityHeaders {
 
     public static final String CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'self' 'unsafe-inline'; "
-            + "script-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; "
+            + "script-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; "
             + "base-uri 'none'; frame-ancestors 'none'";
 
     private SecurityHeaders() {}

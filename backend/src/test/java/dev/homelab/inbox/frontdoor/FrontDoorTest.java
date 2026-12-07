@@ -51,7 +51,7 @@ class FrontDoorTest {
     static final String JSON_UTF8 = "application/json; charset=utf-8";
     static final String OWNER = "chris@example.com";
     static final String PYTHON_CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
-            + "font-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; "
+            + "font-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; "
             + "frame-ancestors 'none'";
     static final List<String[]> MUTATING = List.of(new String[] {"POST", "/api/forge/start"},
             new String[] {"POST", "/api/search/ask"}, new String[] {"POST", "/api/search/feedback"},

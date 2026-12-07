@@ -164,6 +164,10 @@ elif [[ $changed -eq 1 ]]; then
   fi
 fi
 
+# H-034: the deployed voice check should test the jar that is now running, so ask for it after the restart (homelab-deploy's own
+# request comes earlier, while this script may still be building; the check also waits for the backend to start after the jar).
+touch /srv/homelab/state/_voice-check-request 2>/dev/null || true
+
 echo "== Check"
 body=""
 for _ in $(seq 1 45); do

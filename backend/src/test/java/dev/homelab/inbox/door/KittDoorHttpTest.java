@@ -296,11 +296,13 @@ class KittDoorHttpTest {
         assertThat(list.statusCode()).as(list.body()).isEqualTo(200);
         assertThat(json.readTree(list.body()).path("voices").isArray()).isTrue();
         assertThat(get("/api/voice/voices/en_US-ryan-medium/sample", kitt).statusCode()).isIn(200, 502);
-        // /api/voice is the homelab page's route, not one kitt's door answers
-        assertThat(get("/api/voice", kitt).statusCode()).isEqualTo(404);
+        // with kitt's header /api/voice is the alias of the state, as kitt as deployed asks for it
+        HttpResponse<String> alias = get("/api/voice", kitt);
+        assertThat(alias.statusCode()).as(alias.body()).isEqualTo(200);
+        assertThat(alias.body()).isEqualTo(state.body());
         account(ownUid() + 1); // another account owns this connection: every voice route refuses
         try {
-            for (String path : new String[] {"/api/voice/state", "/api/voice/voices",
+            for (String path : new String[] {"/api/voice/state", "/api/voice", "/api/voice/voices",
                     "/api/voice/voices/en_US-ryan-medium/sample"}) {
                 HttpResponse<String> r = get(path, kitt);
                 assertThat(r.statusCode()).as(path).isEqualTo(403);

@@ -238,7 +238,8 @@ The voice-state call passes the same peer check as every kitt call (client heade
 owner of the connection, the owner's login from the gate); any other account gets 403 `refused: not from kitt's service
 account`. The same check guards the voice list and samples (`GET /api/voice/voices`, `/api/voice/voices/<id>/sample`), which
 exist so the deployed voice check reaches them as kitt's account; the front door gets no loopback exemption. `GET /api/voice`
-is the homelab page's route and is not answered on kitt's door; kitt asks `/api/voice/state`.
+with kitt's header is an alias of `/api/voice/state` (kitt as deployed asks for it); without the header it is the homelab
+page's voice list.
 
 ## After a rebuild
 

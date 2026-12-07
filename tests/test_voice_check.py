@@ -98,6 +98,44 @@ class VoiceCheck(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertIn("FAIL kitt-voice-state", p.stdout)
 
+    def run_wait(self, started, jar_age):
+        """--wait with the backend started at `started` (a date) and the jar written `jar_age` s ago (a start at
+        the epoch counts as 'long ago'). The stub systemctl and jar live outside the checked directory."""
+        stub_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(stub_dir.cleanup)
+        sysctl = Path(stub_dir.name) / "systemctl"
+        sysctl.write_text(f"#!/bin/sh\necho '{started}'\n")
+        sysctl.chmod(0o755)
+        jar = Path(stub_dir.name) / "inbox-backend.jar"
+        jar.write_bytes(b"jar")
+        old = jar.stat().st_mtime - jar_age
+        os.utime(jar, (old, old))
+        os.environ["VOICE_CHECK_SYSTEMCTL"] = str(sysctl)
+        os.environ["VOICE_CHECK_BACKEND_JAR"] = str(jar)
+        os.environ["VOICE_CHECK_VOICE_URL"] = f"http://127.0.0.1:{self.server.server_port}"
+        self.addCleanup(lambda: [os.environ.pop(k, None) for k in (
+            "VOICE_CHECK_SYSTEMCTL", "VOICE_CHECK_BACKEND_JAR", "VOICE_CHECK_VOICE_URL")])
+        routes = good_routes()
+        routes["/health"] = (200, "application/json", b"{}")
+        routes["/api/backend/health"] = (200, "application/json", b"{}")
+        return self.run_check(routes, "--wait", "4")
+
+    def test_wait_passes_when_the_backend_started_after_the_jar(self):
+        p = self.run_wait("Mon 2026-12-07 10:44:50 UTC", jar_age=10_000_000)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("PASS backend-current", p.stdout)
+
+    def test_wait_fails_while_the_backend_still_runs_the_old_jar(self):
+        # started in 2020, the jar was written just now: the restart has not happened (or was postponed)
+        p = self.run_wait("Wed 2020-01-01 00:00:00 UTC", jar_age=0)
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("FAIL backend-current", p.stdout)
+        self.assertIn("old jar", p.stdout)
+
+    def test_without_wait_the_backend_age_is_not_judged(self):
+        p = self.run_check(good_routes())
+        self.assertNotIn("backend-current", p.stdout)
+
     def test_json_output(self):
         p = self.run_check(good_routes(), "--json")
         out = json.loads(p.stdout)

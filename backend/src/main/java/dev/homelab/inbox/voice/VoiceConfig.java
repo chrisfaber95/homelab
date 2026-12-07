@@ -62,8 +62,7 @@ class VoiceConfig {
     }
 
     @Bean
-    VoiceDoor voiceDoor(KittDoor door, VoiceTurns turns, VoiceSettings settings, JsonMapper json,
-                        dev.homelab.inbox.proxy.VoiceController catalogue) {
-        return new VoiceDoor(door, turns, settings, json, catalogue);
+    VoiceDoor voiceDoor(KittDoor door, VoiceTurns turns, VoiceSettings settings, JsonMapper json) {
+        return new VoiceDoor(door, turns, settings, json);
     }
 }

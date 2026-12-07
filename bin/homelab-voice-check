@@ -2,8 +2,8 @@
 # homelab-voice-check (H-034): proves on the deployed box that voice works, by calling the real routes. No mocks.
 #   1. kitt's voice-state call through the box's door, made the way kitt makes it: from kitt's service account, with
 #      X-Homelab-Client: kitt and the owner's login from the gate (docs/kitt.md, "The peer check")
-#   2. the voice list (GET /api/voice/voices), also through kitt's door, as kitt's account
-#   3. one sample request per listed voice (GET /api/voice/voices/<id>/sample), the same way: it passes only with a 2xx status and audio/*
+#   2. the homelab page's voice list (GET /api/voice)
+#   3. one sample request per listed voice (GET /api/voice/<id>/sample): it passes only with a 2xx status and audio/*
 # Exit 0: every call passed. Exit 1: at least one failed; each line says which call and what came back. Exit 2: usage.
 # One command, so a later deploy hook (kitt's) can call it too:  homelab-voice-check [--wait SECONDS] [--json]
 #   --wait N   first wait up to N seconds for the inbox and the voice service to answer (right after a deploy)
@@ -76,41 +76,40 @@ if (( EUID == 0 )) && kitt=$(getent passwd "$KITT_ACCOUNT") && [[ -n $kitt ]]; t
   who=" (as $KITT_ACCOUNT)"
 fi
 owner=${VOICE_CHECK_OWNER:-$(tailscale status --json 2>/dev/null | jq -r '.User[.Self.UserID|tostring].LoginName // empty' 2>/dev/null)}
-kitt_hdr=(-H 'X-Homelab-Client: kitt'); [[ -z $owner ]] || kitt_hdr+=(-H "Tailscale-User-Login: $owner")
-call "${prefix[@]}" -- "${kitt_hdr[@]}" "$BASE/api/voice/state"
+call "${prefix[@]}" -- -H 'X-Homelab-Client: kitt' ${owner:+-H "Tailscale-User-Login: $owner"} "$BASE/api/voice/state"
 if [[ $CODE == 200 ]] && jq -e 'has("enabled")' <<<"$BODY" >/dev/null 2>&1; then
   record kitt-voice-state 1 "GET /api/voice/state$who: 200 $BODY"
 else
   record kitt-voice-state 0 "GET /api/voice/state$who: HTTP $CODE ${CTYPE:+($CTYPE) }$BODY"
 fi
 
-# 2. the voice list, through kitt's door like call 1 (the front door refuses the box's own address)
-call "${prefix[@]}" -- "${kitt_hdr[@]}" -H 'Accept: application/json' "$BASE/api/voice/voices"
+# 2. the homelab page's voice list
+call -- -H 'Accept: application/json' "$BASE/api/voice"
 list=$FULL
 ids=()
 if [[ $CODE == 200 ]] && jq -e '.voices | type == "array"' <<<"$list" >/dev/null 2>&1; then
   mapfile -t ids < <(jq -r '.voices[].id' <<<"$list")
   reachable=$(jq -r 'if has("reachable") then .reachable else true end' <<<"$list")
   if [[ $reachable == false ]]; then
-    record voice-list 0 "GET /api/voice/voices$who: 200 but the voice service is marked unreachable: $BODY"
+    record voice-list 0 "GET /api/voice: 200 but the voice service is marked unreachable: $BODY"
   elif (( ${#ids[@]} == 0 )); then
-    record voice-list 0 "GET /api/voice/voices$who: 200 but no voices listed: $BODY"
+    record voice-list 0 "GET /api/voice: 200 but no voices listed: $BODY"
   else
-    record voice-list 1 "GET /api/voice/voices$who: 200, ${#ids[@]} voices: ${ids[*]}"
+    record voice-list 1 "GET /api/voice: 200, ${#ids[@]} voices: ${ids[*]}"
   fi
 else
-  record voice-list 0 "GET /api/voice/voices$who: HTTP $CODE ${CTYPE:+($CTYPE) }$BODY"
+  record voice-list 0 "GET /api/voice: HTTP $CODE ${CTYPE:+($CTYPE) }$BODY"
 fi
 unset list FULL
 
 # 3. one sample per listed voice: a 2xx status and audio, and the audio must not be empty
 for id in "${ids[@]}"; do
   [[ $id =~ ^[A-Za-z0-9_.-]+$ ]] || { record "sample:$id" 0 "voice id has odd characters, not requested"; continue; }
-  call "${prefix[@]}" -- "${kitt_hdr[@]}" "$BASE/api/voice/voices/$id/sample"
+  call -- "$BASE/api/voice/$id/sample"
   if [[ $CODE == 2?? && $CTYPE == audio/* && $SIZE -gt 44 ]]; then
-    record "sample:$id" 1 "GET /api/voice/voices/$id/sample$who: $CODE $CTYPE, $SIZE bytes"
+    record "sample:$id" 1 "GET /api/voice/$id/sample: $CODE $CTYPE, $SIZE bytes"
   else
-    record "sample:$id" 0 "GET /api/voice/voices/$id/sample$who: HTTP $CODE ${CTYPE:+($CTYPE) }$SIZE bytes${BODY:+: $BODY}"
+    record "sample:$id" 0 "GET /api/voice/$id/sample: HTTP $CODE ${CTYPE:+($CTYPE) }$SIZE bytes${BODY:+: $BODY}"
   fi
 done
 

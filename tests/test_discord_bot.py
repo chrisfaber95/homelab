@@ -580,6 +580,17 @@ class Relay(BotTest):
         self.assertEqual(len(self.out), 2)
         self.assertEqual(core.TASK_MARK.search(self.out[0][0]).group(1), "12")
 
+    async def test_announcements_kitt_showed_are_not_posted_but_the_others_are(self):
+        self.cursor.save(0)
+        self.srv.data = [entry(1, "Deploy of homelab succeeded.", kind="notification", client="announcer", ref="announce:a1-1:kitt"),
+                         entry(2, "Welcome back. All quiet.", kind="notification", client="announcer", ref="greeting:2026-12-08:kitt"),
+                         entry(3, "The deploy of kitt failed.", kind="notification", client="announcer", ref="announce:a2-2:discord",
+                               link="https://h/?announcement=a2-2")]
+        await self.run_until(lambda: self.cursor.load() == 3)
+        (text, _), = self.out
+        self.assertIn("The deploy of kitt failed.", text)
+        self.assertIn("<https://h/?announcement=a2-2>", text)
+
     async def test_relayed_text_is_scrubbed(self):
         self.cursor.save(0)
         self.srv.data = [entry(1, f"leaked {FAKE_TOKEN}")]

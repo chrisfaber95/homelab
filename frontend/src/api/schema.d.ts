@@ -2733,7 +2733,7 @@ export interface paths {
         /**
          * Switch Discord, Discord approvals, kitt, kitt's voice or approving by voice on or off
          * @description Stores `switch:<name>` in the `kv` table and logs `switch <name> <state> by <device>`. 303 to `/#kitt` for the
-         *     kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
+         *     kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`, `kitt_speaks`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
          *     voice is on unless turned off, approving by voice is off until turned on.
          */
         post: {
@@ -2744,7 +2744,7 @@ export interface paths {
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
-                    switch: "discord" | "discord_approvals" | "kitt" | "kitt_voice" | "kitt_voice_approve";
+                    switch: "discord" | "discord_approvals" | "kitt" | "kitt_voice" | "kitt_voice_approve" | "kitt_speaks";
                     state: "on" | "off";
                 };
                 cookie?: never;
@@ -4151,6 +4151,8 @@ export interface components {
                 kitt_voice: boolean;
                 /** @description approving by voice from kitt; off until turned on */
                 kitt_voice_approve: boolean;
+                /** @description Kitt speaks up (H-035): announcements, greeting and briefing; on unless turned off */
+                kitt_speaks: boolean;
                 /** @description kitt's permissions, sorted */
                 kitt_may: string[];
             };

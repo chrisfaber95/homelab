@@ -83,6 +83,7 @@ test("the Kitt voice section has both switches and at least 3 voices with a samp
   const section = page.locator("#kitt-voice");
   await expect(section.locator("#switch-kitt_voice")).toHaveText("On");
   await expect(section.locator("#switch-kitt_voice_approve")).toHaveText("Off");
+  await expect(page.locator("#kitt #switch-kitt_speaks")).toHaveText("On");
   await expect(section.getByRole("button", { name: /Play a sample of/ })).toHaveCount(3);
   await section.getByRole("radio").nth(2).check();
   await expect.poll(() => chosen.length).toBe(1);

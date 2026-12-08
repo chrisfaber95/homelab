@@ -160,6 +160,23 @@ public class ChatActions {
         return Result.of(200, "task", tid, "url", pageUrl(tid));
     }
 
+    /** An offer of an announcement (H-035): a task that failed, capped or was refused goes back in the queue, as Retry on the page. */
+    public Result retryTask(String client, long taskId) {
+        if (!conversation.allowed(client, "start_task")) {
+            return refused(client, "start_task");
+        }
+        Task t = tasks.get(taskId).orElse(null);
+        if (t == null) {
+            return Result.error(404, "no such task");
+        }
+        if (!Set.of("failed", "capped", "refused").contains(t.status())) {
+            return Result.error(409, "task " + t.id() + " is " + t.status() + ", not failed");
+        }
+        taskActions.retry(t, "");
+        notes.note("chris", client, "message", "Retry task " + t.id(), pageUrl(t.id()), "task:" + t.id());
+        return Result.of(200, "task", t.id(), "url", pageUrl(t.id()));
+    }
+
     /** A reply to a question from Claude (or a reaction to its answer): continues the task as the page does. */
     public Result answer(String client, String taskId, String text) {
         if (!conversation.allowed(client, "answer")) {

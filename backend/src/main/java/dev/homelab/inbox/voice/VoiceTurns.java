@@ -224,7 +224,7 @@ public class VoiceTurns {
 
     // --- approving by voice -----------------------------------------------------------------------------------------
 
-    static boolean isYes(String transcript) {
+    public static boolean isYes(String transcript) {
         return YES.contains(transcript.toLowerCase().replaceAll("[^a-z' ]", " ").replaceAll("\\s+", " ").strip());
     }
 

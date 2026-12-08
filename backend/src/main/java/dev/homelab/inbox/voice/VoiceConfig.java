@@ -39,8 +39,9 @@ class VoiceConfig {
     }
 
     @Bean
-    VoiceAnswerer voiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search) {
-        return new ClaudeVoiceAnswerer(claude, health, chat, search);
+    VoiceAnswerer voiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search,
+                                dev.homelab.inbox.announce.AnnounceSettings announce) {
+        return new ClaudeVoiceAnswerer(claude, health, chat, search, () -> announce.effectiveLanguage(null));
     }
 
     @Bean

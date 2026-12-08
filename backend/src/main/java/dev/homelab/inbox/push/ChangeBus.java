@@ -29,7 +29,9 @@ public class ChangeBus {
         /** A conversation entry was appended; the key is the entry id. */
         ENTRY,
         /** A client switch ({@code discord}, {@code discord_approvals}, {@code kitt}) was set; the key is its name. */
-        SWITCH
+        SWITCH,
+        /** A box event was stored (H-035, {@code events.BoxEvents}); the key is the event id. */
+        EVENT
     }
 
     public record Change(Kind kind, String key) {}

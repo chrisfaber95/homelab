@@ -136,7 +136,7 @@ def build(cfg, data_dir):
     stt = cfg["stt"]
     transcriber = engine.Transcriber(engine.WhisperBackend(stt, data_dir), stt)
     speaker = engine.Speaker(engine.PiperBackend(data_dir), cfg["tts"]["voices"], cfg["tts"]["default_voice"],
-                             cfg["tts"]["sample_text"])
+                             cfg["tts"]["sample_text"], cfg["tts"].get("sample_text_nl"))
     return transcriber, speaker
 
 

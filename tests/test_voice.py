@@ -74,7 +74,8 @@ class FakePiper:
 
 def make_server(backend):
     transcriber = engine.Transcriber(backend, CFG["stt"])
-    speaker = engine.Speaker(FakePiper(), CFG["tts"]["voices"], CFG["tts"]["default_voice"], CFG["tts"]["sample_text"])
+    speaker = engine.Speaker(FakePiper(), CFG["tts"]["voices"], CFG["tts"]["default_voice"], CFG["tts"]["sample_text"],
+                              CFG["tts"].get("sample_text_nl"))
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(transcriber, speaker, CFG))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd, speaker
@@ -239,16 +240,25 @@ class HttpTest(unittest.TestCase):
         self.httpd, self.speaker = make_server(FakeWhisper())
         self.addCleanup(self.httpd.shutdown)
 
-    def test_at_least_three_english_voices_each_with_a_sample(self):
+    def test_english_and_dutch_voices_each_with_a_sample(self):
         _, _, body = call(self.httpd, "/v1/voices")
         voices = json.loads(body)["voices"]
-        self.assertGreaterEqual(len(voices), 3)
+        self.assertGreaterEqual(len([v for v in voices if v["language"].startswith("en_")]), 3)
+        self.assertIn("en_GB-alan-medium", [v["id"] for v in voices])
+        self.assertGreaterEqual(len([v for v in voices if v["language"] == "nl_NL"]), 1)
         for v in voices:
-            self.assertTrue(v["language"].startswith("en_"))
+            self.assertRegex(v["language"], r"^(en|nl)_")
             status, ctype, sample = call(self.httpd, v["sample_url"])
             self.assertEqual((status, ctype), (200, "audio/wav"))
             with wave.open(io.BytesIO(sample)) as w:
                 self.assertGreater(w.getnframes(), 0)
+
+    def test_dutch_voice_reads_the_dutch_sample_line(self):
+        call(self.httpd, "/v1/voices/nl_NL-pim-medium/sample")
+        call(self.httpd, "/v1/voices/en_GB-alan-medium/sample")
+        spoken = [c[1] for c in self.speaker.backend.calls]
+        self.assertTrue(spoken[0].startswith("Hallo, ik ben Pim"), spoken)
+        self.assertTrue(spoken[1].startswith("Hello, I am Alan"), spoken)
 
     def test_voice_samples_are_kept_in_memory(self):
         call(self.httpd, "/v1/voices/en_GB-alan-medium/sample")

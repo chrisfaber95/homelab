@@ -65,7 +65,7 @@ public class HttpVoiceClient implements VoiceClient {
             throw new IOException("the voice service failed on the clip: " + body.path("error").asString(""));
         }
         return new Transcript(understood, body.path("text").asString("").strip(), body.path("reason").asString(""),
-                body.path("message").asString(""));
+                body.path("message").asString(""), Languages.of(body.path("language").asString("")));
     }
 
     @Override

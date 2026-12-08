@@ -7,9 +7,15 @@ public interface VoiceClient {
 
     /**
      * What the recogniser made of a clip. {@code understood} is false for silence, noise, too short and unreadable
-     * audio; {@code message} is then a sentence kitt can say.
+     * audio; {@code message} is then a sentence kitt can say. {@code language} is what the recogniser heard
+     * ({@code en}, {@code nl}), null when unknown.
      */
-    record Transcript(boolean understood, String text, String reason, String message) {}
+    record Transcript(boolean understood, String text, String reason, String message, String language) {
+        /** A transcript whose language is not known. */
+        public Transcript(boolean understood, String text, String reason, String message) {
+            this(understood, text, reason, message, null);
+        }
+    }
 
     /** The clip as one transcript. Throws when the service cannot be reached or crashed: the turn then fails. */
     Transcript transcribe(byte[] audio, String contentType) throws IOException;

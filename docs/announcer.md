@@ -70,3 +70,9 @@ be taken once (409), and only offers of a stored announcement exist (404 otherwi
 `kv` keys `announce:*` (`quiet_start`, `quiet_end`, `quiet_until`, `language`, `heard`, `spoken:<day>`, visit times), read on
 every use, no restart. The switch **Kitt speaks up** is `switch:kitt_speaks`, on by default, in the Kitt section of the homelab
 page (`POST /discord/kitt_speaks/on|off`); it is also off while kitt itself is off.
+
+## Fake events and the deploy check
+
+A test event whose payload has `"flush": true` is delivered at once, without waiting for the 2-minute window and without flushing
+the real events that are waiting (`Announcer.flushTests`). The check after every deploy uses it (`docs/voice.md`, "Deployed check").
+Spoken announcements are made with `POST /api/voice/speak` (`docs/voice.md`, "Speech outside a voice turn").

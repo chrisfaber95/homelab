@@ -4,6 +4,7 @@ import dev.homelab.inbox.conversation.ConversationDb;
 import dev.homelab.inbox.proxy.Upstream.Answer;
 import dev.homelab.inbox.proxy.Upstream.Reply;
 import dev.homelab.inbox.read.Settings;
+import dev.homelab.inbox.voice.Languages;
 import dev.homelab.inbox.voice.VoiceSettings;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -26,10 +27,11 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The voice section of the homelab page (H-033): kitt's voice switches, the English voices of the loopback voice service
- * ({@code GET /api/voice}), a sample of one ({@code GET /api/voice/<id>/sample}) and the choice
- * ({@code POST /api/voice/choose}). The choice is the kv key {@code voice:voice}; a voice turn reads it,
- * and the two switches, on every turn, so nothing needs a restart. The page never talks to the voice service itself.
+ * The voice section of the homelab page (H-033): kitt's voice switches, the English and Dutch voices of the loopback
+ * voice service ({@code GET /api/voice}), a sample of one ({@code GET /api/voice/<id>/sample}) and the choice
+ * ({@code POST /api/voice/choose}). The choice is kept per language (H-035), as the kv keys {@code voice:en} and
+ * {@code voice:nl}; speech reads it, and the two switches, every time, so nothing needs a restart. The page never talks to
+ * the voice service itself.
  */
 @RestController
 public class VoiceController {
@@ -56,22 +58,23 @@ public class VoiceController {
         ObjectNode view = Upstream.JSON.createObjectNode();
         boolean enabled = true;
         boolean approve = false;
-        String chosen = null;
+        Map<String, String> chosen = null;
         try {
             enabled = voice.voiceEnabled();
             approve = voice.approveByVoice();
-            chosen = voice.voice();
+            chosen = voice.voices();
         } catch (ConversationDb.Unavailable e) {
             LOG.warn("voice settings: {}", e.getMessage());  // the page still shows the defaults and the voices
+            chosen = Map.of(Languages.EN, VoiceSettings.DEFAULT_EN, Languages.NL, VoiceSettings.DEFAULT_NL);
         }
         view.put("enabled", enabled);
         view.put("approve", approve);
         ArrayNode voices = view.putArray("voices");
+        ObjectNode chosenView = view.putObject("chosen");
         Reply reply = Upstream.call(settings.voiceUrl() + "/v1/voices", null, 5);
         if (reply.status() == 200 && reply.body().path("voices").isArray()) {
-            String fallback = reply.body().path("default").asString("");
             for (JsonNode v : reply.body().get("voices")) {
-                if (v.path("language").asString("").startsWith("en")) {
+                if (Languages.of(v.path("language").asString("")) != null) {
                     ObjectNode one = voices.addObject();
                     String id = v.path("id").asString("");
                     one.put("id", id);
@@ -81,25 +84,48 @@ public class VoiceController {
                     one.put("sample_url", "/api/voice/" + id + "/sample");
                 }
             }
-            if (chosen == null || !listed(voices, chosen)) {
-                chosen = fallback;  // nothing chosen yet, or the chosen voice was removed from the service
+            for (String lang : Languages.SPOKEN) {
+                String id = chosen == null ? null : chosen.get(lang);
+                if (id == null || !listedIn(voices, id, lang)) {
+                    id = firstOf(voices, lang);  // the chosen voice was removed from the service
+                }
+                chosenView.put(lang, id == null ? "" : id);
             }
             view.put("reachable", true);
         } else {
             view.put("reachable", false);
             view.put("error", UNREACHABLE);
         }
-        view.put("voice", chosen == null ? "" : chosen);
+        view.put("voice", chosenView.path("en").asString(""));  // the English voice, as before there was one per language
         return Upstream.respond(200, view);
     }
 
-    private static boolean listed(ArrayNode voices, String id) {
+    private static String firstOf(ArrayNode voices, String lang) {
         for (JsonNode v : voices) {
-            if (v.path("id").asString("").equals(id)) {
+            if (lang.equals(Languages.of(v.path("language").asString("")))) {
+                return v.path("id").asString("");
+            }
+        }
+        return null;
+    }
+
+    private static boolean listedIn(ArrayNode voices, String id, String lang) {
+        for (JsonNode v : voices) {
+            if (v.path("id").asString("").equals(id) && lang.equals(Languages.of(v.path("language").asString("")))) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** The language ({@code en} or {@code nl}) of a listed voice, or null when the id is not listed. */
+    private static String languageOf(ArrayNode voices, String id) {
+        for (JsonNode v : voices) {
+            if (v.path("id").asString("").equals(id)) {
+                return Languages.of(v.path("language").asString(""));
+            }
+        }
+        return null;
     }
 
     /** A sample as the voice service made it: audio, or the refusal as JSON text with its status. */
@@ -150,17 +176,18 @@ public class VoiceController {
             Upstream.write(out, Upstream.plainError(502, UNREACHABLE));
             return;
         }
-        if (!listed((ArrayNode) view.get("voices"), id)) {
-            Upstream.write(out, Upstream.plainError(400, "Unknown voice: pick one of the English voices on the list."));
+        String lang = languageOf((ArrayNode) view.get("voices"), id);
+        if (lang == null) {
+            Upstream.write(out, Upstream.plainError(400, "Unknown voice: pick one of the English or Dutch voices on the list."));
             return;
         }
         try {
-            voice.setVoice(id);
+            voice.setVoice(lang, id);
         } catch (ConversationDb.Unavailable e) {
             Upstream.write(out, Upstream.plainError(503, "The store is not available: " + e.getMessage()));
             return;
         }
-        LOG.info("kitt voice {} by {}", id, who);
+        LOG.info("kitt {} voice {} by {}", lang, id, who);
         Upstream.write(out, state());
     }
 }

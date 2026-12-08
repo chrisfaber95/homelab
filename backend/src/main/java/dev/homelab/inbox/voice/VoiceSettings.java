@@ -11,10 +11,17 @@ import java.util.Map;
  * <ul>
  * <li>{@code enabled}: voice for kitt. On unless set to {@code off}; kitt's own switch off also turns voice off.</li>
  * <li>{@code approve}: approving a brief by voice. Off unless set to {@code on}.</li>
- * <li>{@code voice}: the id of the chosen Piper voice, empty for the voice service's default.</li>
+ * <li>{@code voice:en} and {@code voice:nl} (H-035): the id of the chosen Piper voice per language, English and Dutch.
+ * Unset, English is {@link #DEFAULT_EN} (Alan) and Dutch is {@link #DEFAULT_NL}; kitt uses the same voice every time.
+ * The earlier single {@code voice} key is read as the English choice until one is saved for English.</li>
  * </ul>
  */
 public class VoiceSettings {
+
+    /** Kitt's English voice: Alan, British English, calm. */
+    public static final String DEFAULT_EN = "en_GB-alan-medium";
+    /** Kitt's Dutch voice: the first stock nl_NL candidate played during the build of H-035. */
+    public static final String DEFAULT_NL = "nl_NL-pim-medium";
 
     private final ConversationStore store;
 
@@ -35,9 +42,34 @@ public class VoiceSettings {
         return "on".equals(store.voiceSetting("approve"));
     }
 
-    /** The chosen voice id, or null when none was chosen (the voice service then uses its default). */
+    /** The voice for {@code language} ({@code en} or {@code nl}): the saved choice, else the language's default. */
+    public String voice(String language) {
+        String l = Languages.of(language);
+        if (l == null) {
+            throw new IllegalArgumentException("language must be one of " + Languages.SPOKEN);
+        }
+        String saved = clean(store.voiceSetting(l));
+        if (saved == null && l.equals(Languages.EN)) {
+            saved = clean(store.voiceSetting("voice"));  // the choice made before there was one per language
+        }
+        return saved != null ? saved : l.equals(Languages.EN) ? DEFAULT_EN : DEFAULT_NL;
+    }
+
+    /** The English voice (what the single choice used to be). */
     public String voice() {
-        String v = store.voiceSetting("voice");
+        return voice(Languages.EN);
+    }
+
+    /** Both voices, by language. */
+    public Map<String, String> voices() {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (String l : Languages.SPOKEN) {
+            m.put(l, voice(l));
+        }
+        return m;
+    }
+
+    private static String clean(String v) {
         return v == null || v.isBlank() ? null : v.strip();
     }
 
@@ -49,15 +81,21 @@ public class VoiceSettings {
         store.setVoiceSetting("approve", on ? "on" : "off");
     }
 
-    public void setVoice(String id) {
-        store.setVoiceSetting("voice", id == null ? "" : id.strip());
+    /** Saves the voice for a language; null or blank goes back to the default. */
+    public void setVoice(String language, String id) {
+        String l = Languages.of(language);
+        if (l == null) {
+            throw new IllegalArgumentException("language must be one of " + Languages.SPOKEN);
+        }
+        store.setVoiceSetting(l, id == null ? "" : id.strip());
     }
 
-    /** What kitt is told in its client state: whether to show the mic and the voice it will hear. */
+    /** What kitt is told in its client state: whether to show the mic and the voices it will hear, per language. */
     public Map<String, Object> state() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("enabled", enabled());
-        m.put("voice", voice());
+        m.put("voice", voice());  // the English voice, as before
+        m.put("voices", voices());
         return m;
     }
 }

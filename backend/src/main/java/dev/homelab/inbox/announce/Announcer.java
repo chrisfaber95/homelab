@@ -126,6 +126,8 @@ public class Announcer {
             }
             if (e.kind() == EventKind.HEALTH_RED) {
                 flush();
+            } else if (e.test() && Boolean.TRUE.equals(e.payload().get("flush"))) {
+                flushTests();  // the post-deploy check does not wait for the window (bin/homelab-voice-check)
             }
         }
     }
@@ -135,6 +137,19 @@ public class Announcer {
         synchronized (lock) {
             if (!pending.isEmpty() && !Instant.now(clock).isBefore(windowStart.plusSeconds(windowSeconds))) {
                 flush();
+            }
+        }
+    }
+
+    /** Delivers the pending test events now and leaves the real ones waiting for their window. */
+    private void flushTests() {
+        List<BoxEvent> test = pending.stream().filter(BoxEvent::test).toList();
+        pending.removeAll(test);
+        if (!test.isEmpty()) {
+            try {
+                deliver(test);
+            } catch (RuntimeException ex) {
+                LOG.error("announcer: could not deliver {} test events: {}", test.size(), ex.toString());
             }
         }
     }

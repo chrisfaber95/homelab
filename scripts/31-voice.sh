@@ -3,7 +3,7 @@
 # CPU) and text-to-speech (Piper), on the box, loopback only (127.0.0.1:8132, config/voice.json). Audio stays in memory and is
 # never written to a file; the unit has no writable path and no network beyond loopback (systemd/homelab-voice.service).
 # Creates the account homelab-voice (no login), a venv in /var/lib/homelab-voice/venv (voice/requirements.txt, exact
-# versions), downloads the Whisper model at the pinned revision and the Piper voices at the pinned revision (sha256 checked),
+# versions), downloads the Whisper model at the pinned revision and the Piper voices (English and Dutch) at the pinned revision (sha256 checked),
 # installs the code and the config next to the other homelab programs, starts the service and checks it: the voice list
 # answers, the samples play (each is transcribed back through the service, in a pipe: no audio file), the listener is
 # 127.0.0.1 only. Re-running keeps downloaded models and only fetches what is missing or changed.
@@ -66,7 +66,9 @@ while IFS='|' read -r id path sha jsonsha; do
   done
   echo "voice $id ok"
 done < <(cfg '"\n".join("|".join([v["id"],v["path"],v["sha256"],v["json_sha256"]]) for v in d["tts"]["voices"])')
-[[ $(cfg 'len(d["tts"]["voices"])') -ge 3 ]] || { echo "fewer than 3 voices in config/voice.json" >&2; exit 1; }
+[[ $(cfg 'len([v for v in d["tts"]["voices"] if v["language"].startswith("en_")])') -ge 3 ]] || { echo "fewer than 3 English voices in config/voice.json" >&2; exit 1; }
+[[ $(cfg 'len([v for v in d["tts"]["voices"] if v["language"].startswith("nl_")])') -ge 1 ]] || { echo "no Dutch (nl_NL) voice in config/voice.json" >&2; exit 1; }
+[[ $(cfg 'len([v for v in d["tts"]["voices"] if v["id"]=="en_GB-alan-medium"])') -eq 1 ]] || { echo "en_GB-alan-medium (kitt's English voice) is missing from config/voice.json" >&2; exit 1; }
 
 echo "== Programs and unit"
 install -d -m 755 "$DEST/voice" "$DEST/config"
@@ -85,10 +87,12 @@ listeners=$(ss -Htln "sport = :$PORT" | awk '{print $4}')
 [[ -n $listeners ]] && ! grep -qvE '^(127\.0\.0\.1|\[::ffff:127\.0\.0\.1\]|\[::1\]):' <<<"$listeners" \
   || { echo "the voice service must listen on loopback only, got: $listeners" >&2; exit 1; }
 # Each voice's sample goes straight into the recogniser through a pipe, so no audio file exists at any point.
+# A Dutch voice reads a Dutch line, so it is transcribed back in Dutch and checked against the Dutch phrase.
 for id in $(curl -fsS "http://127.0.0.1:$PORT/v1/voices" | python3 -I -c 'import json,sys;print(*[v["id"] for v in json.load(sys.stdin)["voices"]])'); do
-  heard=$(curl -fsS "http://127.0.0.1:$PORT/v1/voices/$id/sample" | curl -fsS -X POST --data-binary @- "http://127.0.0.1:$PORT/v1/transcribe" \
+  lang=en; [[ $id == nl_* ]] && lang=nl
+  heard=$(curl -fsS "http://127.0.0.1:$PORT/v1/voices/$id/sample" | curl -fsS -X POST --data-binary @- "http://127.0.0.1:$PORT/v1/transcribe?language=$lang" \
     | python3 -I -c 'import json,sys;d=json.load(sys.stdin);print(d["text"] if d["understood"] else "")')
-  [[ $heard == *"state of the box"* ]] || { echo "voice $id: the sample was not understood back (heard '$heard')" >&2; exit 1; }
+  [[ $heard == *"$(cfg "d['tts']['sample_check']['$lang']")"* ]] || { echo "voice $id: the sample was not understood back (heard '$heard')" >&2; exit 1; }
   echo "voice $id: sample ok"
 done
 echo "voice service ready on 127.0.0.1:$PORT"

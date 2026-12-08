@@ -92,7 +92,9 @@ class ProxyControllersTest {
                 + "{\"id\":\"en_US-lessac-medium\",\"name\":\"Lessac\",\"language\":\"en_US\",\"description\":\"a\"},"
                 + "{\"id\":\"en_GB-alan-medium\",\"name\":\"Alan\",\"language\":\"en_GB\",\"description\":\"b\"},"
                 + "{\"id\":\"en_GB-alba-medium\",\"name\":\"Alba\",\"language\":\"en_GB\",\"description\":\"c\"},"
-                + "{\"id\":\"nl_NL-x-medium\",\"name\":\"Dutch\",\"language\":\"nl_NL\",\"description\":\"d\"}]}"));
+                + "{\"id\":\"nl_NL-pim-medium\",\"name\":\"Pim\",\"language\":\"nl_NL\",\"description\":\"d\"},"
+                + "{\"id\":\"nl_NL-ronnie-medium\",\"name\":\"Ronnie\",\"language\":\"nl_NL\",\"description\":\"e\"},"
+                + "{\"id\":\"fr_FR-x-medium\",\"name\":\"French\",\"language\":\"fr_FR\",\"description\":\"f\"}]}"));
         ANSWERS.put("/v1/voices/en_GB-alan-medium/sample", new Canned(200, "RIFFwav"));
         ANSWERS.put("/api/start", new Canned(200, "{}"));
         ANSWERS.put("/api/stop", new Canned(200, "{}"));
@@ -201,14 +203,16 @@ class ProxyControllersTest {
     }
 
     @Test
-    void voiceListsOnlyEnglishVoicesWithASampleEach() throws Exception {
+    void voiceListsEnglishAndDutchVoicesWithASampleEachAndAChoiceForBoth() throws Exception {
         HttpResponse<String> r = send("GET", "/api/voice", null);
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode v = new tools.jackson.databind.json.JsonMapper().readTree(r.body());
         assertThat(v.path("reachable").asBoolean()).isTrue();
-        assertThat(v.path("voices")).hasSize(3);  // the Dutch voice is not offered
+        assertThat(v.path("voices")).hasSize(5);  // English and Dutch; no other language
         assertThat(v.path("voices").get(1).path("sample_url").asString()).isEqualTo("/api/voice/en_GB-alan-medium/sample");
-        assertThat(v.path("voice").asString()).as("nothing chosen: the service's default").isEqualTo("en_US-lessac-medium");
+        assertThat(v.path("voice").asString()).as("nothing chosen: Alan").isEqualTo("en_GB-alan-medium");
+        assertThat(v.path("chosen").path("en").asString()).isEqualTo("en_GB-alan-medium");
+        assertThat(v.path("chosen").path("nl").asString()).as("nothing chosen: the Dutch default").isEqualTo("nl_NL-pim-medium");
         assertThat(v.path("approve").asBoolean()).isFalse();
     }
 
@@ -242,7 +246,7 @@ class ProxyControllersTest {
 
     @Test
     void choosingAnUnlistedVoiceIsRefused() throws Exception {
-        assertThat(send("POST", "/api/voice/choose", "voice=nl_NL-x-medium").statusCode()).isEqualTo(400);
+        assertThat(send("POST", "/api/voice/choose", "voice=fr_FR-x-medium").statusCode()).isEqualTo(400);
         assertThat(send("POST", "/api/voice/choose", "").statusCode()).isEqualTo(400);
     }
 }

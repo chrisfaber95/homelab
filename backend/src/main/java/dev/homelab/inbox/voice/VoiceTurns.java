@@ -75,6 +75,8 @@ public class VoiceTurns {
     private final Consumer<Map<String, Object>> progress;
     private final SpokenAudio audio;
     private final AtomicLong turns = new AtomicLong();
+    /** The language of the latest spoken request: what a reply is read in when its own text does not say. */
+    private volatile String turnLanguage = Languages.EN;
     private final AtomicReference<Pending> pending = new AtomicReference<>();
 
     public VoiceTurns(VoiceClient voice, VoiceSettings settings, VoiceAnswerer answerer, ChatActions chat,
@@ -161,6 +163,7 @@ public class VoiceTurns {
             emit(turn, "failed", "message", "The voice service is not available.");
             return "failed";
         }
+        turnLanguage = replyLanguage(language, t.language());
         Pending waiting = pending.getAndSet(null);
         if (waiting != null) {
             return answerToReadBack(turn, t, waiting);
@@ -189,6 +192,13 @@ public class VoiceTurns {
         return answer == null ? "failed" : "answered";
     }
 
+    /** English or Dutch for the reply to a turn: the requested language, or what the recogniser heard when it detected it. */
+    public static String replyLanguage(String requested, String heard) {
+        String asked = Languages.of(requested);
+        String l = asked != null ? asked : Languages.of(heard);
+        return l == null ? Languages.EN : l;
+    }
+
     private String notUnderstood(long turn, VoiceClient.Transcript t) {
         String say = t.message() == null || t.message().isBlank() ? NOT_UNDERSTOOD : t.message();
         emit(turn, "not_understood", "reason", t.reason(), "message", say);
@@ -203,14 +213,14 @@ public class VoiceTurns {
         speak(turn, spoken != null ? spoken : text);
     }
 
-    /** Speaks sentence by sentence: each is made and announced before the next is made. */
+    /** Speaks a turn's reply sentence by sentence: each is made and announced before the next is made. */
     private void speak(long turn, String text) {
         List<String> sentences = Sentences.split(text);
-        String chosen = settings.voice();
+        String voiceId = settings.voice(Languages.speak(text, turnLanguage));  // Dutch text always gets the Dutch voice
         for (int i = 0; i < sentences.size(); i++) {
             byte[] wav;
             try {
-                wav = voice.speak(sentences.get(i), chosen);
+                wav = voice.speak(sentences.get(i), voiceId);
             } catch (IOException | RuntimeException e) {
                 LOG.warn("voice turn {}: speech failed: {}", turn, e.toString());
                 emit(turn, "speech_failed", "message", "The answer is in the conversation; I could not speak it.");
@@ -220,6 +230,43 @@ public class VoiceTurns {
             emit(turn, "audio", "index", i, "text", sentences.get(i), "url", "/api/voice/audio/" + turn + "/" + i,
                     "last", i == sentences.size() - 1);
         }
+    }
+
+    /** One spoken sentence made outside a voice turn: where to fetch it ({@code url}) and whether it is the last. */
+    public record Clip(int index, String text, String url, boolean last) {}
+
+    /** Speech made outside a turn: the number its clips are kept under, the language and voice used, and the clips. */
+    public record Speech(long id, String language, String voice, List<Clip> clips) {}
+
+    /** Longest text {@link #say} takes; an announcement, greeting or briefing is shorter (the briefing is under 60 s). */
+    public static final int MAX_SAY = 3000;
+
+    /**
+     * Speaks {@code text} outside a voice turn (H-035): an announcement, the greeting or the briefing. It uses the voice
+     * chosen for the language ({@code en} or {@code nl}; null or anything else: the one the text itself is in), made
+     * sentence by sentence with the voice service and kept in memory like the clips of a turn (fetch
+     * {@code /api/voice/audio/<id>/<n>}). Nothing is written to a file and there is no conversation entry. The caller
+     * decides whether speaking is wanted (quiet hours, the cap, the switch); this only needs the voice service.
+     *
+     * @throws IOException when the voice service cannot make a sentence
+     */
+    public Speech say(String text, String language) throws IOException {
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("nothing to say");
+        }
+        if (text.length() > MAX_SAY) {
+            throw new IllegalArgumentException("the text is over " + MAX_SAY + " characters");
+        }
+        String l = Languages.of(language) != null ? Languages.of(language) : Languages.speak(text, null);
+        String voiceId = settings.voice(l);
+        long id = turns.incrementAndGet();
+        List<String> sentences = Sentences.split(text);
+        List<Clip> clips = new java.util.ArrayList<>();
+        for (int i = 0; i < sentences.size(); i++) {
+            audio.put(id, i, voice.speak(sentences.get(i), voiceId));
+            clips.add(new Clip(i, sentences.get(i), "/api/voice/audio/" + id + "/" + i, i == sentences.size() - 1));
+        }
+        return new Speech(id, l, voiceId, clips);
     }
 
     // --- approving by voice -----------------------------------------------------------------------------------------

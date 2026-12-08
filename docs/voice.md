@@ -75,9 +75,19 @@ Without a restart, the voice is just a parameter of each call.
 | `en_US-ryan-medium` | American English, male, warm |
 | `en_GB-alan-medium` | British English, male, calm |
 | `en_GB-alba-medium` | Scottish English, female, bright |
+| `nl_NL-pim-medium` | Dutch, male, clear: kitt's Dutch default (H-035) |
+| `nl_NL-ronnie-medium` | Dutch, male, warm (H-035) |
 
-All from `rhasspy/piper-voices` at a pinned revision, checked by sha256 in `config/voice.json`. Add a voice by adding an entry
-there and re-running the script. Dutch voices are for the later brief.
+All from `rhasspy/piper-voices` at a pinned revision, checked by sha256 in `config/voice.json` (the `.onnx` and the `.onnx.json`).
+Add a voice by adding an entry there and re-running the script; the script refuses to finish without at least three English
+voices, one Dutch voice and `en_GB-alan-medium`. A Dutch voice reads a Dutch sample line (`sample_text_nl`) and `scripts/31-voice.sh`
+transcribes it back in Dutch and looks for the phrase in `sample_check.nl`.
+
+**The Dutch candidates (H-035).** The build played three of the four stock `nl_NL` medium voices of the pinned revision (`pim`, `ronnie`, `mls`;
+`alex` was not tried) on the box's own Piper and transcribed each back through the recogniser, in memory only. `ronnie` came back
+word for word; `pim` with one slip ("voorlijst" for "voorlees"); `mls` was garbled and is not installed. I can't listen, so how they
+sound is for Chris to judge in the picker (the voice choice is one tap).
+The first candidate, `pim`, is the Dutch default. `alex`, `mls` and the `mls_*` low voices are left out until Chris asks for them.
 
 ## Install and operate
 
@@ -135,6 +145,33 @@ A turn:
 5. Speech: the answer is cut into sentences and each is made with `/v1/speak` and announced before the next is made, so a long
    answer starts at its first sentence. The chosen voice is read on every turn. Typed questions never speak.
 
+### One voice per language (H-035)
+
+Kitt has two voices, one per language, each the same every time: English is **Alan** (`en_GB-alan-medium`) unless another English
+voice is chosen, Dutch is **Pim** (`nl_NL-pim-medium`) unless another Dutch voice is chosen. The choices are `voice:en` and
+`voice:nl` (above), read on every call (`VoiceSettings.voice(language)`), so a change needs no restart. `GET /api/voice/state` and
+`voice` in `GET /api/clients/kitt` carry `{enabled, voice, voices: {en, nl}}`; `voice` is the English one, as before.
+
+Which language a spoken reply is read in: Dutch text always gets the Dutch voice. The text decides first (`Languages.speak`: more Dutch
+than English function words means Dutch, the other way round English); when it can't tell (a one-word reply), the language of the
+turn decides: the `?language=` kitt asked for, or the language the recogniser detected with `auto`. Fixed English lines (the voice
+service's "I did not hear anything.") are read by the English voice.
+
+### Speech outside a voice turn (H-035)
+
+`POST /api/voice/speak` on kitt's door (same peer check; needs `ask`; refused while voice is off) makes speech for things kitt says by
+itself: an announcement, the greeting and the briefing. Body `{"text": "...", "language": "en"|"nl"}` (`language` optional: without
+it the text's own language; any other value is a 400; text up to 3000 characters). Answer:
+
+```
+{"speech": 12, "language": "nl", "voice": "nl_NL-pim-medium",
+ "clips": [{"index": 0, "text": "Goedemorgen.", "url": "/api/voice/audio/12/0", "last": false}, ...]}
+```
+
+Each clip is fetched like a turn's (`GET /api/voice/audio/<speech>/<n>`, WAV, from memory, five minutes, never a file). There is no
+conversation entry and no progress event. This only makes the sound: whether kitt may speak (the `spoken` flag, quiet hours, the cap, the
+"Kitt speaks up" switch) is the announcer's decision (`docs/announcer.md`). In Java: `VoiceTurns.say(text, language)`.
+
 ### Approving by voice
 
 Own setting `approve` (below), **off by default**, read on every turn.
@@ -157,7 +194,9 @@ Stored in the inbox database table `kv` (`ConversationStore.voiceSetting`), read
 |---|---|---|
 | `voice:enabled` | voice for kitt; kitt's own switch off also turns it off. Off: uploads are refused (403) | on |
 | `voice:approve` | approving by voice | off |
-| `voice:voice` | chosen Piper voice id; empty = the voice service's default | empty |
+| `voice:en` | chosen Piper voice for English (H-035); empty = Alan | `en_GB-alan-medium` |
+| `voice:nl` | chosen Piper voice for Dutch (H-035); empty = the Dutch default | `nl_NL-pim-medium` |
+| `voice:voice` | the single choice before H-035; only read, as the English choice, while `voice:en` is empty | empty |
 
 The Kitt voice section of the homelab page (below) writes these keys.
 
@@ -201,19 +240,21 @@ fresh on every turn and every call of kitt's `GET /api/clients/kitt`, so a chang
 |---|---|---|---|
 | **Voice** | `kv` `voice:enabled` | on | off: `voice.enabled` is false for kitt, which hides its mic button; uploads are refused. Off also while the Kitt switch is off |
 | **Approve by voice** | `kv` `voice:approve` | **off** | off: kitt says approvals by voice are off and nothing changes. Only counts while Voice is on |
-| **Voice** picker | `kv` `voice:voice` | the service's `default_voice` | the Piper voice id the turn passes as `voice` to `/v1/speak` |
+| **Voice** picker | `kv` `voice:en`, `voice:nl` | Alan, Pim | the Piper voice id passed as `voice` to `/v1/speak` for that language |
 
 The switches post to `/discord/kitt_voice/(on|off)` and `/discord/kitt_voice_approve/(on|off)` (the page's ordinary switch
 forms; the route maps them to `VoiceSettings`' `voice:enabled` and `voice:approve`). The picker is `frontend/src/pages/voice.ts`:
 
-- `GET /api/voice`: the English voices (language `en*`, so at least the four above) from the voice service, each with a sample
-  URL, the chosen voice and both switches. With the voice service down it answers `reachable: false` and the page says so.
+- `GET /api/voice`: the English and Dutch voices (language `en*` and `nl*`) from the voice service, each with a sample
+  URL, `chosen` (the voice in use per language: `{en, nl}`; `voice` is the English one) and both switches. The page shows two
+  groups, English and Dutch, with one radio choice each. With the voice service down it answers `reachable: false` and the page says so.
 - `GET /api/voice/<id>/sample`: the sample (`audio/wav`) through the inbox, so the browser never talks to the voice service.
   A "Play sample" button sits by every voice.
   The page's Content-Security-Policy has `media-src 'self'` for this: without it (`default-src 'none'`) the browser blocks
   the sample audio and Play sample does nothing, although the route answers 200 (H-034). When the voice service is down
   `GET /api/voice` answers `reachable: false` and the page says the voices can't be reached, not "no voices".
-- `POST /api/voice/choose` (`voice=<id>`): stores the choice. An id that is not on the list is a 400. Choosing is the radio button.
+- `POST /api/voice/choose` (`voice=<id>`): stores the choice for that voice's own language (`voice:en` or `voice:nl`). An id that is not
+  on the list is a 400. Choosing is the radio button; choosing a Dutch voice leaves the English one alone.
 
 The backend's address for the service is `VOICE_URL` in `config/inbox.conf` (loopback). The voice turn reads the same keys through
 `VoiceSettings` on every turn. Voice in Discord or on the homelab page itself is out of scope.
@@ -233,8 +274,18 @@ homelab-voice-check [--wait SECONDS] [--json]    # one command; --wait first wai
 python3 -m unittest tests.test_voice_check       # the script against a stand-in server (checks no file is left behind)
 ```
 
+4. `event-stream` (H-035): the fake event feed to kitt's announcement stream. The check opens `GET /api/announcements/stream` as kitt,
+   waits for its `snapshot`, then sends a `deploy_ok` test event with `POST /internal/events/fake` on the backend (loopback
+   `VOICE_CHECK_BACKEND_URL`, default `http://127.0.0.1:8130`, with the facade secret from `VOICE_CHECK_SECRET_FILE`, default
+   `/var/lib/homelab-inbox/backend-secret`, readable by root only, sent through stdin, never as an argument), and passes only when an
+   `update` naming the event's id arrives on the stream within `VOICE_CHECK_EVENT_WAIT` seconds (20). The event carries `"flush": true`:
+   the announcer delivers a flagged test event at once instead of after the 2-minute window, and leaves the real events waiting
+   for theirs. Test events are never spoken, counted, written to the conversation or sent to Discord, so the check is invisible to
+   Chris. It fails with its own message when the stream gives no snapshot (nothing was sent then), when the fake route refuses, and
+   when the event is sent but never arrives.
+
 It records no audio and writes no file: bodies stay in shell variables. Settings (environment): `VOICE_CHECK_BASE` (default
-`http://127.0.0.1:8105`), `VOICE_CHECK_KITT_ACCOUNT`, `VOICE_CHECK_OWNER`, `VOICE_CHECK_TIMEOUT`.
+`http://127.0.0.1:8105`), `VOICE_CHECK_KITT_ACCOUNT`, `VOICE_CHECK_OWNER`, `VOICE_CHECK_TIMEOUT`, `VOICE_CHECK_BACKEND_URL`, `VOICE_CHECK_SECRET_FILE`, `VOICE_CHECK_EVENT_WAIT`.
 
 **After every homelab and kitt deploy.** `homelab-deploy` (account `deploy`, which cannot act as kitt) touches
 `/srv/homelab/state/_voice-check-request` when the homelab repo's deploy lands, and when a kitt deploy has started the service
@@ -250,7 +301,7 @@ the backend was started after the installed jar was written (`ActiveEnterTimesta
 mtime; settings `VOICE_CHECK_BACKEND_JAR`, `VOICE_CHECK_BACKEND_UNIT`). If that does not happen within the wait (for example
 `27-backend.sh` postponed the restart because a task was running), the check adds a failing call `backend-current` instead of
 passing against the old code. `scripts/27-backend.sh` also touches the request file after its restart, so the check runs again
-once the new backend is up. Calls 2 and 3 go through kitt's door as kitt's account, so there is no longer a limit from the
+once the new backend is up. The voice list of call 2 now holds the Dutch voices as well, so call 3 plays a sample of each. Calls 2 and 3 go through kitt's door as kitt's account, so there is no longer a limit from the
 homelab page refusing the box, and the front door has no loopback exemption.
 
 ## Measuring speed (`bin/homelab-voice-bench`)

@@ -1107,10 +1107,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * kitt's voice settings and the English voices (voices proxied from VOICE_URL/v1/voices)
-         * @description The voice section of the homelab page (H-033). `voices` lists only English voices (language `en*`), each with a
-         *     `sample_url` on this server. `voice` is the chosen voice id, or the voice service's default while none is chosen (or
-         *     the chosen one is gone). With the voice service down this is still 200, with `reachable: false`, `error` and no voices.
+         * kitt's voice settings and the English and Dutch voices (voices proxied from VOICE_URL/v1/voices)
+         * @description The voice section of the homelab page (H-033, per language since H-035). `voices` lists the English and Dutch voices
+         *     (language `en*` and `nl*`), each with a `sample_url` on this server. `chosen` is the voice id in use per language
+         *     (`en`, `nl`): the saved choice, else Alan (`en_GB-alan-medium`) and the Dutch default (`nl_NL-pim-medium`). `voice` is the
+         *     English one (as before). With the voice service down this is still 200, with `reachable: false`, `error` and no voices.
          */
         get: {
             parameters: {
@@ -1209,8 +1210,8 @@ export interface paths {
         put?: never;
         /**
          * Choose the voice kitt speaks with
-         * @description Form field `voice`: an id from `GET /api/voice`. Stored in `kv` (`voice:voice`) and used by the next voice turn; no restart.
-         *     400 for an id that is not an English voice of the service, 502 while the voice service is down. Answers like `GET /api/voice`.
+         * @description Form field `voice`: an id from `GET /api/voice`. It is stored for the voice's own language, in `kv` (`voice:en` or
+         *     `voice:nl`), and used by the next speech; no restart. 400 for an id that is not an English or Dutch voice of the service, 502 while the voice service is down. Answers like `GET /api/voice`.
          */
         post: {
             parameters: {
@@ -3267,8 +3268,13 @@ export interface paths {
                             voice: {
                                 /** @description the kitt switch and kitt's voice switch are both on */
                                 enabled: boolean;
-                                /** @description the chosen voice id, null for the voice service's default */
-                                voice: string | null;
+                                /** @description the English voice id (Alan unless another was chosen) */
+                                voice: string;
+                                /** @description the voice id kitt uses per language, the same every time (H-035) */
+                                voices: {
+                                    en: string;
+                                    nl: string;
+                                };
                             };
                             permissions: {
                                 /** @description read, write, ask */
@@ -4358,13 +4364,18 @@ export interface components {
             done: boolean;
         };
         VoiceState: {
+            /** @description the voice id in use per language */
+            chosen: {
+                en: string;
+                nl: string;
+            };
             /** @description kitt's voice switch */
             enabled: boolean;
             /** @description the approve-by-voice switch */
             approve: boolean;
             reachable: boolean;
             error?: string;
-            /** @description the voice in use */
+            /** @description the English voice in use (same as chosen.en) */
             voice: string;
             voices: {
                 id: string;

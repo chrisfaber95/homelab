@@ -461,4 +461,9 @@ Root-stappen schrijft Claude als script in de repo; jij voert ze uit met je eige
       "sample ok" for each of the 4 voices. Check: `ss -ltn | grep 8132` shows `127.0.0.1` only, `bin/homelab-exposure` passes (voice lines OK),
       `curl -s http://127.0.0.1:8132/v1/voices` lists 4 voices, and `find / -xdev \( -name '*.webm' -o -name '*.wav' \) -mmin -5 2>/dev/null`
       lists no recording of a turn after you have made some. Docs: `docs/voice.md`.
+- [ ] H-035 Dutch voices: `31-voice.sh` runs again after the merge (it lists `config/voice.json`) and downloads `nl_NL-pim-medium` and `nl_NL-ronnie-medium`
+      (about 125 MB, sha256 checked); its output then shows "sample ok" for 6 voices. If it did not run, run it by hand. Open the Kitt voice section: English
+      and Dutch each have a choice, Alan and Pim are selected. Only you can judge how Pim sounds; Ronnie is the other candidate.
+- [ ] H-035 deploy check: `homelab-voice-check` has a fourth call, `event-stream`. After the merge run `sudo bash /var/lib/homelab/repo/scripts/33-voice-check.sh`
+      (it re-runs by itself, because `bin/homelab-voice-check` is in its rerun line) and look for `PASS event-stream` in `sudo homelab-voice-check`.
 - [ ] H-034 voice check: run `sudo bash /var/lib/homelab/repo/scripts/33-voice-check.sh` once by hand (a new script only gets a baseline from `homelab-admin`). It installs `homelab-voice-check` and `homelab-voice-check.path`; after every homelab deploy the check runs and `homelab-health | grep voice` shows its result. It fails until the voice fixes of H-034 are in. `docs/voice.md`, "Deployed check".

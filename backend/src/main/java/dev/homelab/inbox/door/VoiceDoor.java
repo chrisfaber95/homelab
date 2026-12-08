@@ -19,6 +19,10 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>{@code GET /api/voice/audio/<turn>/<n>}: one spoken sentence as WAV, from memory, for five minutes.</li>
  * <li>{@code GET /api/voice/voices} and {@code /api/voice/voices/<id>/sample}: the voice list and a sample, as the
  * homelab page gets them, for the deployed voice check.</li>
+ * <li>{@code POST /api/voice/speak}: speech outside a voice turn (H-035), for announcements, the greeting and the
+ *     briefing. JSON body {@code {"text": "...", "language": "en|nl"}} ({@code language} optional: the text's own);
+ *     answers 200 with {@code {"speech": id, "language", "voice", "clips": [{index, text, url, last}]}}, each clip fetched
+ *     from {@code /api/voice/audio/<id>/<n>} like a turn's. 403 when voice is off or kitt may not ask.</li>
  * <li>{@code GET /api/voice/state}: the voice settings kitt needs ({@code enabled}, {@code voice}); the same object is
  *     {@code voice} in {@code /api/clients/kitt}.</li>
  * </ul>
@@ -68,6 +72,9 @@ public class VoiceDoor {
             }
             return json(turns.accept(body, contentType, language));
         }
+        if (path.equals("/api/voice/speak") && method.equals("POST")) {
+            return json(speak(body));
+        }
         if (path.equals("/api/voice/state") && get) {
             Result r = door.need("read");
             return json(r != null ? r : new Result(200, settings.state()));
@@ -105,6 +112,36 @@ public class VoiceDoor {
                     : new Reply(200, "audio/wav", wav);
         }
         return json(Result.error(404, "not a call kitt may make"));
+    }
+
+    private Result speak(byte[] body) {
+        Result refused = door.need("ask");
+        if (refused != null) {
+            return refused;
+        }
+        if (!settings.enabled()) {
+            return Result.error(403, "voice is off for kitt");
+        }
+        String text;
+        String language;
+        try {
+            tools.jackson.databind.JsonNode in = json.readTree(body);
+            text = in.path("text").asString("").strip();
+            language = in.path("language").isMissingNode() || in.path("language").isNull() ? null : in.path("language").asString("");
+        } catch (RuntimeException e) {
+            return Result.error(400, "send JSON: {\"text\": \"...\", \"language\": \"en\" or \"nl\"}");
+        }
+        if (language != null && !language.isBlank() && dev.homelab.inbox.voice.Languages.of(language) == null) {
+            return Result.error(400, "language must be en or nl");
+        }
+        try {
+            VoiceTurns.Speech s = turns.say(text, language);
+            return Result.of(200, "speech", s.id(), "language", s.language(), "voice", s.voice(), "clips", s.clips());
+        } catch (IllegalArgumentException e) {
+            return Result.error(400, e.getMessage());
+        } catch (java.io.IOException | RuntimeException e) {
+            return Result.error(502, "the voice service could not make that speech");
+        }
     }
 
     private Reply json(Result r) {

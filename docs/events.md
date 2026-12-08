@@ -65,3 +65,7 @@ Body: `kind` (one of the wire names above, required), `id` (optional; fixed ids 
 one, so it reaches the bus the same way, but it has `test: true` and its id starts with `test:`. Consumers must not count a
 test event towards the daily cap or send it to Discord. `GET /internal/events?limit=50` lists the newest events, test
 events included, which is how a post-deploy check can see its event arrive. In Java use `FakeEventFeed.inject`.
+
+The post-deploy check (`bin/homelab-voice-check`, `docs/voice.md`) uses the feed: it injects a `deploy_ok` test event whose payload has
+`"flush": true`. The announcer delivers such a test event at once (real events keep waiting for their window), so the event is on
+kitt's announcement stream within a second.

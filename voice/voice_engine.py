@@ -250,9 +250,10 @@ class PiperBackend:
 class Speaker:
     """Text to WAV with a chosen voice, whole or sentence by sentence. One synthesis at a time."""
 
-    def __init__(self, backend, voices, default_voice, sample_text):
+    def __init__(self, backend, voices, default_voice, sample_text, sample_text_nl=None):
         self.backend, self.voices, self.default_voice = backend, {v["id"]: v for v in voices}, default_voice
         self.sample_text, self.lock, self._samples = sample_text, threading.Lock(), {}
+        self.sample_text_nl = sample_text_nl or sample_text
 
     def voice(self, voice_id):
         voice = self.voices.get(voice_id or self.default_voice)
@@ -279,11 +280,15 @@ class Speaker:
         return [{"id": v["id"], "name": v["name"], "language": v["language"], "description": v["description"],
                  "sample_url": f"/v1/voices/{v['id']}/sample"} for v in self.voices.values()]
 
+    def sample_line(self, voice):
+        """The fixed sample line in the voice's language (Dutch voices read a Dutch line)."""
+        return self.sample_text_nl if voice["language"].startswith("nl") else self.sample_text
+
     def sample(self, voice_id):
         """A short clip of the voice saying a fixed text. Kept in memory after the first time: no file."""
         voice = self.voice(voice_id)
         if voice["id"] not in self._samples:
-            self._samples[voice["id"]] = self.speak(self.sample_text.format(name=voice["name"]), voice["id"])
+            self._samples[voice["id"]] = self.speak(self.sample_line(voice).format(name=voice["name"]), voice["id"])
         return self._samples[voice["id"]]
 
 

@@ -139,6 +139,19 @@ class AnnouncerTest {
     }
 
     @Test
+    void aFlaggedTestEventReachesTheStreamAtOnceWithoutHoldingBackOrFlushingRealOnes() {
+        KittStreamsTest.Capture tab = openTab();
+        BoxEvent r = real("pr:a/b#9", EventKind.PR_MERGED, Map.of("repo", "a/b", "number", 9, "title", "Nine"));
+        BoxEvent e = feed.inject(EventKind.DEPLOY_OK, "check-1", Map.of("repo", "voice-check", "flush", true));
+        assertThat(updates(tab)).as("no clock advance, no tick").hasSize(1);
+        assertThat(announcements().get(0).get("events")).isEqualTo(List.of(e.id()));
+        assertThat(announcements()).as("the real event still waits for its window").hasSize(1);
+        settle();
+        assertThat(of(r.id()).get("events")).isEqualTo(List.of(r.id()));
+        assertThat(announcements()).hasSize(2);
+    }
+
+    @Test
     void eventsWithinTwoMinutesAreOneAnnouncementAndLaterOnesAreAnother() {
         real("pr:a/b#1", EventKind.PR_MERGED, Map.of("repo", "a/b", "number", 1, "title", "One"));
         f.clock.advance(Duration.ofSeconds(60));

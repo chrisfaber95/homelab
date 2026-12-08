@@ -506,11 +506,58 @@ class VoiceTurnTest {
     void theChosenVoiceIsReadOnEveryTurn() {
         modelAnswers.put("how is the box", "{\"result\":\"none\"}");
         say("how is the box");
-        settings.setVoice("en_GB-alan-medium");
+        settings.setVoice("en", "en_US-ryan-medium");
         say("how is the box");
-        settings.setVoice("");
+        settings.setVoice("en", "");
         say("how is the box");
-        assertThat(spokenWith).containsExactly("null", "en_GB-alan-medium", "null");
+        assertThat(spokenWith).containsExactly("en_GB-alan-medium", "en_US-ryan-medium", "en_GB-alan-medium");
+    }
+
+    @Test
+    void aDutchReplyAlwaysUsesTheDutchVoice() {
+        // the language of the text decides, whatever it was asked in
+        try {
+            turns.say("Goedemorgen, er is niets gebeurd en de box is gezond.", null);
+            turns.say("Good morning, nothing happened.", null);
+            turns.say("Goedemorgen, er is niets gebeurd.", null);
+            settings.setVoice("nl", "nl_NL-ronnie-medium");
+            turns.say("Klaar.", "nl");
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+        assertThat(spokenWith).containsExactly("nl_NL-pim-medium", "en_GB-alan-medium", "nl_NL-pim-medium", "nl_NL-ronnie-medium");
+    }
+
+    @Test
+    void speechOutsideATurnIsKeptInMemoryAndNeedsNoConversationEntry() throws Exception {
+        VoiceTurns.Speech s = turns.say("Welcome back. All quiet.", "en");
+        assertThat(s.voice()).isEqualTo("en_GB-alan-medium");
+        assertThat(s.clips()).hasSize(2);
+        assertThat(turns.audio().get(s.id(), 0)).isEqualTo("WAV:Welcome back.".getBytes(StandardCharsets.UTF_8));
+        assertThat(entries()).isEmpty();
+        VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        VoiceDoor.Reply ok = door.handle("POST", "/api/voice/speak",
+                "{\"text\":\"Goedemorgen, u hebt niets gemist.\",\"language\":\"nl\"}".getBytes(StandardCharsets.UTF_8),
+                "application/json");
+        assertThat(ok.status()).isEqualTo(200);
+        assertThat(new String(ok.body(), StandardCharsets.UTF_8)).contains("nl_NL-pim-medium").contains("/api/voice/audio/");
+        assertThat(door.handle("POST", "/api/voice/speak", "{\"text\":\"x\",\"language\":\"fr\"}".getBytes(StandardCharsets.UTF_8),
+                "application/json").status()).isEqualTo(400);
+        assertThat(door.handle("POST", "/api/voice/speak", "{}".getBytes(StandardCharsets.UTF_8), "application/json").status())
+                .isEqualTo(400);
+        settings.setEnabled(false);
+        assertThat(door.handle("POST", "/api/voice/speak", "{\"text\":\"x\"}".getBytes(StandardCharsets.UTF_8),
+                "application/json").status()).isEqualTo(403);
+        settings.setEnabled(true);
+    }
+
+    @Test
+    void aDetectedDutchTurnReadsItsShortReplyInDutch() throws Exception {
+        assertThat(VoiceTurns.replyLanguage("auto", "nl")).isEqualTo("nl");
+        assertThat(VoiceTurns.replyLanguage("nl", null)).isEqualTo("nl");
+        assertThat(VoiceTurns.replyLanguage(null, "en")).isEqualTo("en");
+        assertThat(dev.homelab.inbox.voice.Languages.speak("Klaar.", "nl")).isEqualTo("nl");
+        assertThat(dev.homelab.inbox.voice.Languages.speak("Done.", "nl")).as("no telltale words: the turn decides").isEqualTo("nl");
     }
 
     @Test
@@ -595,10 +642,11 @@ class VoiceTurnTest {
     @Test
     void kittIsToldTheVoiceSettingsInItsClientState() throws Exception {
         VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
-        settings.setVoice("en_US-ryan-medium");
+        settings.setVoice("en", "en_US-ryan-medium");
         Map<String, Object> voiceState = kitt.clientState().body().get("voice") instanceof Map<?, ?> m
                 ? new java.util.LinkedHashMap<>((Map<String, Object>) m) : null;
-        assertThat(voiceState).containsEntry("enabled", true).containsEntry("voice", "en_US-ryan-medium");
+        assertThat(voiceState).containsEntry("enabled", true).containsEntry("voice", "en_US-ryan-medium")
+                .containsEntry("voices", Map.of("en", "en_US-ryan-medium", "nl", "nl_NL-pim-medium"));
         settings.setEnabled(false);
         assertThat(((Map<?, ?>) kitt.clientState().body().get("voice")).get("enabled")).isEqualTo(false);
         assertThat(door.handle("GET", "/api/voice/state", new byte[0], null).status()).isEqualTo(200);

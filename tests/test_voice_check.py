@@ -17,9 +17,46 @@ WAV = b"RIFF" + b"\0" * 400
 class Handler(http.server.BaseHTTPRequestHandler):
     routes = {}
     seen = []
+    posts = []
+    posted = threading.Event()
+    stream = "ok"        # ok: the event arrives; silent: it never does; down: the stream answers 503
+    post_status = 200
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        Handler.posts.append((self.path, self.headers.get("X-Inbox-Facade"), json.loads(body)))
+        self.send_response(Handler.post_status)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+        Handler.posted.set()
+
+    def announcement_stream(self):
+        """The announcement stream: a snapshot, then (once the fake event was posted) an update that names it."""
+        if Handler.stream == "down":
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(b"retry: 3000\n\nevent: snapshot\ndata: {\"announcements\":[]}\n\n")
+        self.wfile.flush()
+        if Handler.posted.wait(8) and Handler.stream == "ok":
+            eid = Handler.posts[-1][2]["id"]
+            ann = {"id": "a1", "test": True, "events": ["test:" + eid]}
+            self.wfile.write(b"event: update\nid: a1\ndata: " + json.dumps(ann).encode() + b"\n\n")
+            self.wfile.flush()
+        else:
+            self.wfile.write(b": keep-alive\n\n")
+            self.wfile.flush()
+            Handler.posted.wait(4)
 
     def do_GET(self):
         Handler.seen.append((self.path, self.headers.get("X-Homelab-Client")))
+        if self.path == "/api/announcements/stream":
+            return self.announcement_stream()
         status, ctype, body = Handler.routes.get(self.path, (404, "application/json", b'{"error":"nope"}'))
         self.send_response(status)
         self.send_header("Content-Type", ctype)
@@ -45,6 +82,12 @@ def good_routes():
 class VoiceCheck(unittest.TestCase):
     def setUp(self):
         Handler.seen = []
+        Handler.posts = []
+        Handler.posted = threading.Event()
+        Handler.stream, Handler.post_status = "ok", 200
+        self.secret = Path(tempfile.mkdtemp()) / "secret"
+        self.secret.write_text("s3cret\n")
+        self.addCleanup(lambda: (self.secret.unlink(), self.secret.parent.rmdir()))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
@@ -54,7 +97,9 @@ class VoiceCheck(unittest.TestCase):
     def run_check(self, routes, *args):
         Handler.routes = routes
         env = {**os.environ, "VOICE_CHECK_BASE": f"http://127.0.0.1:{self.server.server_port}",
-               "VOICE_CHECK_OWNER": "chris@example.com", "TMPDIR": self.tmp.name, "VOICE_CHECK_TIMEOUT": "10"}
+               "VOICE_CHECK_OWNER": "chris@example.com",
+               "VOICE_CHECK_BACKEND_URL": f"http://127.0.0.1:{self.server.server_port}",
+               "VOICE_CHECK_SECRET_FILE": str(self.secret), "VOICE_CHECK_EVENT_WAIT": "6", "TMPDIR": self.tmp.name, "VOICE_CHECK_TIMEOUT": "10"}
         before = set(os.listdir(self.tmp.name))
         p = subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=env, cwd=self.tmp.name, timeout=60)
         self.assertEqual(set(os.listdir(self.tmp.name)), before, "the check left a file behind")
@@ -63,8 +108,44 @@ class VoiceCheck(unittest.TestCase):
     def test_all_pass(self):
         p = self.run_check(good_routes())
         self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertIn("voice check passed (5 calls)", p.stdout)
+        self.assertIn("voice check passed (6 calls)", p.stdout)
         self.assertIn(("/api/voice/state", "kitt"), Handler.seen)
+
+    def test_a_fake_event_is_sent_and_seen_on_kitts_stream(self):
+        p = self.run_check(good_routes())
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertRegex(p.stdout, r"PASS event-stream .*voice-check-.* sent and seen on /api/announcements/stream")
+        path, secret, body = Handler.posts[0]
+        self.assertEqual((path, secret, body["kind"]), ("/internal/events/fake", "s3cret", "deploy_ok"))
+        self.assertTrue(body["payload"]["flush"], "the check must not wait for the 2-minute window")
+        self.assertIn(("/api/announcements/stream", "kitt"), Handler.seen)
+
+    def test_an_event_that_never_arrives_on_the_stream_fails(self):
+        Handler.stream = "silent"
+        p = self.run_check(good_routes())
+        self.assertEqual(p.returncode, 1)
+        self.assertRegex(p.stdout, r"FAIL event-stream .*did not arrive")
+        self.assertIn("PASS sample:en_US-a", p.stdout)
+
+    def test_a_stream_that_does_not_answer_fails_without_sending_an_event(self):
+        Handler.stream = "down"
+        p = self.run_check(good_routes())
+        self.assertEqual(p.returncode, 1)
+        self.assertRegex(p.stdout, r"FAIL event-stream .*no snapshot")
+        self.assertEqual(Handler.posts, [])
+
+    def test_a_refused_fake_event_is_named(self):
+        Handler.post_status = 403
+        p = self.run_check(good_routes())
+        self.assertEqual(p.returncode, 1)
+        self.assertRegex(p.stdout, r"FAIL event-stream .*fake: HTTP 403")
+
+    def test_without_the_secret_the_event_check_fails_plainly(self):
+        self.secret.unlink()
+        p = self.run_check(good_routes())
+        self.assertEqual(p.returncode, 1)
+        self.assertRegex(p.stdout, r"FAIL event-stream .*cannot read the facade secret")
+        self.secret.write_text("x")
 
     def test_state_refused_is_named(self):
         r = good_routes()
@@ -140,7 +221,7 @@ class VoiceCheck(unittest.TestCase):
         p = self.run_check(good_routes(), "--json")
         out = json.loads(p.stdout)
         self.assertTrue(out["ok"])
-        self.assertEqual(len(out["calls"]), 5)
+        self.assertEqual(len(out["calls"]), 6)
 
 
 if __name__ == "__main__":

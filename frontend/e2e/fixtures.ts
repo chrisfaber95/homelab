@@ -99,10 +99,12 @@ export const API: Record<string, unknown> = {
   "/api/overview": overview,
   "/api/live": { ...overview.live, activity: overview.status.activity },
   "/api/forge": { running: false },
-  "/api/voice": { enabled: true, approve: false, reachable: true, voice: "en_US-lessac-medium", voices: [
+  "/api/voice": { enabled: true, approve: false, reachable: true, voice: "en_US-lessac-medium",
+    chosen: { en: "en_US-lessac-medium", nl: "nl_NL-pim-medium" }, voices: [
     { id: "en_US-lessac-medium", name: "Lessac", language: "en_US", description: "American English, female", sample_url: "/api/voice/en_US-lessac-medium/sample" },
     { id: "en_US-ryan-medium", name: "Ryan", language: "en_US", description: "American English, male", sample_url: "/api/voice/en_US-ryan-medium/sample" },
-    { id: "en_GB-alan-medium", name: "Alan", language: "en_GB", description: "British English, male", sample_url: "/api/voice/en_GB-alan-medium/sample" }] },
+    { id: "en_GB-alan-medium", name: "Alan", language: "en_GB", description: "British English, male", sample_url: "/api/voice/en_GB-alan-medium/sample" },
+    { id: "nl_NL-pim-medium", name: "Pim", language: "nl_NL", description: "Dutch, male", sample_url: "/api/voice/nl_NL-pim-medium/sample" }] },
   "/api/home/state": homeState,
   "/api/home/items": {
     reachable: true, home_control: true, missing: [],

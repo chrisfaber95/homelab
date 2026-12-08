@@ -1,5 +1,5 @@
 {
-  "_comment": "Voice service (H-033), docs/voice.md. Read by voice/server.py. port: loopback only (the unit sets VOICE_HOST=127.0.0.1). stt: faster-whisper on the CPU; the model must be multilingual (no .en) so Dutch only needs another language code; default_language 'en' skips language detection (about 1.5 s faster), use 'auto' to detect. min_seconds/silence_rms/min_voiced_seconds decide 'too_short' and 'silence' before the model runs. tts: Piper voices, files in /var/lib/homelab-voice/voices installed by scripts/31-voice.sh (sha256 of the .onnx, files at the pinned piper-voices revision).",
+  "_comment": "Voice service (H-033), docs/voice.md. Read by voice/server.py. port: loopback only (the unit sets VOICE_HOST=127.0.0.1). stt: faster-whisper on the CPU; the model must be multilingual (no .en) so Dutch only needs another language code; default_language 'en' skips language detection (about 1.5 s faster), use 'auto' to detect. min_seconds/silence_rms/min_voiced_seconds decide 'too_short' and 'silence' before the model runs. tts: Piper voices (English and Dutch; sample_text_nl and sample_check are for the Dutch ones), files in /var/lib/homelab-voice/voices installed by scripts/31-voice.sh (sha256 of the .onnx, files at the pinned piper-voices revision).",
   "port": 8132,
   "stt": {
     "model": "faster-whisper-small",
@@ -15,6 +15,8 @@
   },
   "tts": {
     "default_voice": "en_US-lessac-medium",
+    "sample_text_nl": "Hallo, ik ben {name}. Zo klink ik als ik u de stand van de box voorlees.",
+    "sample_check": {"en": "state of the box", "nl": "stand van de"},
     "sample_text": "Hello, I am {name}. This is how I sound when I read you the state of the box.",
     "revision": "0e65c26a78e9a841beb05f417d0240aca74d38cb",
     "voices": [
@@ -33,7 +35,15 @@
       {"id": "en_GB-alba-medium", "name": "Alba", "language": "en_GB", "path": "en/en_GB/alba/medium",
        "description": "Scottish English, female, bright",
        "sha256": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
-       "json_sha256": "ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b"}
+       "json_sha256": "ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b"},
+      {"id": "nl_NL-pim-medium", "name": "Pim", "language": "nl_NL", "path": "nl/nl_NL/pim/medium",
+       "description": "Dutch, male, clear (kitt's Dutch default)",
+       "sha256": "1e1ed370c3b60ca734e525bdcd1f05f71b42bfb0a15693f1e89c012d72052d2a",
+       "json_sha256": "eaf09475a6b62191e2f3045202d63b9eb77d5f9769cf2de2f12d4d3c046bf3ac"},
+      {"id": "nl_NL-ronnie-medium", "name": "Ronnie", "language": "nl_NL", "path": "nl/nl_NL/ronnie/medium",
+       "description": "Dutch, male, warm",
+       "sha256": "c6b69203247c9ff9aaadf59ec51147fffb16bb2c2892eb92d5b75d2f9d096622",
+       "json_sha256": "bc75a8810d25fe8e12f44b70f5964913ab7ffbc253cf342d82ed8f112cc527b8"}
     ]
   }
 }

@@ -612,13 +612,14 @@ paths:
     x-code: ["/api/voice"]
     get:
       tags: [machine]
-      summary: kitt's voice settings and the English voices (voices proxied from VOICE_URL/v1/voices)
+      summary: kitt's voice settings and the English and Dutch voices (voices proxied from VOICE_URL/v1/voices)
       x-access: page
       x-machine: true
       description: |
-        The voice section of the homelab page (H-033). `voices` lists only English voices (language `en*`), each with a
-        `sample_url` on this server. `voice` is the chosen voice id, or the voice service's default while none is chosen (or
-        the chosen one is gone). With the voice service down this is still 200, with `reachable: false`, `error` and no voices.
+        The voice section of the homelab page (H-033, per language since H-035). `voices` lists the English and Dutch voices
+        (language `en*` and `nl*`), each with a `sample_url` on this server. `chosen` is the voice id in use per language
+        (`en`, `nl`): the saved choice, else Alan (`en_GB-alan-medium`) and the Dutch default (`nl_NL-pim-medium`). `voice` is the
+        English one (as before). With the voice service down this is still 200, with `reachable: false`, `error` and no voices.
       responses:
         "200":
           description: The settings and the voices.
@@ -650,8 +651,8 @@ paths:
       x-access: page
       x-machine: true
       description: |
-        Form field `voice`: an id from `GET /api/voice`. Stored in `kv` (`voice:voice`) and used by the next voice turn; no restart.
-        400 for an id that is not an English voice of the service, 502 while the voice service is down. Answers like `GET /api/voice`.
+        Form field `voice`: an id from `GET /api/voice`. It is stored for the voice's own language, in `kv` (`voice:en` or
+        `voice:nl`), and used by the next speech; no restart. 400 for an id that is not an English or Dutch voice of the service, 502 while the voice service is down. Answers like `GET /api/voice`.
       parameters:
         - {$ref: "#/components/parameters/Origin"}
         - {$ref: "#/components/parameters/CsrfHeader"}
@@ -1468,11 +1469,18 @@ paths:
                   enabled: {type: boolean}
                   voice:
                     type: object
-                    required: [enabled, voice]
+                    required: [enabled, voice, voices]
                     description: "Read on every call (H-033). kitt hides its mic button while `enabled` is false."
                     properties:
                       enabled: {type: boolean, description: "the kitt switch and kitt's voice switch are both on"}
-                      voice: {type: string, nullable: true, description: "the chosen voice id, null for the voice service's default"}
+                      voice: {type: string, description: "the English voice id (Alan unless another was chosen)"}
+                      voices:
+                        type: object
+                        required: [en, nl]
+                        description: "the voice id kitt uses per language, the same every time (H-035)"
+                        properties:
+                          en: {type: string}
+                          nl: {type: string}
                   permissions:
                     type: object
                     required: [chat, jobs, approvals, usage, logs]
@@ -2420,13 +2428,20 @@ components:
         done: {type: boolean}
     VoiceState:
       type: object
-      required: [enabled, approve, voices, reachable, voice]
+      required: [enabled, approve, voices, reachable, voice, chosen]
       properties:
+        chosen:
+          type: object
+          required: [en, nl]
+          description: "the voice id in use per language"
+          properties:
+            en: {type: string}
+            nl: {type: string}
         enabled: {type: boolean, description: "kitt's voice switch"}
         approve: {type: boolean, description: "the approve-by-voice switch"}
         reachable: {type: boolean}
         error: {type: string}
-        voice: {type: string, description: "the voice in use"}
+        voice: {type: string, description: "the English voice in use (same as chosen.en)"}
         voices:
           type: array
           items:

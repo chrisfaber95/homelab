@@ -282,11 +282,17 @@ class ConversationStoreTest {
         switchTo("kitt", true);
         assertThat(voice.enabled()).as("voice is on unless turned off").isTrue();
         assertThat(voice.approveByVoice()).as("approve by voice is off by default").isFalse();
-        assertThat(voice.voice()).isNull();
+        assertThat(voice.voice()).as("English defaults to Alan").isEqualTo("en_GB-alan-medium");
+        assertThat(voice.voice("nl")).as("Dutch defaults to Pim").isEqualTo("nl_NL-pim-medium");
         voice.setApproveByVoice(true);  // no restart: the next read sees it
         assertThat(voice.approveByVoice()).isTrue();
-        voice.setVoice("en_GB-alan-medium");
-        assertThat(voice.voice()).isEqualTo("en_GB-alan-medium");
+        voice.setVoice("en", "en_US-ryan-medium");
+        voice.setVoice("nl", "nl_NL-ronnie-medium");
+        assertThat(voice.voices()).containsEntry("en", "en_US-ryan-medium").containsEntry("nl", "nl_NL-ronnie-medium");
+        voice.setVoice("nl", "");
+        voice.setVoice("en", null);
+        assertThat(voice.voices()).as("blank goes back to the defaults")
+                .containsEntry("en", "en_GB-alan-medium").containsEntry("nl", "nl_NL-pim-medium");
         voice.setEnabled(false);
         assertThat(voice.enabled()).isFalse();
         voice.setEnabled(true);

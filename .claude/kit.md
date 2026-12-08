@@ -1,6 +1,6 @@
 # Build kit
 
-Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033 and H-035. A later setup overwrites an item only if it has the same source.
+Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-035 and H-036. A later setup overwrites an item only if it has the same source.
 
 | Name | Type | Source | Ref | Brief |
 |---|---|---|---|---|
@@ -47,6 +47,9 @@ Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033 and 
 | voice-audio | skill | written for H-033 | - | H-033 |
 | kitt-persona | skill | written for H-035 | - | H-035 |
 | proactive-speech | skill | written for H-035 | - | H-035 |
+| standing-permissions | skill | written for H-036 | - | H-036 |
+| habit-patterns | skill | written for H-036 | - | H-036 |
+| standing-orders | skill | written for H-036 | - | H-036 |
 
 Not copied for H-033 (plugins playwright and devops): `.claude-plugin/plugin.json`, `params.md` and
 `CLAUDE.snippet.md` (its text is in `CLAUDE.md`); from playwright also `.mcp.json`, which would start the Playwright MCP

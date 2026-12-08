@@ -142,3 +142,8 @@ Added for brief H-033 (voice mode in kitt):
 Added for brief H-035 (Kitt speaks first):
 - `kitt-persona` (skill, written for H-035): kitt's character (polite British butler, dry, never servile, no jokes on failures that need Chris), example lines in English and Dutch.
 - `proactive-speech` (skill, written for H-035): event kinds, grouping, daily cap, quiet hours, never twice, kitt open versus Discord, the "Kitt speaks up" switch, the briefing, one-tap offers and the fake event feed.
+
+Added for brief H-036 (Kitt acts on its own):
+- `standing-permissions` (skill, written for H-036): which actions can be learned, the never-alone list (locks, alarm, heating), asking after 3 yeses in 30 days, telling afterwards with undo and "stop doing that", the one action log, the "Kitt acts on its own" switch, the daily task limit, and the tests that nothing runs without a permission.
+- `habit-patterns` (skill, written for H-036): the weekly Claude pass over Home Assistant history and presence (only the picked list), at most 3 proposals in the morning briefing, a rule only after Chris's yes, tests with fake history.
+- `standing-orders` (skill, written for H-036): a typed or spoken rule becomes a trigger and an action: what's allowed, the read-back and confirm, refusals with a reason, English and Dutch test phrases.

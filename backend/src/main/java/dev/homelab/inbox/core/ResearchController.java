@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The research, agent and Discord-switch routes of {@code server.py} (H-028 W3b): {@code GET /research},
  * {@code GET /api/research}, {@code POST /research/ask}, {@code POST /agents/{name}/on} and
- * {@code POST /discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve)/(on|off)}. Same paths, status codes, bodies and Dutch texts as
+ * {@code POST /discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks)/(on|off)}. Same paths, status codes, bodies and Dutch texts as
  * Python. Like {@link TaskController}, the owner, Origin and CSRF checks are the front door's, not this class's. A
  * research question starts Claude through {@link JobEngine}, so in shadow nothing runs.
  */
@@ -89,7 +89,7 @@ public class ResearchController {
     }
 
     /** A switch of the conversation store; 303 back to the page's Discord or kitt card. */
-    @PostMapping("/discord/{name:discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve}/{state:on|off}")
+    @PostMapping("/discord/{name:discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks}/{state:on|off}")
     public ResponseEntity<String> discord(@PathVariable String name, @PathVariable String state, HttpServletRequest request) {
         if (request.getQueryString() != null) {
             return TaskController.notFoundPage();

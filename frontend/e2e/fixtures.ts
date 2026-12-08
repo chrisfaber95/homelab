@@ -63,7 +63,7 @@ const overview = {
     { name: "llm-helper", address: "127.0.0.1:8017", note: "OpenAI API" },
   ],
   forge_link: "http://homelab:8120",
-  switches: { discord: true, discord_approvals: false, discord_on: true, kitt: true, kitt_voice: true, kitt_voice_approve: false, kitt_may: ["chat", "agents"] },
+  switches: { discord: true, discord_approvals: false, discord_on: true, kitt: true, kitt_voice: true, kitt_voice_approve: false, kitt_speaks: true, kitt_may: ["chat", "agents"] },
   usage: {
     days: ["2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"],
     llm: [4, 9, 2, 14, 7, 3, 6], claude_jobs: [1, 0, 2, 3, 1, 4, 2], inbox: [2, 5, 1, 6, 3, 8, 4], cap: 5,

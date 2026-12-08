@@ -53,7 +53,8 @@ public class KittStreams {
 
     /** The streams of kitt's door and the path of each. */
     public static final Map<String, String> PATHS =
-            Map.of("/api/home/stream", "home", "/api/chat/stream", "chat", "/api/logs/stream", "logs");
+            Map.of("/api/home/stream", "home", "/api/chat/stream", "chat", "/api/logs/stream", "logs",
+                    "/api/announcements/stream", "announce");
 
     static final int RETRY_MS = 3000;
     private static final int RECENT = 200;
@@ -91,6 +92,15 @@ public class KittStreams {
         }
     }
 
+    /** The announcement stream (H-035): its open count is kitt's presence for the announcer. */
+    private static final class AnnounceSub extends Sub {
+        String token;
+
+        AnnounceSub(Out out) {
+            super("announce", out);
+        }
+    }
+
     private static final class LogSub extends Sub {
         String key;
         int next;
@@ -112,6 +122,7 @@ public class KittStreams {
         return t;
     });
     private final ScheduledExecutorService heartbeat;
+    private volatile dev.homelab.inbox.announce.Announcer announcer;
 
     /** @param heartbeatSeconds how often a comment line goes down every stream (cut to 20); 0 for none (tests) */
     public KittStreams(ChangeBus bus, KittDoor door, ConversationStore conversation, HomeFeed home, JsonMapper json,
@@ -151,6 +162,20 @@ public class KittStreams {
         }
     }
 
+    /** The announcer (H-035): the announcement stream is its presence, and its announcements go down that stream. */
+    public void attachAnnouncer(dev.homelab.inbox.announce.Announcer a) {
+        this.announcer = a;
+        a.listen(d -> sender.execute(() -> {
+            for (Sub s : subs) {
+                if (s instanceof AnnounceSub sub && sub.ready) {
+                    Map<String, Object> copy = new LinkedHashMap<>(d.announcement());
+                    copy.put("spoken", sub.token != null && sub.token.equals(d.speaker()));
+                    event(sub, "update", String.valueOf(copy.get("id")), copy);
+                }
+            }
+        }));
+    }
+
     /** How many kitt streams are open now. */
     public int open() {
         return open.get();
@@ -180,6 +205,16 @@ public class KittStreams {
                 ChatSub s = new ChatSub(out);
                 s.next = Math.max(0, conversation.lastId() - RECENT);
                 sub = s;
+            }
+            case "announce" -> {
+                Result r = door.need("read");
+                if (r != null) {
+                    return refused(r);
+                }
+                if (announcer == null) {
+                    return refused(Result.error(404, "announcements are not wired"));
+                }
+                sub = new AnnounceSub(out);
             }
             default -> {
                 Result r = door.need("read");
@@ -216,7 +251,10 @@ public class KittStreams {
         int n = open.incrementAndGet();
         LOG.info("kitt stream {} opened ({} open)", sub.kind, n);
         sender.execute(() -> write(sub, "retry: " + RETRY_MS + "\n\n"));
-        if (sub instanceof HomeSub h) {
+        if (sub instanceof AnnounceSub a) {
+            a.token = announcer.streamOpened();  // before the snapshot: an announcement in between is sent again, not lost
+            sender.execute(() -> snapshot(sub));
+        } else if (sub instanceof HomeSub h) {
             // registered before the first state is read: a change in between is sent again, not lost
             Runnable leave = home.listen("kitt", r -> sender.execute(() -> homeState(h, r)));
             h.leave = leave;
@@ -241,6 +279,9 @@ public class KittStreams {
             subs.remove(s);
             if (s instanceof HomeSub h && h.leave != null) {
                 h.leave.run();
+            }
+            if (s instanceof AnnounceSub a && a.token != null) {
+                announcer.streamClosed(a.token);
             }
             int n = open.decrementAndGet();
             LOG.info("kitt stream {} closed ({} open)", s.kind, n);
@@ -286,6 +327,8 @@ public class KittStreams {
                 if (r.get("cursor") instanceof Number n) {
                     chat.next = n.longValue();
                 }
+            } else if (s instanceof AnnounceSub) {
+                event(s, "snapshot", null, announcer.snapshot());
             } else if (s instanceof LogSub log) {
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("log", log.key);

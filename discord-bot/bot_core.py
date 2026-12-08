@@ -295,6 +295,12 @@ class Bot:
         return e["client"] == "discord" and e["kind"] in ("message", "question", "approval", "approval_request")
 
     @staticmethod
+    def shown_in_kitt(e):
+        """An announcement (or greeting) the inbox delivered to an open kitt tab (H-035): ref `announce:<id>:kitt`.
+        Kitt showed it, so Discord does not get it as well. One delivered to Discord (`:discord`) is posted."""
+        return e.get("client") == "announcer" and (e.get("ref") or "").endswith(":kitt")
+
+    @staticmethod
     def render(e):
         head = f"**{e['kind'].replace('_', ' ').capitalize()}** · {e['time'][:16].replace('T', ' ')} UTC"
         foot = ["<" + e["link"] + ">"] if e.get("link") else []
@@ -306,7 +312,7 @@ class Bot:
     async def _deliver(self, send, e):
         """Relay one entry and move the cursor after it. Raises when Discord refuses it: the cursor stays, so the
         stream is reopened from the last entry delivered."""
-        if not self.own_echo(e):
+        if not (self.own_echo(e) or self.shown_in_kitt(e)):
             head, text, foot = self.render(e)
             await deliver_entry(send, head, text, foot)
         await self.call(self.cursor.save, e["id"])

@@ -223,6 +223,13 @@ public class KittDoor {
         this.voice = voice;
     }
 
+    /** Set by the announcer's wiring (H-035): the routes of announcements, the greeting and offers are answered with it. */
+    private volatile dev.homelab.inbox.announce.Announcer announcer;
+
+    public void attachAnnouncer(dev.homelab.inbox.announce.Announcer a) {
+        this.announcer = a;
+    }
+
     KittStreams streams() {
         return streams;
     }
@@ -632,6 +639,12 @@ public class KittDoor {
         if (m.matches() && post) {
             return decide(m.group(1), str(body, "decision"));
         }
+        if (announcer != null) {
+            Result a = announceRoute(path, query, body, get, post);
+            if (a != null) {
+                return a;
+            }
+        }
         if (path.equals("/api/jobs") && get) {
             return jobsList();
         }
@@ -644,6 +657,69 @@ public class KittDoor {
         }
         if (home != null && path.startsWith("/api/home/")) {
             return homeRoute(path, get, post, body);
+        }
+        return null;
+    }
+
+    // --- announcements (H-035) ---------------------------------------------------------------------------------------
+
+    /**
+     * {@code GET /api/announcements}, {@code POST /api/announcements/settings}, {@code GET /api/greeting} and
+     * {@code POST /api/offers}; the stream is {@code /api/announcements/stream}. Null when the path is not one of them.
+     */
+    private Result announceRoute(String path, Map<String, String> query, JsonNode body, boolean get, boolean post) {
+        if (path.equals("/api/announcements") && get) {
+            Result r = need("read");
+            return r != null ? r : new Result(200, announcer.snapshot());
+        }
+        if (path.equals("/api/greeting") && get) {
+            Result r = need("read");
+            return r != null ? r : new Result(200, announcer.greeting(query.get("language")));
+        }
+        if (path.equals("/api/announcements/settings") && post) {
+            Result r = need("write");
+            if (r != null) {
+                return r;
+            }
+            var s = announcer.settings();
+            if (body.has("quiet") && !s.setQuiet(str(body, "quiet"))) {
+                return Result.error(400, "quiet is 1h, tomorrow or off");
+            }
+            if ((body.has("quiet_start") || body.has("quiet_end")) && !s.setQuietHours(str(body, "quiet_start"), str(body, "quiet_end"))) {
+                return Result.error(400, "quiet_start and quiet_end are both needed, as HH:mm");
+            }
+            if (body.has("language") && !s.setLanguage(str(body, "language"))) {
+                return Result.error(400, "language is auto, en or nl");
+            }
+            if (body.has("heard")) {
+                s.setHeard(str(body, "heard"));
+            }
+            return new Result(200, new LinkedHashMap<>(s.state()));
+        }
+        if (path.equals("/api/offers") && post) {
+            Result r = need("read");
+            if (r != null) {
+                return r;
+            }
+            String offer = str(body, "offer");
+            if (offer != null && offer.startsWith("open_it:") && (r = need("approve")) != null) {
+                return r;
+            }
+            var out = announcer.offer(str(body, "announcement"), offer, str(body, "confirm"), str(body, "answer"),
+                    new dev.homelab.inbox.announce.Announcer.OfferPorts() {
+                        @Override
+                        public dev.homelab.inbox.announce.Announcer.Outcome retry(long task) {
+                            Result x = chat.retryTask(CLIENT, task);
+                            return new dev.homelab.inbox.announce.Announcer.Outcome(x.status(), x.body());
+                        }
+
+                        @Override
+                        public dev.homelab.inbox.announce.Announcer.Outcome startTask(String text) {
+                            Result x = chat.startTask(CLIENT, "auto", text);
+                            return new dev.homelab.inbox.announce.Announcer.Outcome(x.status(), x.body());
+                        }
+                    });
+            return new Result(out.status(), new LinkedHashMap<>(out.body()));
         }
         return null;
     }

@@ -1188,17 +1188,17 @@ paths:
         "403": {$ref: "#/components/responses/PageForbiddenCsrf"}
         "404": {$ref: "#/components/responses/PageNotFound"}
   /discord/{switch}/{state}:
-    x-code: ["/discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve)/(on|off)"]
+    x-code: ["/discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks)/(on|off)"]
     post:
       tags: [page]
       summary: Switch Discord, Discord approvals, kitt, kitt's voice or approving by voice on or off
       x-access: page
       description: |
         Stores `switch:<name>` in the `kv` table and logs `switch <name> <state> by <device>`. 303 to `/#kitt` for the
-        kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
+        kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`, `kitt_speaks`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
         voice is on unless turned off, approving by voice is off until turned on.
       parameters:
-        - {name: switch, in: path, required: true, schema: {type: string, enum: [discord, discord_approvals, kitt, kitt_voice, kitt_voice_approve]}}
+        - {name: switch, in: path, required: true, schema: {type: string, enum: [discord, discord_approvals, kitt, kitt_voice, kitt_voice_approve, kitt_speaks]}}
         - {name: state, in: path, required: true, schema: {type: string, enum: ["on", "off"]}}
         - {$ref: "#/components/parameters/Origin"}
       requestBody: {$ref: "#/components/requestBodies/CsrfForm"}
@@ -2200,7 +2200,7 @@ components:
         forge_link: {type: string, description: "address of the Forge line in config/services.conf, or empty"}
         switches:
           type: object
-          required: [discord, discord_approvals, discord_on, kitt, kitt_voice, kitt_voice_approve, kitt_may]
+          required: [discord, discord_approvals, discord_on, kitt, kitt_voice, kitt_voice_approve, kitt_speaks, kitt_may]
           properties:
             discord: {type: boolean, description: "the stored Discord switch"}
             discord_approvals: {type: boolean, description: "the stored approvals switch"}
@@ -2208,6 +2208,7 @@ components:
             kitt: {type: boolean}
             kitt_voice: {type: boolean, description: "kitt's voice (the mic button); on unless turned off"}
             kitt_voice_approve: {type: boolean, description: "approving by voice from kitt; off until turned on"}
+            kitt_speaks: {type: boolean, description: "Kitt speaks up (H-035): announcements, greeting and briefing; on unless turned off"}
             kitt_may: {type: array, items: {type: string}, description: "kitt's permissions, sorted"}
         usage:
           type: object

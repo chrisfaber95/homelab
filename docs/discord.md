@@ -104,3 +104,8 @@ read-only system.
 
 F-021's line "sending tasks through chat apps" is in the brief in the private `product` repo, not in this one; H-016 replaces
 it there. In this repo, `docs/inbox.md` (section Gesprek) points to the conversation and this page.
+
+
+## Announcements (H-035)
+
+The relay skips entries from client `announcer` whose ref ends in `:kitt` (an announcement or greeting kitt showed in an open tab); the ones with ref `...:discord` are posted, one per group, with the link that opens them in kitt. See `docs/announcer.md`.

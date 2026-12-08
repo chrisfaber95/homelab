@@ -268,7 +268,11 @@ function kitt(s: Overview["switches"], csrf: string): HTMLElement {
       el("div", {}, el("strong", { text: "Kitt" }), " ", el("span", { class: "note", text: "chat, agents, dashboard, logs and approvals in the app" }),
         el("br"), el("span", { id: "switch-kitt", role: "status", text: s.kitt ? "On" : "Off" }), " ",
         el("span", { class: "note", text: `may: ${s.kitt_may.join(", ") || "nothing"}` })),
-      switchForm("kitt", s.kitt, csrf)));
+      switchForm("kitt", s.kitt, csrf)),
+    el("div", { class: "switch-row" },
+      el("div", {}, el("strong", { text: "Kitt speaks up" }), " ", el("span", { class: "note", text: "greeting, announcements and the morning briefing; off sends none of them anywhere" }),
+        el("br"), el("span", { id: "switch-kitt_speaks", role: "status", text: s.kitt_speaks ? "On" : "Off" })),
+      switchForm("kitt_speaks", s.kitt_speaks, csrf)));
 }
 
 // Kitt's voice (H-033): its own switches and the voice picker. Voice is off while the kitt switch is.

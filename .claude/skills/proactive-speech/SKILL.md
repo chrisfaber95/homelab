@@ -33,11 +33,11 @@ a new way to speak outside a voice turn. Check the code before relying on this.
 
 The brief gives two classes and does not name a numeric priority scale:
 
-- **Needs Chris**: failures (task or build failed, deploy failed, health red, scheduled job failed). Not counted
-  towards the daily cap, and still spoken in quiet hours. A brief waiting for approval is not named by the brief as a
-  failure that needs Chris: whether it counts as "needs Chris" for the cap and for quiet hours is for the build to
-  decide and document, then confirm with Chris. Default to treating it as an ordinary announcement until he says.
-- **Ordinary**: everything else (merged PR, done, deploy succeeded, health green).
+- **Needs Chris now**: only a health check that turned red (Chris's decision of 2026-12-08, in the brief). Not
+  counted towards the daily cap, spoken in quiet hours, and spoken through the quiet control.
+- Failed deploys, failed tasks or builds, failed jobs and a waiting brief are **not** "needs Chris now": they follow
+  the cap, quiet hours and the quiet control like everything else, and are always shown on screen.
+- **Ordinary**: everything else.
 - The greeting and the briefing are outside the cap too.
 
 ## Grouping
@@ -59,13 +59,11 @@ The brief gives two classes and does not name a numeric priority scale:
 
 - With kitt open, every listed event is shown in the conversation and spoken when voice is on (`voice:enabled` in
   `docs/voice.md`).
-- Daily cap on **spoken** announcements: 8. Needs-Chris failures, the greeting and the briefing do not count. Above the
+- Daily cap on **spoken** announcements: 8. A red health check, the greeting and the briefing do not count. Above the
   cap an announcement only appears on screen.
-- Quiet hours: 23:00 to 07:00 by default, editable. In them only failures that need Chris now are spoken; the rest
+- Quiet hours: 23:00 to 07:00 by default, editable. In them only a red health check is spoken; the rest
   appears on screen only.
-- A "quiet" control in kitt silences spoken announcements for 1 hour or until tomorrow, and a test shows it holds.
-  What it does to needs-Chris failures is not stated by the brief: decide and document; the safe reading is that
-  quiet hours' rule applies (failures still spoken) unless Chris says otherwise. Ask rather than guess in the PR.
+- A "quiet" control in kitt silences spoken announcements for 1 hour or until tomorrow, except a red health check, and a test shows it holds.
 - Anything not spoken is still shown on screen. "Appears on screen" means a conversation entry, as everything else.
 - Where the day starts for the cap and where the cap and quiet hours live (settings stored like the voice settings in
   the inbox `kv` table, an editable setting on the homelab page's kitt section, config) is for the build to decide.
@@ -90,8 +88,9 @@ The brief gives two classes and does not name a numeric priority scale:
 
 ## Speaking outside a voice turn
 
-- Spoken announcements use the speech service (`/v1/speak`, loopback, `docs/voice.md`) and the chosen Piper voice
-  (`voice:voice`), the same voice every time, in the language picked by the language picker.
+- Spoken announcements use the speech service (`/v1/speak`, loopback, `docs/voice.md`) and kitt's voice for the
+  language picked by the language picker: Alan (`en_GB-alan-medium`) for English and the added nl_NL voice for Dutch,
+  unless Chris picks another in the voice picker, which offers a choice per language. The same voice every time.
 - The backend makes the audio and kitt plays it, as for a voice turn. Audio stays in memory (`voice-audio`).
 - When the browser blocks sound without a tap (Chrome's autoplay rules), kitt shows the text with a "tap to hear"
   control instead of failing silently, and a test uses those rules. Never lose the text.
@@ -159,9 +158,11 @@ met.
 
 ## Open points for the build to decide and document
 
-Where the announced-state record lives, the stream event names, the group window mechanics, whether a waiting brief
-needs Chris for the cap and quiet hours, what "quiet" does to failures, where the settings live, how test events are
-marked, which Piper voices (Chris picks), and how forge's progress is read.
+Where the announced-state record lives, the stream event names, the group window mechanics, where the settings live,
+how test events are marked, and which nl_NL Piper voice becomes the Dutch default (the build plays the candidates).
+Decided by Chris on 2026-12-08: only a red health check needs Chris now; English voice Alan; formal "u" in Dutch;
+forge's progress comes from forge's own status (its repos aren't in `repos.conf`, and the inbox only follows its own
+tasks' PRs).
 
 ## Out of scope
 

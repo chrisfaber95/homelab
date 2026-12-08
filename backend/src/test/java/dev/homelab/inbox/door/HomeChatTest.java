@@ -101,6 +101,19 @@ class HomeChatTest {
     }
 
     @Test
+    void withClaudeAnsweringTheSearchIsNotAskedAndAnEmptyClaudeFallsBackToIt() {
+        answer = "{\"result\":\"none\"}";
+        f.search.answer = Result.of(200, "found", true, "answer", "Port 8105.", "citations", List.of());
+        kitt.answerWith(q -> "Claude says 8105.");
+        kitt.answerQuestion("which port?");
+        assertThat(entries().get(0).get("text")).isEqualTo("Claude says 8105.");
+        assertThat(f.search.asked).isEmpty();
+        kitt.answerWith(q -> null);
+        kitt.answerQuestion("which port?");
+        assertThat(entries().get(1).get("text").toString()).contains("Port 8105.");
+    }
+
+    @Test
     void withTheLocalModelDownKittSaysSoAndStillAnswersFromTheSearch() {
         modelDown = true;
         f.search.answer = Result.of(200, "found", true, "answer", "Port 8105.", "citations", List.of());

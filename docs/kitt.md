@@ -252,3 +252,18 @@ not up), the inbox logs it and tries again every 30 s.
 Check: `homelab-deploy status` shows kitt; `https://homelab.tail4eb878.ts.net:8121` opens from a device of yours;
 `curl http://100.85.70.34:8121/` gets no answer; a request from the LAN address or from another tailnet user gets no
 answer or a 403; `bin/homelab-exposure` passes.
+
+## Which model answers (temporary: Claude)
+
+**Temporary choice, 2026-12-08.** Kitt's typed questions that are not home commands are answered by Claude, not by the
+local model. Why: on the laptop (7th gen i7, GTX 1050 Mobile 2 GB) the local model writes the answer too slowly. This stays
+until the desktop (i7-4790K, GTX 1080 8 GB) runs the box, after the PSU is fixed and the SSD is moved.
+
+- The setting is `KITT_CHAT_MODEL` in `config/inbox.conf`: `claude` (now) or `local`. Restart `homelab-inbox-backend`
+  after changing it. To go back: set `local` once the desktop is in place.
+- In `claude` mode `KittDoor.answerQuestion` uses the same answerer as voice turns (`ClaudeVoiceAnswerer`: Claude without
+  tools, given the box's status, tasks, draft briefs and the private search's result as notes). If Claude gives no answer,
+  the private search answers as it does in `local` mode.
+- Unchanged: the local model still reads every message for a home command first (`docs/conversation.md`), and the whole
+  local setup (Ollama, the router, `HOME_INTENT_*`, the search's own answer) stays installed.
+- Claude answers count against Chris's Claude usage, like voice turns.

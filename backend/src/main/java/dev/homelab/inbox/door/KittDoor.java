@@ -97,6 +97,8 @@ public class KittDoor {
     private final DoorSettings settings;
     private final JsonMapper json;
     private final HomeService home;
+    /** Claude's answer to a typed question (KITT_CHAT_MODEL=claude); null means the private search answers, as before. */
+    private volatile java.util.function.Function<String, String> claudeAnswers;
 
     public KittDoor(ChatActions chat, ConversationStore conversation, Clients clients, ConversationNotes notes,
                     TaskStore tasks, Briefs briefs, JobsPort jobs, Search search, Health health,
@@ -299,11 +301,32 @@ public class KittDoor {
         return Result.of(200, "entries", shown, "cursor", cursor);
     }
 
+    /**
+     * Temporary (until the desktop's CPU is in use): let Claude answer typed questions that are not home commands.
+     * Pass null to go back to the private search's answer. When Claude gives no answer the search answers anyway.
+     */
+    public void answerWith(java.util.function.Function<String, String> claude) {
+        this.claudeAnswers = claude;
+    }
+
     /** The answer to a question from kitt: a home command the local model read in it is carried out, anything else is answered by the private search; written to the conversation as the box's answer. */
     public void answerQuestion(String question) {
         HomeIntent.Outcome home = chat.plainMessage(CLIENT, question); // the local model reads it first (H-019)
         if (home.handled()) {
             return;
+        }
+        java.util.function.Function<String, String> byClaude = claudeAnswers;
+        if (byClaude != null) {
+            String said = null;
+            try {
+                said = byClaude.apply(question);
+            } catch (RuntimeException e) {
+                // fall through to the private search
+            }
+            if (said != null && !said.isBlank()) {
+                notes.note("box", CLIENT, "answer", said, null, null);
+                return;
+            }
         }
         Result r = search.ask(question);
         String text;

@@ -138,3 +138,7 @@ Added for brief H-033 (voice mode in kitt):
 - `devops-engineer` (agent, plugin devops) with skills `ci-pipeline`, `containerize`: CI, Dockerfiles, compose and build scripts, written and checked locally; it never deploys. Delegate with the packages or services, the required check names and the target environment.
 - `frontend-tester` (agent, plugin playwright) with skills `setup`, `write-test`, `run-tests`, `debug-test`: Playwright browser tests on localhost (for example, no request to another host during a voice turn). Delegate with what to test and whether running is authorized. The plugin's Playwright MCP server (`.mcp.json`) was not installed, so its browser tools are absent: it falls back to reading the code and marks selectors "unverified".
 - These agents name their skills with a plugin prefix (`devops:ci-pipeline`, `playwright:write-test`); here they are project skills without the prefix. Their results may end with Handoffs: route an entry only to an installed agent, and never grant authorization Chris has not given.
+
+Added for brief H-035 (Kitt speaks first):
+- `kitt-persona` (skill, written for H-035): kitt's character (polite British butler, dry, never servile, no jokes on failures that need Chris), example lines in English and Dutch.
+- `proactive-speech` (skill, written for H-035): event kinds, grouping, daily cap, quiet hours, never twice, kitt open versus Discord, the "Kitt speaks up" switch, the briefing, one-tap offers and the fake event feed.

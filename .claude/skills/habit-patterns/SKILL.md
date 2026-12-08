@@ -19,11 +19,20 @@ has no Home Assistant history (`/api/history`) and no presence (no person kind).
 `/etc/homelab` and is never printed or logged). Reading presence must not make persons pickable or actionable: the
 picked kinds stay as in `home-actions`.
 
+## First-time setup: presence and "after dark"
+
+- Which Home Assistant entities mean "Chris is home", and what "after dark" means (sunset or a set time), are set on
+  the homelab page in a short first-time setup for kitt's own actions. Kitt works with these settings; it does not
+  guess them.
+- The weekly pass may propose a better presence entity or dark time. The setting changes only after Chris's yes.
+
 ## The weekly pass
 
 - Once a week, one Claude call reads Home Assistant history and presence (who is home) for the picked list. A test
   counts the calls: one per week, none in between.
-- Send the call through the box's existing way to reach Claude (`docs/router.md`, `router-tiers`), not a new client.
+- The call runs on Chris's own Claude subscription on the box, never on the paid API (Chris: no API usage). Send it
+  through the router's `claude` CLI backend (`docs/router.md`, `router-tiers`: no Claude API key is used or stored), not
+  a new client. A test or check shows no API key is used.
 - Run it on a schedule the box already has (`docs/jobs.md`, `job-delivery`) before building another scheduler.
 
 ## What is sent (only this)
@@ -54,12 +63,13 @@ picked kinds stay as in `home-actions`.
 - At most 3 proposals from history that would give more.
 - A turned-down proposal is not proposed again; an unanswered one does not become a rule.
 - Fake history with a lock, alarm or climate entity produces no proposal for it, and it is not in what is sent.
-- One Claude call per week (counted); what is sent contains only picked items and presence.
+- One Claude call per week (counted); what is sent contains only picked items and presence; no API key is used.
+- A proposed better presence entity or dark time changes the setting only after a yes.
 - Use fake history and a fake Claude reply; no test calls Home Assistant or Claude for real.
 
 ## Open points for the build to decide and document
 
-Which Home Assistant entities give presence, how much history the pass reads (the brief says weekly, not how far
+How much history the pass reads (the brief says weekly, not how far
 back), the day and time of the pass, the store for turned-down proposals, and the prompt.
 
 ## Only Chris can check

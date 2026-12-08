@@ -1,6 +1,6 @@
 ---
 name: standing-permissions
-description: "The rules for kitt acting on its own (H-036): which actions can get a standing permission, the never-alone list (locks, alarm, heating), asking after 3 yeses within 30 days, telling Chris afterwards with undo and 'stop doing that', the one action log, the 'Kitt acts on its own' master switch, kitt's daily task limit, and the tests that prove nothing runs without a permission. Use for any task that touches the act-by-itself loop, the store of learned permissions, the action log, undo, the master switch or their tests."
+description: "The rules for kitt acting on its own (H-036): which actions can get a standing permission, the never-alone list (locks, alarm, heating), asking after 3 yeses within 30 days, telling Chris afterwards with undo and 'stop doing that', the one action log, the 'Kitt acts on its own' master switch, no task cap but stop at Chris's own Claude usage limit, no API usage, and the tests that prove nothing runs without a permission. Use for any task that touches the act-by-itself loop, the store of learned permissions, the action log, undo, the master switch or their tests."
 ---
 
 # Standing permissions: when kitt may act without asking
@@ -59,16 +59,18 @@ method the box can call, but nothing calls one on the box's own initiative.
 - Without a matching standing permission or confirmed rule, kitt acts only after a tap or a spoken yes, as in H-035
   (`proactive-speech`, offers). A spoken yes follows H-033's voice-approval switch (`voice-intents`).
 - A test with a fake event feed (H-035's) shows nothing runs on its own when no permission or rule matches, when the
-  master switch is off, and when the daily task limit is reached.
+  master switch is off, and when Chris's own Claude usage limit is reached.
 
 ## Learning from yeses
 
-- When Chris has confirmed the same kind of offer for the same kind of thing 3 times within 30 days, kitt asks once:
-  "Shall I do this myself from now on?" (in kitt's character, `kitt-persona`).
+- Offers count as the same when they have the same subject (the same home item, repo, task kind, service or job) and
+  the same kind of action (Chris, 2026-12-08). Store permissions, yeses and the 30-day "no" under that key.
+- After 3 yeses to the same offer within 30 days, kitt asks once: "Shall I do this myself from now on?" (in kitt's
+  character, `kitt-persona`).
 - Yes stores the standing permission. No: kitt does not ask about that action again for 30 days.
 - Never ask for a never-alone item.
-- A test with the fake event feed: the question appears after the 3rd yes, not after the 2nd; and not again within
-  30 days after a no.
+- A test with the fake event feed: the question appears after the 3rd yes, not after the 2nd; yeses to a different
+  subject or a different action don't count towards it; and it does not come again within 30 days after a no.
 
 ## Acting and telling afterwards
 
@@ -79,6 +81,11 @@ method the box can call, but nothing calls one on the box's own initiative.
   next matching event asks again, as without a permission).
 - Announcements reach kitt over its existing chat stream (push, `live-updates`), or Discord when no kitt tab is open,
   as in `proactive-speech`.
+- They follow H-035's rules: the daily spoken cap, quiet hours and the quiet button (Chris). Anything not spoken is
+  still shown.
+- With H-035's "Kitt speaks up" switch off and "Kitt acts on its own" on, the after-the-fact message still goes out,
+  to Discord, with the same undo and "stop doing that" (Chris). Kitt never acts silently. This is the one exception
+  to `proactive-speech`'s "Off: nothing is sent anywhere"; greeting, briefing and other announcements stay off.
 
 ## The one action log
 
@@ -88,11 +95,21 @@ method the box can call, but nothing calls one on the box's own initiative.
 - Chris can read the log in kitt. Serve it from the box; kitt keeps no copy (`jarvis-adapter` in the kitt repo).
 - Home actions also stay in the H-019 home log (`HomeStore.log`), as for any home action.
 
-## Daily task limit
+## No task cap; Chris's own usage limit
 
-- Tasks kitt starts on its own (retry, revert PR) count against kitt's existing daily task limit (`tasks_per_day` of
-  the kitt client in `config/clients.json`, default `CLIENT_TASKS_PER_DAY`).
-- When the limit is reached, kitt goes back to asking and says why. No separate cap for acting alone (Chris's choice).
+- Kitt has no daily task limit of its own any more, for tasks it starts by itself or that Chris starts from kitt (Chris:
+  "no cap except my personal limit"). Remove the kitt client's `tasks_per_day` cap (`config/clients.json`); other
+  clients keep theirs. Do not add another cap.
+- When Chris's own Claude usage limit is reached, kitt starts no tasks by itself: it goes back to asking and says why.
+- The router does not look at the remaining allowance (`docs/router.md`): how the box learns that the limit is reached
+  is for the build to find out and document. Do not guess a number.
+
+## No API usage
+
+- Every Claude call in H-036 (the habit pass, reading a rule) runs on Chris's own Claude subscription on the box, through
+  the `claude` CLI backend of the router (`docs/router.md`: no Claude API key is used or stored anywhere), never on the
+  paid API (Chris: no API usage).
+- A test or check shows no API key is used (for example, no `ANTHROPIC_API_KEY` in the environment of the call).
 
 ## Master switch "Kitt acts on its own"
 
@@ -112,22 +129,20 @@ method the box can call, but nothing calls one on the box's own initiative.
 Fake event feed with an injectable clock: no permission means no action; each learnable action with a permission acts
 once; the never-alone list in all three ways; 3rd yes asks, 2nd does not; a no silences for 30 days; undo per action
 kind (and "no undo" for restart and finished re-run); "stop doing that" by tap and by voice; master switch off and on;
-daily limit reached; one log entry per action.
+Chris's usage limit reached (nothing starts by itself, kitt asks and says why); no task cap for kitt; announcements
+follow the cap, quiet hours and quiet button; "Kitt speaks up" off sends the message to Discord with undo and "stop
+doing that"; one log entry per action.
 
 ## Open points for the build to decide and document
 
-- What "the same kind of offer for the same kind of thing" is: the key a permission is stored under (for example
-  action plus item, repo or job). The brief gives no granularity.
 - Where the store lives (next to `HomeStore` or in the inbox database) and the log's format.
-- What happens when "Kitt speaks up" (H-035's switch) is off while "Kitt acts on its own" is on: the brief requires
-  telling afterwards but does not say. Ask Chris; do not decide silently.
-- Whether act-alone announcements follow H-035's spoken cap and quiet hours (the brief does not say; by
-  `proactive-speech` they would be ordinary announcements).
+- How the box knows Chris's Claude usage limit is reached.
 - How the deployed check's test permission and fake event are kept from touching a real task, a real home item, Discord
   or the daily cap.
 
-Still open in the brief (Chris to confirm): the master switch off by default; "no cap" meaning no separate cap but the
-existing daily task limit.
+Still open in the brief (Chris to confirm): the master switch off by default. Answered by Chris on 2026-12-08 (in the
+brief): same offer = same subject and action; Discord when "Kitt speaks up" is off; H-035's cap and quiet hours apply;
+no task cap, only his own usage limit; no API usage.
 
 ## Only Chris can check
 

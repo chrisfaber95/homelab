@@ -46,6 +46,8 @@ public class VoiceTurns {
 
     /** How long a spoken answer to an approval read-back may take. */
     public static final Duration APPROVAL_WINDOW = Duration.ofSeconds(30);
+    /** The languages kitt may ask for (H-033): the voice service's model is multilingual; {@code auto} detects it. */
+    public static final java.util.List<String> LANGUAGES = java.util.List.of("en", "nl", "auto");
 
     private static final String CLIENT = "kitt";
     private static final Logger LOG = LoggerFactory.getLogger(VoiceTurns.class);
@@ -109,6 +111,18 @@ public class VoiceTurns {
      * at once); otherwise 202 with the turn's number, and the turn runs in the background.
      */
     public Result accept(byte[] clip, String contentType) {
+        return accept(clip, contentType, null);
+    }
+
+    /**
+     * As above, transcribed in {@code language}: one of {@link #LANGUAGES}, or null or blank for the voice service's
+     * {@code default_language}. Any other value is a 400 and nothing is transcribed.
+     */
+    public Result accept(byte[] clip, String contentType, String language) {
+        String lang = language == null || language.isBlank() ? null : language.strip();
+        if (lang != null && !LANGUAGES.contains(lang)) {
+            return Result.error(400, "language must be one of " + String.join(", ", LANGUAGES));
+        }
         if (!conversation.allowed(CLIENT, "ask")) {
             return Result.error(403, "kitt may not ask: voice is not allowed");
         }
@@ -119,16 +133,16 @@ public class VoiceTurns {
             return Result.error(400, "send one audio recording as the body");
         }
         long turn = turns.incrementAndGet();
-        background.execute(() -> run(turn, clip, contentType));
+        background.execute(() -> run(turn, clip, contentType, lang));
         return Result.of(202, "turn", turn);
     }
 
     // --- the turn ---------------------------------------------------------------------------------------------------
 
-    void run(long turn, byte[] clip, String contentType) {
+    void run(long turn, byte[] clip, String contentType, String language) {
         String outcome;
         try {
-            outcome = flow(turn, clip, contentType);
+            outcome = flow(turn, clip, contentType, language);
         } catch (RuntimeException e) {
             LOG.warn("voice turn {}: {}", turn, e.toString());
             emit(turn, "failed", "message", "Something went wrong with that turn. Nothing was changed.");
@@ -137,11 +151,11 @@ public class VoiceTurns {
         emit(turn, "done", "outcome", outcome);
     }
 
-    private String flow(long turn, byte[] clip, String contentType) {
+    private String flow(long turn, byte[] clip, String contentType, String language) {
         emit(turn, "transcribing");
         VoiceClient.Transcript t;
         try {
-            t = voice.transcribe(clip, contentType);
+            t = voice.transcribe(clip, contentType, language);
         } catch (IOException | RuntimeException e) {
             LOG.warn("voice turn {}: the voice service failed: {}", turn, e.toString());
             emit(turn, "failed", "message", "The voice service is not available.");

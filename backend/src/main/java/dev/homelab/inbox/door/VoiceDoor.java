@@ -56,12 +56,17 @@ public class VoiceDoor {
     }
 
     public Reply handle(String method, String path, byte[] body, String contentType) {
+        return handle(method, path, body, contentType, null);
+    }
+
+    /** {@code language}: the {@code ?language=} of a voice turn (en, nl or auto), null for the service's default. */
+    public Reply handle(String method, String path, byte[] body, String contentType, String language) {
         boolean get = method.equals("GET");
         if (path.equals("/api/voice/turn") && method.equals("POST")) {
             if (body.length > MAX_AUDIO) {
                 return json(Result.error(413, "the recording is over " + MAX_AUDIO / (1024 * 1024) + " MB"));
             }
-            return json(turns.accept(body, contentType));
+            return json(turns.accept(body, contentType, language));
         }
         if (path.equals("/api/voice/state") && get) {
             Result r = door.need("read");

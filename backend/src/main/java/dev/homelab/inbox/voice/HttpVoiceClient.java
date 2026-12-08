@@ -40,7 +40,14 @@ public class HttpVoiceClient implements VoiceClient {
 
     @Override
     public Transcript transcribe(byte[] audio, String contentType) throws IOException {
-        HttpRequest req = HttpRequest.newBuilder(base.resolve("/v1/transcribe")).timeout(timeout)
+        return transcribe(audio, contentType, null);
+    }
+
+    @Override
+    public Transcript transcribe(byte[] audio, String contentType, String language) throws IOException {
+        // only a checked language code reaches the query (VoiceTurns.LANGUAGES), so nothing needs escaping
+        String path = language == null ? "/v1/transcribe" : "/v1/transcribe?language=" + language;
+        HttpRequest req = HttpRequest.newBuilder(base.resolve(path)).timeout(timeout)
                 .header("Content-Type", contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(audio)).build();
         HttpResponse<byte[]> r = send(req);

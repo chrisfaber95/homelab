@@ -896,14 +896,15 @@ the Python gate still listens on 8121.
 | `ProcPeers` | `peer_uid`, `account_uid` | owner of the loopback socket from `/proc/net/tcp(6)`, account from passwd; a non-loopback address has no peer uid, so the kitt door refuses it (403) |
 | `KittGate` | `gate.py` | owner check, identity headers set, forged ones dropped, 502 when kitt is down. `listen` refuses a wildcard host, and unless exposed (W5c) every non-loopback host; exposed, only loopback or `100.64.0.0/10` |
 | `TailscaleOwner` | `access.py Access` | `tailscale status/whois`, cached 5 min; no allow-all switch |
-| `ShadowPorts` | | briefs (K4), jobs and research (K6) and search are ports; the shadow versions start nothing |
+| `ShadowPorts` | | briefs (K4), jobs and research (K6) and search are ports; the shadow versions start nothing (tests and staging, `core.effects=shadow`) |
+| `LivePorts` | | the real ports with `core.effects=live` (the box): briefs, jobs, job runs and research are the objects the homelab page uses (`core.Briefs`, `read.Jobs`, `JobRuns`, `JobEngine`, `JobsWriter`), and a question goes to the search service's `POST /v1/ask` on `SEARCH_URL` (local tier, 120 s). Tests: `LivePortsTest` |
 | `DoorHttp` | | loopback listener for tests only; not a bean |
 
 Deliberate differences: a gate request body over 1 MiB gets 413 (Python cut it and kept the length); the forwarded `Host`
 header is the upstream's. Tests: `backend/src/test/java/dev/homelab/inbox/door/` port `tests/test_inbox_chat.py` and
 `tests/test_inbox_kitt.py` (the page switch case is covered by the store's switch test), plus peer-check, gate-only-allows
 what Python allows (`TailscaleOwnerTest`), and `ShadowDoorTest` (no round, merge or notification; no gate listener).
-Real briefs, jobs and search ports arrive with K4 and K6; a bean that replaces `ShadowPorts` must provide all three.
+`LivePorts` replaces `ShadowPorts` when the core runs live and provides all three. Before it existed, the box ran live with the shadow ports, so kitt's questions got "the private search is not wired in the shadow door", its bell showed no drafts and its Jobs screen no jobs.
 `TailscaleOwner` overlaps the K8 `frontdoor` access check; unify them at the cut-over (H-027).
 
 ## Core in shadow: router and follow-ups (H-026 K3)

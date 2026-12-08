@@ -107,7 +107,7 @@ The backend runs each turn (`backend/.../voice/VoiceTurns.java`); kitt only reco
 
 | Route | What |
 |---|---|
-| `POST /api/voice/turn` | body = one recording (up to 8 MB). 202 `{"turn": n}`; 403 when voice is off or kitt may not ask; 413 when too big |
+| `POST /api/voice/turn[?language=en\|nl\|auto]` | body = one recording (up to 8 MB). 202 `{"turn": n}`; 403 when voice is off or kitt may not ask; 413 when too big; 400 for another `language`. `language` is passed to `/v1/transcribe` (`auto` detects it, about 1.5 s slower); without it the service's `default_language` (`en`) is used, so Dutch speech is heard as English |
 | `GET /api/voice/audio/<turn>/<n>` | one spoken sentence as WAV, from memory, for five minutes (never written to a file) |
 | `GET /api/voice/state` | `{"enabled": bool, "voice": id or null}`; the same object is `voice` in `GET /api/clients/kitt`, so kitt can hide the mic |
 | `GET /api/voice/voices`, `GET /api/voice/voices/<id>/sample` | the homelab page's voice list and one sample (`audio/wav`), on kitt's door with the same peer check, so `bin/homelab-voice-check` can reach them without any loopback exemption on the front door. Not the choice (`POST /api/voice/choose` stays on the page) |

@@ -22,6 +22,7 @@ import java.time.Clock;
 import java.util.concurrent.ExecutorService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
@@ -30,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Wires the chat actions, the kitt door, the chat door and the gate (H-026 K7) in shadow. Every part is an object that
  * does nothing until it is called, and nothing calls it: there is no route, no listener and no scheduled job here, so
  * the exposure of the box is what it was (the Python inbox serves the doors, the Python gate listens on 8121). The ports
- * to briefs, jobs and search are {@link ShadowPorts} unless another task's bean replaces them, and the effects are the
+ * to briefs, jobs and search are {@link LivePorts} when the core runs live and {@link ShadowPorts} otherwise, and the effects are the
  * shadow effects of the core ({@code CoreConfig}): nothing is built, run, merged or sent.
  */
 @Configuration
@@ -39,6 +40,19 @@ class DoorConfig {
     @Bean
     DoorSettings doorSettings(Settings conf) {
         return DoorSettings.from(conf);
+    }
+
+    /**
+     * The real briefs, jobs and private search (the ones the homelab page uses), when the core runs live. Declared before
+     * the shadow ports, so their {@code @ConditionalOnMissingBean} sees this bean.
+     */
+    @Bean
+    @ConditionalOnProperty(name = "core.effects", havingValue = "live")
+    @ConditionalOnMissingBean(Briefs.class)
+    LivePorts livePorts(dev.homelab.inbox.core.Briefs briefs, Jobs jobs, dev.homelab.inbox.core.JobRuns runs,
+                        dev.homelab.inbox.core.JobEngine engine, dev.homelab.inbox.jobs.JobsWriter writer, Settings conf,
+                        tools.jackson.databind.json.JsonMapper json) {
+        return new LivePorts(briefs, jobs, runs, engine, writer, LivePorts.http(conf.searchUrl()), json);
     }
 
     @Bean

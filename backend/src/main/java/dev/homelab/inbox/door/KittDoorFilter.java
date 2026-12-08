@@ -102,7 +102,7 @@ public class KittDoorFilter extends OncePerRequestFilter {
             reply = new VoiceDoor.Reply(403, "application/json; charset=utf-8", data);
         } else {
             byte[] body = method.equals("POST") ? in.getInputStream().readNBytes(VoiceDoor.MAX_AUDIO + 1) : new byte[0];
-            reply = voice.handle(method, in.getRequestURI(), body, in.getContentType());
+            reply = voice.handle(method, in.getRequestURI(), body, in.getContentType(), probe.query().get("language"));
         }
         SecurityHeaders.apply(out);
         out.setStatus(reply.status());

@@ -61,7 +61,15 @@ class VoiceTurnTest {
     boolean transcribeFails;
 
     /** The voice service: the clip's bytes are the phrase, so a test "records" by saying it. */
+    final List<String> languages = new ArrayList<>();
+
     final VoiceClient voice = new VoiceClient() {
+        @Override
+        public Transcript transcribe(byte[] audio, String contentType, String language) throws IOException {
+            languages.add(String.valueOf(language));
+            return transcribe(audio, contentType);
+        }
+
         @Override
         public Transcript transcribe(byte[] audio, String contentType) throws IOException {
             if (transcribeFails) {
@@ -554,6 +562,29 @@ class VoiceTurnTest {
         assertThat(say("lights red").status()).isEqualTo(403);
         assertThat(settings.enabled()).isFalse();
         f.store.setSwitch("kitt", true);
+    }
+
+    @Test
+    void theLanguageKittAsksForReachesTheVoiceService() {
+        modelAnswers.put("hoe gaat het", "{\"result\":\"none\"}");
+        VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        byte[] clip = "hoe gaat het".getBytes(StandardCharsets.UTF_8);
+        assertThat(door.handle("POST", "/api/voice/turn", clip, "audio/webm", "nl").status()).isEqualTo(202);
+        assertThat(door.handle("POST", "/api/voice/turn", clip, "audio/webm", "auto").status()).isEqualTo(202);
+        assertThat(door.handle("POST", "/api/voice/turn", clip, "audio/webm", null).status()).isEqualTo(202);
+        assertThat(door.handle("POST", "/api/voice/turn", clip, "audio/webm", " ").status()).isEqualTo(202);
+        // null and blank leave the choice to the service's default_language
+        assertThat(languages).containsExactly("nl", "auto", "null", "null");
+    }
+
+    @Test
+    void anUnknownLanguageIsRefusedBeforeAnythingIsTranscribed() {
+        VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        VoiceDoor.Reply r = door.handle("POST", "/api/voice/turn", "x".getBytes(StandardCharsets.UTF_8), "audio/webm",
+                "de&x=1");
+        assertThat(r.status()).isEqualTo(400);
+        assertThat(new String(r.body(), StandardCharsets.UTF_8)).contains("language must be one of en, nl, auto");
+        assertThat(languages).isEmpty();
     }
 
     @Test

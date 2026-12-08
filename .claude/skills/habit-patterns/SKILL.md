@@ -1,6 +1,6 @@
 ---
 name: habit-patterns
-description: "The weekly habit pass of kitt (H-036): one Claude call a week over Home Assistant history and presence for the picked list only, at most 3 proposals in the morning briefing, a proposal becomes a rule only after Chris's yes, a turned-down proposal never comes back, never a never-alone item, and the tests with fake history. Use for any task that touches reading Home Assistant history or presence, the weekly pass, its prompt, habit proposals in the briefing or their tests."
+description: "The weekly habit pass of kitt (H-036): one Claude call a week over anonymised Home Assistant history and presence for the picked list only (neutral labels, someone/nobody home, weekday and time of day, mapping kept on the box), at most 3 proposals in the morning briefing, a proposal becomes a rule only after Chris's yes, a turned-down proposal never comes back, never a never-alone item, and the tests with fake history. Use for any task that touches reading Home Assistant history or presence, the weekly pass, its prompt, habit proposals in the briefing or their tests."
 ---
 
 # Habit patterns: proposing rules from the home's history
@@ -40,15 +40,25 @@ picked kinds stay as in `home-actions`.
 - Only the picked list's items (their history) and presence go to Claude. Nothing else from Home Assistant: no other
   entities, no areas or devices not on the list, no token, no Home Assistant URL.
 - A test checks what is sent, by inspecting the request the pass builds.
+
+## Anonymised (Chris, 2026-12-08)
+
+- Each item becomes a neutral label with only its kind ("light 3", "scene 1"): never its name, area or entity id.
+- Presence is only "someone home" or "nobody home": never a person's name or location.
+- Times are sent as weekday and time of day, never as calendar dates.
+- The table that maps labels back to items stays on the box; it is never sent and never logged with the request.
+- Claude's proposals come back in labels. The box maps them back to the real items before kitt shows them to Chris.
+  A label that is not in the table is dropped, never guessed.
+- A test checks that no name, area, entity id, person or date is in what is sent.
 - Never-alone items (locks, alarms, climate) are not sent and never proposed, even if a later change makes them
   pickable (`standing-permissions`).
-- Open in the brief: sending history and presence to Claude is an exception to kitt's "nothing leaves the box", like
-  chat. Chris chose it; the brief asks him to confirm. Do not widen it.
+- Sending this to Claude is an exception to kitt's "nothing leaves the box", like chat, which Chris settled by having
+  it anonymised. Do not widen it.
 
 ## Proposals
 
 - The pass proposes at most 3 rules a week, in the next morning briefing (H-035). Validate the reply: anything that
-  does not parse, names an item not on the picked list, or names an action not in `home-actions` is dropped, never
+  does not parse, names a label not in the mapping table, or names an action not in `home-actions` is dropped, never
   proposed.
 - Each proposal is a trigger and an action, read out like a standing order (`standing-orders`), for example "Shall I
   turn on the hall light at 7:00 on weekdays?".
@@ -64,6 +74,9 @@ picked kinds stay as in `home-actions`.
 - A turned-down proposal is not proposed again; an unanswered one does not become a rule.
 - Fake history with a lock, alarm or climate entity produces no proposal for it, and it is not in what is sent.
 - One Claude call per week (counted); what is sent contains only picked items and presence; no API key is used.
+- What is sent contains no item name, area, entity id, person's name or location, or calendar date; only labels,
+  "someone home"/"nobody home", weekday and time of day.
+- A proposal in labels is mapped back to the real item before it is shown; an unknown label is dropped.
 - A proposed better presence entity or dark time changes the setting only after a yes.
 - Use fake history and a fake Claude reply; no test calls Home Assistant or Claude for real.
 

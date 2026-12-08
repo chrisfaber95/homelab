@@ -101,8 +101,8 @@ method the box can call, but nothing calls one on the box's own initiative.
   "no cap except my personal limit"). Remove the kitt client's `tasks_per_day` cap (`config/clients.json`); other
   clients keep theirs. Do not add another cap.
 - When Chris's own Claude usage limit is reached, kitt starts no tasks by itself: it goes back to asking and says why.
-- The router does not look at the remaining allowance (`docs/router.md`): how the box learns that the limit is reached
-  is for the build to find out and document. Do not guess a number.
+- The box can't tell today when that limit is reached: the router does not look at the remaining allowance
+  (`docs/router.md`). The build has to add that to meet this criterion (brief, Open questions). Do not guess a number.
 
 ## No API usage
 
@@ -113,8 +113,11 @@ method the box can call, but nothing calls one on the box's own initiative.
 
 ## Master switch "Kitt acts on its own"
 
-- One switch on the homelab page (kitt section), off by default, effective without a restart. Build it the way the
-  existing switches are built (`docs/voice.md`, "On the homelab page"; settings read on every use).
+- One switch on the homelab page (kitt section), effective without a restart. Build it the way the existing switches
+  are built (`docs/voice.md`, "On the homelab page"; settings read on every use).
+- The switch stays off while H-036 is being built: no build task, migration, default or deploy turns it on (Chris,
+  2026-12-08). It starts off when it is first created.
+- Once the build is finished (all its tasks merged and the deployed check passes), the switch may be turned on.
 - Off: kitt acts on nothing by itself, but keeps the learned permissions and rules. Back on: they apply again.
 - A test: switch off, matching event, nothing runs; switch on, same event, it runs; the permissions are unchanged.
 
@@ -136,12 +139,14 @@ doing that"; one log entry per action.
 ## Open points for the build to decide and document
 
 - Where the store lives (next to `HomeStore` or in the inbox database) and the log's format.
-- How the box knows Chris's Claude usage limit is reached.
+- How the box learns Chris's Claude usage limit is reached (it can't today; the build adds it).
+- How the after-deploy check proves one action while the master switch stays off during the build, without turning
+  the real switch on.
 - How the deployed check's test permission and fake event are kept from touching a real task, a real home item, Discord
   or the daily cap.
 
-Still open in the brief (Chris to confirm): the master switch off by default. Answered by Chris on 2026-12-08 (in the
-brief): same offer = same subject and action; Discord when "Kitt speaks up" is off; H-035's cap and quiet hours apply;
+Answered by Chris on 2026-12-08 (in the brief): the master switch stays off during the build and may go on once
+it is finished; same offer = same subject and action; Discord when "Kitt speaks up" is off; H-035's cap and quiet hours apply;
 no task cap, only his own usage limit; no API usage.
 
 ## Only Chris can check

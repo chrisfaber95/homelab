@@ -108,6 +108,12 @@ public class Forge {
         lastData = null;
     }
 
+    /** Forge's own state ({@code running}, {@code step}, {@code project}, {@code activity}, {@code paused}), or empty when
+     * it does not answer. For the morning briefing. */
+    public Optional<Map<String, Object>> status() {
+        return Optional.ofNullable(recentView());
+    }
+
     /** Forge's row in "Nu bezig", or empty when it is not working. */
     public Optional<Map<String, Object>> liveItem() {
         Map<String, Object> data = recentView();

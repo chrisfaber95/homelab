@@ -688,6 +688,9 @@ public class KittDoor {
             if ((body.has("quiet_start") || body.has("quiet_end")) && !s.setQuietHours(str(body, "quiet_start"), str(body, "quiet_end"))) {
                 return Result.error(400, "quiet_start and quiet_end are both needed, as HH:mm");
             }
+            if (body.has("briefing_time") && !s.setBriefingTime(str(body, "briefing_time"))) {
+                return Result.error(400, "briefing_time is HH:mm");
+            }
             if (body.has("language") && !s.setLanguage(str(body, "language"))) {
                 return Result.error(400, "language is auto, en or nl");
             }

@@ -22,6 +22,7 @@ public class AnnounceSettings {
     public static final String SWITCH = "kitt_speaks";
     public static final String DEFAULT_QUIET_START = "23:00";
     public static final String DEFAULT_QUIET_END = "07:00";
+    public static final String DEFAULT_BRIEFING_TIME = "07:30";
     public static final List<String> LANGUAGES = List.of("auto", "en", "nl");
 
     private final ConversationStore conversation;
@@ -110,6 +111,21 @@ public class AnnounceSettings {
         }
     }
 
+    /** When the morning briefing is prepared, local time ({@code JOB_TIMEZONE}); 07:30 unless set. */
+    public LocalTime briefingTime() {
+        return time(store.get("briefing_time").orElse(DEFAULT_BRIEFING_TIME), DEFAULT_BRIEFING_TIME);
+    }
+
+    /** {@code HH:mm}; false (nothing stored) when it does not parse. */
+    public boolean setBriefingTime(String v) {
+        try {
+            store.put("briefing_time", LocalTime.parse(v).withSecond(0).withNano(0).toString());
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     public String language() {
         String v = store.get("language").orElse("auto");
         return LANGUAGES.contains(v) ? v : "auto";
@@ -149,6 +165,7 @@ public class AnnounceSettings {
         m.put("quiet_end", quietEnd().toString());
         m.put("quiet_until", quietUntil().filter(u -> Instant.now(clock).isBefore(u)).map(Instant::toString).orElse(null));
         m.put("quiet_now", quiet());
+        m.put("briefing_time", briefingTime().toString());
         m.put("language", language());
         m.put("spoken_today", store.spoken(day()));
         m.put("cap", Announcer.CAP);

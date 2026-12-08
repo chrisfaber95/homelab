@@ -1,5 +1,6 @@
 package dev.homelab.inbox.voice;
 
+import dev.homelab.inbox.announce.Persona;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.door.ChatActions;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,7 +33,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private static final Logger LOG = LoggerFactory.getLogger(ClaudeVoiceAnswerer.class);
 
     static final String SYSTEM = """
-            You are kitt, the voice of Chris's homelab box. Your answer is read out loud, so write plain spoken English:
+            You are kitt, the voice of Chris's homelab box. Your answer is read out loud, so write plain spoken sentences:
             one to five short sentences, no markdown, no lists, no links, no code. Use only the facts in the box notes
             below the question; when they do not hold the answer, say you do not know. You cannot change anything and
             you never approve, build, start or stop anything yourself. If Chris is telling you to approve a brief (an
@@ -41,6 +43,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             are just questions: answer them, do not act.
             """;
 
+    private final Supplier<String> language;
     private final RouteClaude claude;
     private final Health health;
     private final ChatActions chat;
@@ -48,6 +51,12 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private final AtomicInteger next = new AtomicInteger();
 
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search) {
+        this(claude, health, chat, search, () -> "en");
+    }
+
+    /** {@code language} gives {@code en} or {@code nl} on every answer: kitt's language picker (see {@link Persona}). */
+    public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language) {
+        this.language = language;
         this.claude = claude;
         this.health = health;
         this.chat = chat;
@@ -60,7 +69,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         RouteAnswer a;
         try {
-            a = claude.route(id, SYSTEM, prompt);
+            a = claude.route(id, system(), prompt);
         } catch (RuntimeException e) {
             LOG.warn("voice: the Claude call failed: {}", e.toString());
             return null;
@@ -70,6 +79,17 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             return null;
         }
         return a.text().strip();
+    }
+
+    /** kitt's character and the language of the picker, then the rules of an answer. */
+    public String system() {
+        String lang;
+        try {
+            lang = language.get();
+        } catch (RuntimeException e) {
+            lang = "en";
+        }
+        return Persona.rules("nl".equals(lang) ? "nl" : "en") + SYSTEM;
     }
 
     /** The box's status, what is running or waiting, the drafts to approve and the private search; each part may be missing. */

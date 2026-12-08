@@ -1,6 +1,9 @@
 package dev.homelab.inbox.announce;
 
 import dev.homelab.inbox.conversation.ConversationDb;
+import dev.homelab.inbox.core.Briefs;
+import dev.homelab.inbox.core.Effects.RouteClaude;
+import dev.homelab.inbox.read.Forge;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.door.KittDoor;
 import dev.homelab.inbox.door.KittStreams;
@@ -68,6 +71,30 @@ public class AnnounceConfig {
             }
         }, tickSeconds, tickSeconds, TimeUnit.SECONDS);
         return a;
+    }
+
+    /** The morning briefing: a daily job of the box's own, checked every {@code announce.tick-seconds} like the announcer. */
+    @Bean
+    MorningBriefing morningBriefing(Announcer announcer, AnnounceSettings settings, AnnounceStore store, BoxEvents events,
+                                    RouteClaude claude, Briefs briefs, Forge forge, Clock clock,
+                                    @Value("${announce.tick-seconds:5}") long tickSeconds) {
+        MorningBriefing b = new MorningBriefing(announcer, settings, store, events, claude, () -> briefs.load().stream()
+                .filter(x -> "draft".equals(x.status())).map(x -> x.id() + " " + x.title()).toList(), () -> {
+                    var s = forge.status();
+                    return s.map(m -> new MorningBriefing.ForgeStatus(true, Boolean.TRUE.equals(m.get("running")),
+                            Boolean.TRUE.equals(m.get("paused")), m.get("step") == null ? null : String.valueOf(m.get("step")),
+                            m.get("project") == null ? null : String.valueOf(m.get("project"))))
+                            .orElse(new MorningBriefing.ForgeStatus(false, false, false, null, null));
+                }, clock);
+        announcer.briefings(b);
+        timer.scheduleWithFixedDelay(() -> {
+            try {
+                b.tick();
+            } catch (RuntimeException e) {
+                log.error("briefing: tick failed: {}", e.toString());
+            }
+        }, tickSeconds, tickSeconds, TimeUnit.SECONDS);
+        return b;
     }
 
     @PreDestroy

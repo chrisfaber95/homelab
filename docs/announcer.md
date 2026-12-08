@@ -2,7 +2,7 @@
 
 Turns box events (`docs/events.md`) into announcements and delivers them to kitt or Discord. Code:
 `backend/src/main/java/dev/homelab/inbox/announce/` (`Announcer`, `AnnounceTexts`, `AnnounceSettings`, `AnnounceStore`,
-`Presence`, `Briefings`), the routes in `door/KittDoor.java` and the stream in `door/KittStreams.java`. Test: `AnnouncerTest`
+`Presence`, `Briefings`, `MorningBriefing`, `Persona`), the routes in `door/KittDoor.java` and the stream in `door/KittStreams.java`. Test: `AnnouncerTest`
 (drives every part with the fake event feed). The rules are in the skills `proactive-speech` and `kitt-persona`.
 
 ## Flow
@@ -49,14 +49,14 @@ is noticed at the next heartbeat (up to 10 s) and until then still counts as ope
 |---|---|---|
 | `GET /api/announcements` | read | the snapshot above |
 | `GET /api/greeting[?language=en\|nl]` | read | `{greet: false}` within the same visit or when kitt speaks up is off; else `{greet: true, text, spoken, changed, kinds, briefing, language}` |
-| `POST /api/announcements/settings` | write | any of `quiet` (`1h`, `tomorrow`, `off`), `quiet_start` + `quiet_end` (`HH:mm`), `language`, `heard`; answers the settings |
+| `POST /api/announcements/settings` | write | any of `quiet` (`1h`, `tomorrow`, `off`), `quiet_start` + `quiet_end` (`HH:mm`), `briefing_time` (`HH:mm`), `language`, `heard`; answers the settings |
 | `POST /api/offers` | read (+ `approve` for open it, `start_task` for the rest) | `{announcement, offer, confirm: "tap"\|"voice", answer}` |
 
 Greeting: due when kitt was away at least 30 minutes or this is the first greeting of the local day, once per visit (a visit
 starts when the first stream opens; the previous visit's end is stored as `last_seen`). It lists what changed since then
 grouped by kind, leaves out what was announced while kitt was open and what an earlier greeting carried, and is one line
 ("Welcome back. All quiet.") when nothing changed. It is not counted in the cap and not held back by quiet hours. The greeting
-also carries the morning briefing when `Announcer.briefings(Briefings)` has one unplayed (the hook the briefing task fills);
+also carries the morning briefing when `Announcer.briefings(Briefings)` has one unplayed (the hook `MorningBriefing` fills, see below);
 it calls `played` so it is not repeated. The greeting is written to the conversation as `greeting:<day>:kitt`.
 
 Offers: failed task or build gets **retry** (the page's retry), a failed deploy **prepare a revert PR** (starts an inbox task
@@ -70,3 +70,45 @@ be taken once (409), and only offers of a stored announcement exist (404 otherwi
 `kv` keys `announce:*` (`quiet_start`, `quiet_end`, `quiet_until`, `language`, `heard`, `spoken:<day>`, visit times), read on
 every use, no restart. The switch **Kitt speaks up** is `switch:kitt_speaks`, on by default, in the Kitt section of the homelab
 page (`POST /discord/kitt_speaks/on|off`); it is also off while kitt itself is off.
+
+## The morning briefing
+
+Code: `announce/MorningBriefing.java`; test: `MorningBriefingTest`. A daily job of the box's own: it uses the job mechanism's
+cron and time zone (`read/Cron`, `JOB_TIMEZONE`, a time that was due runs once, also after downtime, but only on the day it
+was due) but is not a file in the data repo, because its time is a kitt setting.
+
+**Settings** (`kv` `announce:*`, read on every use, no restart; set with `POST /api/announcements/settings`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `briefing_time` | `07:30` | local time (`JOB_TIMEZONE`) the briefing is prepared, `HH:mm` |
+| `language` | `auto` | the language picker: the briefing and chat answers follow it (`auto` follows the last language kitt heard, else English) |
+| switch **Kitt speaks up** | on | off: no briefing is made, so no Claude call and nothing is sent |
+
+**What it says**, in this order: what happened overnight (box events of the last 12 hours, test events left out), what waits
+for Chris (draft briefs), health (the monitor state from the event watcher) and forge's progress (forge's own `/api/state` via
+`read/Forge.status()`; forge has no events, `docs/events.md`).
+
+**Claude: at most one call a day.** The day is claimed (`kv` `announce:once:briefing:<day>`) before the call, so a restart, a
+second tick or a changed time cannot make a second one; the test `MorningBriefingTest` counts the calls. The call is without
+tools (the router's `RouteClaude`), with `Persona.rules` and the facts in the prompt. When Claude fails, answers nothing or the
+text is over the bound, kitt's template says it instead (no retry). The greeting and announcements use no Claude call.
+
+**Length.** At most `MorningBriefing.MAX_WORDS` = 110 words (the text is cut after its last full sentence). At the slow
+2.5 words a second that is 44 seconds, under the 60 seconds of the brief; the tests check the word count and the estimate for
+Claude's text, the template and a bad night in Dutch. The speech service has not measured it: only the estimate.
+
+**Delivery** (`Announcer.deliverBriefing`): with a kitt tab open a conversation entry `briefing:<day>:kitt` and an
+announcement on the stream (spoken when voice is on; the briefing is outside the cap and the quiet hours, since Chris chose its
+time). With no tab open the entry is `briefing:<day>:discord`, which the Discord bot posts (the same `:kitt` filter), and the
+text is kept for the greeting: the first time kitt is opened that day the greeting appends it and marks it played, so it is not
+repeated. A briefing that went to kitt is never played by the greeting.
+
+## The character
+
+`announce/Persona.java` holds the character of the `kitt-persona` skill once (polite British butler, dry humour, short
+sentences, no jokes on failures, formal "u" in Dutch) and the language line. Every model call that writes kitt's words starts
+with it: the briefing and the chat answers (`voice/ClaudeVoiceAnswerer`, typed or spoken requests that go to Claude), in the
+language of the picker (`AnnounceSettings.effectiveLanguage`). The templates of `AnnounceTexts` and the briefing's fallback
+follow the same rules by hand. Whether it sounds right in English and Dutch is for Chris to judge. Not covered: answers the
+private search service writes itself (`search/answer.py`) and the home command replies, which keep their own wording.

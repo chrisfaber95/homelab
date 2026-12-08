@@ -89,7 +89,7 @@ part load automatically from `.claude/rules/` when you work on that part.
 | H-019 home service (picked list, state and actions on Home Assistant; the only place that talks to it) | `backend/src/main/java/dev/homelab/inbox/home/` | `config/clients.json` (`home` per client), `config/inbox.conf` (`HOME_*`), token `/etc/homelab/home-token` | `docs/home.md` |
 | H-001 briefs: build, review, handoff | `backend/.../core/` (`Briefs`, `BriefRounds`) | `config/inbox.conf` | `docs/briefs.md` |
 | H-035 box events (what kitt speaks about: task, build, job, brief, PR merged, deploy, health; fake event feed) | `backend/src/main/java/dev/homelab/inbox/events/` | `events.watch-seconds` | `docs/events.md` |
-| H-035 announcer (grouping, cap, quiet hours, greeting, Discord routing, offers; the stream kitt subscribes to) | `backend/src/main/java/dev/homelab/inbox/announce/`, `door/KittStreams.java`, `discord-bot/bot_core.py` (filter) | `announce.window-seconds`, `KITT_PUBLIC_URL` | `docs/announcer.md` |
+| H-035 announcer (grouping, cap, quiet hours, greeting, Discord routing, offers, the morning briefing and the persona; the stream kitt subscribes to) | `backend/src/main/java/dev/homelab/inbox/announce/`, `door/KittStreams.java`, `discord-bot/bot_core.py` (filter) | `announce.window-seconds`, `KITT_PUBLIC_URL`, `briefing_time` (kitt setting) | `docs/announcer.md` |
 | Claude's skills, agents, plugins, global CLAUDE.md | `scripts/18-claude.sh`, `claude/agents/`, `claude/CLAUDE.md` | `config/claude.conf` | `STATUS.md` |
 
 The inbox is the Spring Boot backend in `backend/` (`docs/inbox-backend.md`). Packages under `backend/src/main/java/dev/homelab/inbox/`:

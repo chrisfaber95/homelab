@@ -203,6 +203,23 @@ public final class AnnounceTexts {
         return new Composed(remark == null ? text : text + " " + remark, remark, List.of(), counts);
     }
 
+    /** What happened, grouped by kind (failures first) as one phrase such as "two pull requests merged and one deploy
+     * failed", without a greeting; null when there are no events. Used by the morning briefing's template. */
+    public static String summary(List<BoxEvent> events, String lang) {
+        if (events.isEmpty()) {
+            return null;
+        }
+        Map<EventKind, Integer> n = new EnumMap<>(EventKind.class);
+        events.forEach(e -> n.merge(e.kind(), 1, Integer::sum));
+        List<String> parts = new ArrayList<>();
+        for (EventKind k : ORDER) {
+            if (n.containsKey(k)) {
+                parts.add(phrase(k, n.get(k), lang.equals("nl")));
+            }
+        }
+        return join(parts, lang.equals("nl"));
+    }
+
     private static String phrase(EventKind k, int c, boolean nl) {
         boolean one = c == 1;
         return switch (k) {

@@ -297,6 +297,41 @@ public class Announcer {
         }
     }
 
+    // ---- the morning briefing ----
+
+    /**
+     * Delivers the morning briefing like an announcement, but outside the cap and the quiet hours (Chris chose its time):
+     * with a kitt tab open it is a conversation entry marked {@code :kitt} and goes down the stream (spoken when voice is
+     * on); otherwise the entry is marked {@code :discord} and the Discord bot posts it, and the greeting plays it the
+     * first time kitt is opened ({@link Briefings}). Returns {@code kitt} or {@code discord}.
+     */
+    public String deliverBriefing(String day, String text, String lang) {
+        String target = presence.count() > 0 ? "kitt" : "discord";
+        String id = "b" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("id", id);
+        a.put("at", events.now());
+        a.put("test", false);
+        a.put("briefing", true);
+        a.put("language", lang);
+        a.put("kinds", Map.of());
+        a.put("events", List.of());
+        a.put("text", text);
+        a.put("remark", null);
+        a.put("needs_now", false);
+        a.put("spoken", target.equals("kitt") && voice.enabled());
+        a.put("target", target);
+        a.put("offers", List.of());
+        a.put("link", kittUrl + "/?announcement=" + id);
+        store.save(a);
+        conversation.append("box", "announcer", "notification", text, a.get("link").toString(), "briefing:" + day + ":" + target);
+        if (target.equals("kitt")) {
+            Delivery d = new Delivery(a, (boolean) a.get("spoken") ? presence.speaker() : null);
+            listeners.forEach(l -> l.accept(d));
+        }
+        return target;
+    }
+
     // ---- reads for the stream and the routes ----
 
     /** What a (re)connecting stream starts with: the newest announcements, none of them to be spoken again. */

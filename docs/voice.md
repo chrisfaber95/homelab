@@ -114,6 +114,28 @@ voice that is not English.
   (kitt uses it until Chris picks a voice on the page; a pick always wins). To make Kokoro the default change that line to
   e.g. `VOICE_DEFAULT_EN="kokoro-bm_george"` and restart the backend. Do it only when **both** hold: Chris prefers Kokoro after
   listening to the samples, and Kokoro's warm median first sound is at most 1 s slower than Piper Alan's (measure with the command below).
+- **Measured (2026-12-09).** The box is the laptop for now (i7-7700HQ, 8 threads, 24 GB, GTX 1050 not used by speech; both engines on the CPU), so the
+  voice service on the box is the one on the laptop. First sound = the time from the speak request to the end of the call that returns the first
+  sentence's audio, 10 runs per voice, condition and sentence, seconds (`bin/homelab-voice-bench tts --runs 10`, commit 70a213f plus the Kokoro work;
+  Kokoro voice `kokoro-bm_george`, 2 ONNX threads). Playback start in the browser is not included, and nothing else was started on purpose.
+
+  | voice | condition | sentence | runs | median | min | max |
+  |---|---|---|---|---|---|---|
+  | Alan | cold | short | 10 | 0.63 | 0.58 | 0.92 |
+  | Alan | cold | medium | 10 | 0.90 | 0.69 | 1.11 |
+  | Alan | cold | long first | 10 | 0.97 | 0.88 | 1.31 |
+  | Alan | warm | short | 10 | 0.08 | 0.06 | 0.09 |
+  | Alan | warm | medium | 10 | 0.21 | 0.19 | 0.30 |
+  | Alan | warm | long first | 10 | 0.34 | 0.32 | 0.38 |
+  | Kokoro | cold | short | 10 | 2.37 | 2.30 | 2.45 |
+  | Kokoro | cold | medium | 10 | 4.10 | 3.97 | 4.49 |
+  | Kokoro | cold | long first | 10 | 5.83 | 5.73 | 5.97 |
+  | Kokoro | warm | short | 10 | 0.96 | 0.94 | 1.00 |
+  | Kokoro | warm | medium | 10 | 2.70 | 2.66 | 2.80 |
+  | Kokoro | warm | long first | 10 | 4.50 | 4.42 | 4.59 |
+
+  Warm median, Kokoro minus Alan: +0.88 s (short), +2.49 s (medium), +4.16 s (long first): not within 1 s on two of three sentences, so
+  **Piper stays the default**. Memory after the warm runs: Alan 355 MB, Kokoro 869 MB. Not measured: other Kokoro voices, int8, the GPU, browser playback.
 - **Measuring:** `bin/homelab-voice-bench tts [--runs 10] [--voices en_GB-alan-medium,kokoro-bm_george] [--json FILE]` starts its own
   throwaway voice service on a free loopback port and times one `/v1/speak` per fixed sentence (`voice/latency-sentences.json`: a short
   one, a medium one, the first sentence of a long reply), cold (a fresh service per run, so the model load is included) and warm (after a

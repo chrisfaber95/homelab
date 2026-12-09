@@ -357,7 +357,7 @@ python3 -m unittest tests.test_voice_check       # the script against a stand-in
 
 4. `event-stream` (H-035): the fake event feed to kitt's announcement stream. The check opens `GET /api/announcements/stream` as kitt,
    waits for its `snapshot`, then sends a `deploy_ok` test event with `POST /internal/events/fake` on the backend (loopback
-   `VOICE_CHECK_BACKEND_URL`, default `http://127.0.0.1:8130`, with the facade secret from `VOICE_CHECK_SECRET_FILE`, default
+   `VOICE_CHECK_BACKEND_URL`, default `VOICE_CHECK_BASE` (`http://127.0.0.1:8105`; the backend is the inbox since the cut-over), with the facade secret from `VOICE_CHECK_SECRET_FILE`, default
    `/var/lib/homelab-inbox/backend-secret`, readable by root only, sent through stdin, never as an argument), and passes only when an
    `update` naming the event's id arrives on the stream within `VOICE_CHECK_EVENT_WAIT` seconds (20). The event carries `"flush": true`:
    the announcer delivers a flagged test event at once instead of after the 2-minute window, and leaves the real events waiting

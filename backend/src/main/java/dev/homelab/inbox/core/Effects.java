@@ -295,6 +295,12 @@ public final class Effects {
         default RouteAnswer answer(long id, String system, String prompt) {
             return route(id, system, prompt);
         }
+
+        /** kitt's lookup run ({@code homelab-kitt-assist}, docs/kitt.md "Kitt as an assistant"): Claude Code as
+         * {@code claude} with tools; with {@code mayAct} false only read-only tools. Fakes have none. */
+        default RouteAnswer assist(long id, String prompt, boolean mayAct) {
+            return new RouteAnswer("", true, "no lookup run here");
+        }
     }
 
     /** The outcome of the Claude run of a job draft ({@code jobs.make_draft}): the job file, or why there is none. */

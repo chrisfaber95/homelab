@@ -106,6 +106,10 @@ Still for the user to test (also in `CHECKLIST.md`):
 - Brief review diff and CI rule (2026-10-30): the reviewer's diff skips lockfiles, generated files and fixtures
   (code first, REVIEW_MAX_DIFF 150000); the planner gives a repo without CI a CI task first.
 - After the move to the desktop: BIOS, `EXPECTED_GPU` to the GTX 1080, reboot and power test, the rebuild drill.
+- Kitt as an assistant (2026-12-09, `docs/kitt.md`): quick answer from ranked search, `LOOKUP` hands over to a lookup
+  run as `claude` (all tools in auto mode, merges on any repo, switch "Kitt's lookup may act"). Tested with fakes;
+  still to see live after `21-inbox.sh` ran: answer time, real lookups (logs, a PR, usage), a restart and a merge
+  asked from kitt, and the switch off giving read-only lookups.
 
 ## Answered questions
 

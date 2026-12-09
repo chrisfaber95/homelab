@@ -104,13 +104,29 @@ class HomeChatTest {
     void withClaudeAnsweringTheSearchIsNotAskedAndAnEmptyClaudeFallsBackToIt() {
         answer = "{\"result\":\"none\"}";
         f.search.answer = Result.of(200, "found", true, "answer", "Port 8105.", "citations", List.of());
-        kitt.answerWith(q -> "Claude says 8105.");
+        kitt.answerWith((q, lookingUp) -> "Claude says 8105.");
         kitt.answerQuestion("which port?");
         assertThat(entries().get(0).get("text")).isEqualTo("Claude says 8105.");
         assertThat(f.search.asked).isEmpty();
-        kitt.answerWith(q -> null);
+        kitt.answerWith((q, lookingUp) -> null);
         kitt.answerQuestion("which port?");
         assertThat(entries().get(1).get("text").toString()).contains("Port 8105.");
+    }
+
+    @Test
+    void aLookupShowsLookingItUpFirstThenTheAnswerAndTheSearchIsNotAsked() {
+        answer = "{\"result\":\"none\"}";
+        kitt.answerWith((q, lookingUp) -> {
+            lookingUp.run();
+            return "The voice service failed at 06:57: port 8130 refused.";
+        });
+        kitt.answerQuestion("show me the last logs of the voice service");
+        assertThat(entries()).hasSize(2);
+        assertThat(entries().get(0).get("kind")).isEqualTo("notification");
+        assertThat(entries().get(0).get("text")).isEqualTo("Looking it up\u2026");
+        assertThat(entries().get(1).get("kind")).isEqualTo("answer");
+        assertThat(entries().get(1).get("text").toString()).contains("port 8130");
+        assertThat(f.search.asked).isEmpty();
     }
 
     @Test
@@ -118,7 +134,7 @@ class HomeChatTest {
         answer = "{\"result\":\"none\"}";
         f.search.answer = Result.of(200, "found", true, "answer", "Port 8105.", "citations", List.of());
         List<String> asked = new ArrayList<>();
-        kitt.answerWith(q -> { asked.add(q); return "Claude says 8105."; });
+        kitt.answerWith((q, lookingUp) -> { asked.add(q); return "Claude says 8105."; });
         f.store.setSwitch("kitt_claude", false);
         kitt.answerQuestion("which port?");
         assertThat(asked).isEmpty();

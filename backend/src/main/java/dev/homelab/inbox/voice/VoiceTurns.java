@@ -53,6 +53,7 @@ public class VoiceTurns {
     private static final Logger LOG = LoggerFactory.getLogger(VoiceTurns.class);
     static final String NOT_UNDERSTOOD = "Sorry, I did not catch that.";
     static final String NO_ANSWER = "Sorry, I could not get an answer just now.";
+    static final String LOOKING_UP = "Looking it up\u2026";
     /** Claude's one-line answer when the transcript asks to approve a brief ({@link ClaudeVoiceAnswerer#SYSTEM}). */
     private static final Pattern APPROVE_REQUEST = Pattern.compile("APPROVE ([A-Z]-[0-9]{3,4})");
     /** The whole answer must be one of these: a longer sentence that merely contains "yes" is not a yes. */
@@ -181,7 +182,9 @@ public class VoiceTurns {
             speak(turn, home.reply());
             return "home";
         }
-        String answer = answerer.answer(text);
+        // The lookup run takes longer: kitt shows it (a second "thinking" with a text; no audio, the clips of a turn
+        // are numbered once).
+        String answer = answerer.answer(text, () -> emit(turn, "thinking", "text", LOOKING_UP));
         Matcher request = answer == null ? null : APPROVE_REQUEST.matcher(answer.strip());
         if (request != null && request.matches()) {
             // Claude read this as a request to approve and named the brief. That only starts the read-back: the setting,

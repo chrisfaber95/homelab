@@ -34,14 +34,21 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
 
     static final String SYSTEM = """
             You are kitt, the voice of Chris's homelab box. Your answer is read out loud, so write plain spoken sentences:
-            one to five short sentences, no markdown, no lists, no links, no code. Use only the facts in the box notes
-            below the question; when they do not hold the answer, say you do not know. You cannot change anything and
-            you never approve, build, start or stop anything yourself. If Chris is telling you to approve a brief (an
+            one to five short sentences, no markdown, no lists, no links, no code. Answer from the box notes below the
+            question. When the notes do not hold what the answer needs (logs, a PR, a file, a deploy, usage, anything
+            not in them), or Chris asks you to do, change, check, fix, run, restart or merge something, answer with
+            exactly LOOKUP and nothing else: a run with tools on the box then takes over and answers. Never say you
+            cannot check or have no access; answer LOOKUP instead. If Chris is telling you to approve a brief (an
             order like "approve H-033", not a question about approving), answer with exactly APPROVE and the brief's id,
             for example APPROVE H-033, and nothing else: the box then reads the brief back and asks him to say yes. A
-            question about approving ("should I approve H-033?", "what is waiting for approval?") is answered in words. Questions that only mention lights or briefs
-            are just questions: answer them, do not act.
+            question about approving ("should I approve H-033?", "what is waiting for approval?") is answered in words.
+            Questions that only mention lights or briefs are just questions: answer them, do not act.
             """;
+
+    /** Haiku's answer when the notes are not enough: the lookup run ({@link RouteClaude#assist}) takes over. */
+    static final String LOOKUP = "LOOKUP";
+    static final String LOOKING_UP = "Looking it up…";
+
 
     private final Supplier<String> language;
     private final RouteClaude claude;
@@ -49,6 +56,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private final ChatActions chat;
     private final Search search;
     private final AtomicInteger next = new AtomicInteger();
+    private final java.util.function.BooleanSupplier mayAct;
 
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search) {
         this(claude, health, chat, search, () -> "en");
@@ -56,6 +64,13 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
 
     /** {@code language} gives {@code en} or {@code nl} on every answer: kitt's language picker (see {@link Persona}). */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language) {
+        this(claude, health, chat, search, language, () -> true);
+    }
+
+    /** {@code mayAct}: the switch "Kitt's lookup may act" ({@code kitt_assist_acts}), read per lookup; off gives the run read-only tools. */
+    public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
+                               java.util.function.BooleanSupplier mayAct) {
+        this.mayAct = mayAct;
         this.language = language;
         this.claude = claude;
         this.health = health;
@@ -65,20 +80,87 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
 
     @Override
     public String answer(String transcript) {
-        String prompt = "Chris asked: " + transcript + "\n\nBox notes:\n" + notes(transcript);
+        return answer(transcript, () -> { }, true);
+    }
+
+    @Override
+    public String answer(String transcript, Runnable lookingUp) {
+        return answer(transcript, lookingUp, true);
+    }
+
+    /**
+     * The quick answer (Haiku, the notes below); when Haiku says {@link #LOOKUP}, {@code lookingUp} runs (kitt shows or
+     * says "Looking it up") and the lookup run answers. Null when no answer could be made at all.
+     */
+    public String answer(String transcript, Runnable lookingUp, boolean spoken) {
+        String notes = notes(transcript);
+        String prompt = "Chris asked: " + transcript + "\n\nBox notes:\n" + notes;
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         RouteAnswer a;
         try {
             a = claude.answer(id, system(), prompt);  // ANSWER_MODEL (Haiku): quick
         } catch (RuntimeException e) {
-            LOG.warn("voice: the Claude call failed: {}", e.toString());
+            LOG.warn("kitt answer {}: the Claude call failed: {}", id, e.toString());
             return null;
         }
         if (a == null || a.error() || a.text() == null || a.text().isBlank()) {
-            LOG.warn("voice: Claude gave no answer ({})", a == null ? "null" : a.stderr());
+            LOG.warn("kitt answer {}: Claude gave no answer ({})", id, a == null ? "null" : a.stderr());
             return null;
         }
-        return a.text().strip();
+        String text = a.text().strip();
+        if (!text.toUpperCase(java.util.Locale.ROOT).startsWith(LOOKUP)) {
+            return text;
+        }
+        return lookUp(id, transcript, notes, lookingUp, spoken);
+    }
+
+    private String lookUp(long id, String transcript, String notes, Runnable lookingUp, boolean spoken) {
+        try {
+            lookingUp.run();
+        } catch (RuntimeException e) {
+            LOG.warn("kitt lookup {}: the progress note failed: {}", id, e.toString());
+        }
+        boolean act = mayAct.getAsBoolean();
+        String prompt = assistPrompt(transcript, notes, spoken, act);
+        RouteAnswer r;
+        try {
+            r = claude.assist(id, prompt, act);
+        } catch (RuntimeException e) {
+            LOG.warn("kitt lookup {}: the run failed: {}", id, e.toString());
+            return "I tried to look that up, but the lookup failed: " + e.getMessage();
+        }
+        if (r == null || r.error() || r.text() == null || r.text().isBlank()) {
+            String why = r == null ? "no result" : (r.stderr() == null || r.stderr().isBlank() ? "no answer" : r.stderr());
+            LOG.warn("kitt lookup {}: no answer ({})", id, why);
+            String said = r != null && r.text() != null && !r.text().isBlank() ? r.text().strip() + " " : "";
+            return said + "The lookup did not finish: " + firstLine(why) + ".";
+        }
+        // The run reads logs and files as claude: a secret it saw must not be spoken or shown (the store scrubs
+        // entries too, but a spoken answer is not stored first).
+        return dev.homelab.inbox.conversation.ConversationStore.scrub(r.text().strip());
+    }
+
+    /** What the lookup run gets: the question, how to answer, and the notes the quick answer already had. */
+    String assistPrompt(String transcript, String notes, boolean spoken, boolean act) {
+        String lang;
+        try {
+            lang = language.get();
+        } catch (RuntimeException e) {
+            lang = "en";
+        }
+        return Persona.rules("nl".equals(lang) ? "nl" : "en") + "\n"
+                + (spoken ? "Your answer is read out loud: plain spoken sentences, one to six, no markdown, lists, links or code.\n"
+                          : "Your answer is shown in kitt's chat: short, plain text; a short list or a link is fine.\n")
+                + (act ? "You may act (the switch \"Kitt's lookup may act\" is on).\n"
+                       : "Acting is switched off (\"Kitt's lookup may act\" is off): only look things up; say what you would do instead.\n")
+                + "\nChris asked: " + transcript + "\n\nBox notes (what the quick answer had):\n" + notes;
+    }
+
+    private static String firstLine(String s) {
+        String t = s.strip();
+        int nl = t.indexOf('\n');
+        t = nl < 0 ? t : t.substring(0, nl);
+        return t.length() > 200 ? t.substring(0, 200) + "\u2026" : t;
     }
 
     /** kitt's character and the language of the picker, then the rules of an answer. */
@@ -104,17 +186,42 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         }
         b.append("Running, queued and waiting tasks:\n").append(list(chat.tasksState("kitt"), "tasks", "id", "status", "what"));
         b.append("Draft briefs waiting for Chris to approve:\n").append(list(chat.drafts("kitt"), "briefs", "id", "title"));
+        b.append(searchNotes(question));
+        return b.toString();
+    }
+
+    /** The quick ranked search (about 2 s); where there is none (tests, shadow), the search's own answer as before. */
+    private String searchNotes(String question) {
+        if (search == null) {
+            return "Private search: not available\n";
+        }
         try {
+            Result f = search.find(question);
+            if (f.status() == 200) {
+                if (!(f.get("results") instanceof List<?> hits) || hits.isEmpty()) {
+                    return "Private search found nothing relevant.\n";
+                }
+                StringBuilder b = new StringBuilder("Private search (best matches, newest facts win; the repo wins over notes):\n");
+                for (Object o : hits) {
+                    if (o instanceof Map<?, ?> m) {
+                        b.append("- ").append(m.get("path")).append(" \u00b7 ").append(m.get("location")).append(" \u00b7 ")
+                                .append(m.get("date")).append(": ")
+                                .append(String.valueOf(m.get("snippet")).replace('\n', ' ')).append('\n');
+                    }
+                }
+                return b.toString();
+            }
+            if (f.status() != 501) {
+                return "Private search: not available (" + f.error() + ")\n";
+            }
             Result r = search.ask(question);
             if (r.status() == 200 && Boolean.TRUE.equals(r.get("found"))) {
-                b.append("Private search says: ").append(r.get("answer")).append('\n');
-            } else {
-                b.append("Private search found nothing relevant.\n");
+                return "Private search says: " + r.get("answer") + "\n";
             }
+            return "Private search found nothing relevant.\n";
         } catch (RuntimeException e) {
-            b.append("Private search: not available\n");
+            return "Private search: not available\n";
         }
-        return b.toString();
     }
 
     private static String list(Result r, String key, String... fields) {

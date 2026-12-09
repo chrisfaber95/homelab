@@ -50,6 +50,8 @@ bot's cursor picks them up when it is switched on. With only approvals off, `con
 Clients on the box use the inbox on loopback. The inbox refuses the box itself everywhere else; this is the one
 exception, only for `/api/chat/entries`, only from `127.0.0.1`/`::1`, and with a token per client in
 `/etc/homelab/chat-<client>-token` (create with `openssl rand -hex 32`, mode 0640, readable by the client's account).
+The client `kitt-assist` is kitt's lookup run (`bin/homelab-kitt-door`, `docs/kitt.md` "Kitt as an assistant"); its
+token is `root:inbox-runner` 0640 with a read ACL for `claude` (`scripts/21-inbox.sh`).
 
 - `GET /api/chat/entries?after=<id>&limit=<n>`: entries with an id above `after`, oldest first; answers
   `{"entries": [...], "next": <id to pass next time>}`. Messages written while a client was away are still there.

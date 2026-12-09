@@ -649,6 +649,11 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
     }
 
     @Override
+    public Effects.RouteAnswer assist(long id, String prompt, boolean mayAct) {
+        return claude.assist(id, prompt, mayAct);
+    }
+
+    @Override
     public Effects.DraftAnswer draft(long draftId, String system, String prompt) {
         return claude.draft(draftId, system, prompt);
     }

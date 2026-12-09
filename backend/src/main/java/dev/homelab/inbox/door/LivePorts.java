@@ -45,11 +45,27 @@ public class LivePorts implements Briefs, JobsPort, Search {
     private final JobRuns runs;
     private final JobEngine engine;
     private final JobsWriter writer;
+    /** {@code GET <searchUrl>/v1/search?q=...}: status and parsed body. */
+    public interface FindCall {
+        Upstream.Reply get(String query);
+    }
+
+    /** The ranked search is quick (no model); kitt's first answer waits for it. */
+    static final int FIND_SECONDS = 15;
+    static final int FIND_RESULTS = 6;
+
     private final AskCall ask;
+    private final FindCall find;
     private final JsonMapper json;
 
     public LivePorts(dev.homelab.inbox.core.Briefs briefs, Jobs jobs, JobRuns runs, JobEngine engine, JobsWriter writer,
                      AskCall ask, JsonMapper json) {
+        this(briefs, jobs, runs, engine, writer, ask, null, json);
+    }
+
+    public LivePorts(dev.homelab.inbox.core.Briefs briefs, Jobs jobs, JobRuns runs, JobEngine engine, JobsWriter writer,
+                     AskCall ask, FindCall find, JsonMapper json) {
+        this.find = find;
         this.briefs = briefs;
         this.jobs = jobs;
         this.runs = runs;
@@ -62,6 +78,12 @@ public class LivePorts implements Briefs, JobsPort, Search {
     /** The search service at {@code searchUrl} (loopback), through the same client as the Search tab. */
     public static AskCall http(String searchUrl) {
         return body -> Upstream.call(searchUrl + "/v1/ask", body, ASK_SECONDS);
+    }
+
+    /** The ranked search of the same service. */
+    public static FindCall httpFind(String searchUrl) {
+        return q -> Upstream.call(searchUrl + "/v1/search?k=" + FIND_RESULTS + "&q="
+                + java.net.URLEncoder.encode(q, java.nio.charset.StandardCharsets.UTF_8), null, FIND_SECONDS);
     }
 
     // ---- briefs
@@ -161,6 +183,28 @@ public class LivePorts implements Briefs, JobsPort, Search {
         body.put("question", q.codePointCount(0, q.length()) > QUESTION_MAX
                 ? q.substring(0, q.offsetByCodePoints(0, QUESTION_MAX)) : q);
         Upstream.Reply reply = ask.post(body);
+        JsonNode b = reply.body();
+        if (reply.status() != 200 || b == null || !b.isObject()) {
+            return Result.error(reply.status() == 200 ? 502 : reply.status(), errorText(b, reply.status()));
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> map = json.treeToValue(b, LinkedHashMap.class);
+        return new Result(200, map);
+    }
+
+    @Override
+    public Result find(String query) {
+        String q = query == null ? "" : query.strip();
+        if (find == null) {
+            return Result.error(501, "no quick search here");
+        }
+        if (q.isEmpty()) {
+            return Result.error(400, "the question is empty");
+        }
+        if (q.codePointCount(0, q.length()) > QUESTION_MAX) {
+            q = q.substring(0, q.offsetByCodePoints(0, QUESTION_MAX));
+        }
+        Upstream.Reply reply = find.get(q);
         JsonNode b = reply.body();
         if (reply.status() != 200 || b == null || !b.isObject()) {
             return Result.error(reply.status() == 200 ? 502 : reply.status(), errorText(b, reply.status()));

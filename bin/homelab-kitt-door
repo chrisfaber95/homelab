@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""homelab-kitt-door: the chat door's actions for kitt's lookup run (docs/kitt.md, "Kitt as an assistant").
+
+Usage: homelab-kitt-door <action> [field=value ...]
+  homelab-kitt-door state                      tasks running, waiting and queued
+  homelab-kitt-door jobs                       the jobs
+  homelab-kitt-door drafts                     draft briefs
+  homelab-kitt-door run_job job=<name>         run a job now
+  homelab-kitt-door task repo=auto text="..."  queue an inbox task (same queue, cap and PR as the page)
+  homelab-kitt-door research question="..."    a read-only research run
+
+POST /api/chat/action on the inbox (loopback) as the client `kitt-assist`, with its token in
+/etc/homelab/chat-kitt-assist-token; what it may do is its list in config/clients.json. Prints the JSON answer;
+exit 1 when the inbox refuses (the message on stderr), 2 for bad arguments.
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+TOKEN_FILE = os.environ.get("KITT_ASSIST_TOKEN", "/etc/homelab/chat-kitt-assist-token")
+INBOX_URL = os.environ.get("INBOX_URL", "http://127.0.0.1:8105")
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        sys.stdout.write(__doc__)
+        return 0 if argv else 2
+    body = {"action": argv[0]}
+    for a in argv[1:]:
+        if "=" not in a:
+            sys.stderr.write(f"not field=value: {a}\n")
+            return 2
+        k, v = a.split("=", 1)
+        body[k] = v
+    try:
+        with open(TOKEN_FILE) as f:
+            token = f.read().strip()
+    except OSError as e:
+        sys.stderr.write(f"no token: {e}\n")
+        return 1
+    req = urllib.request.Request(f"{INBOX_URL}/api/chat/action", data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            sys.stdout.write(r.read().decode("utf-8", "replace") + "\n")
+            return 0
+    except urllib.error.HTTPError as e:
+        sys.stderr.write(f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')}\n")
+        return 1
+    except (urllib.error.URLError, OSError) as e:
+        sys.stderr.write(f"the inbox did not answer: {e}\n")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

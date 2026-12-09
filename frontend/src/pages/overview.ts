@@ -276,7 +276,11 @@ function kitt(s: Overview["switches"], csrf: string): HTMLElement {
     el("div", { class: "switch-row" },
       el("div", {}, el("strong", { text: "Kitt uses Claude" }), " ", el("span", { class: "note", text: "on: Claude (Haiku) reads home commands and answers; off: the local model and the private search" }),
         el("br"), el("span", { id: "switch-kitt_claude", role: "status", text: s.kitt_claude ? "On" : "Off" })),
-      switchForm("kitt_claude", s.kitt_claude, csrf)));
+      switchForm("kitt_claude", s.kitt_claude, csrf)),
+    el("div", { class: "switch-row" },
+      el("div", {}, el("strong", { text: "Kitt's lookup may act" }), " ", el("span", { class: "note", text: "on: kitt's lookup run (Claude on the box) may run commands, change files, start tasks and jobs, restart services and merge PRs; off: it only looks things up" }),
+        el("br"), el("span", { id: "switch-kitt_assist_acts", role: "status", text: s.kitt_assist_acts ? "On" : "Off" })),
+      switchForm("kitt_assist_acts", s.kitt_assist_acts, csrf)));
 }
 
 // Kitt's voice (H-033): its own switches and the voice picker. Voice is off while the kitt switch is.

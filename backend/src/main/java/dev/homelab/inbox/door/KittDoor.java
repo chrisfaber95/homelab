@@ -98,7 +98,7 @@ public class KittDoor {
     private final JsonMapper json;
     private final HomeService home;
     /** Claude's answer to a typed question, used while "Kitt uses Claude" is on; null means the private search answers. */
-    private volatile java.util.function.Function<String, String> claudeAnswers;
+    private volatile java.util.function.BiFunction<String, Runnable, String> claudeAnswers;
 
     public KittDoor(ChatActions chat, ConversationStore conversation, Clients clients, ConversationNotes notes,
                     TaskStore tasks, Briefs briefs, JobsPort jobs, Search search, Health health,
@@ -305,9 +305,12 @@ public class KittDoor {
      * How Claude answers typed questions that are not home commands; used only while the switch "Kitt uses Claude"
      * ({@code kitt_claude}) is on, read per question. When Claude gives no answer the private search answers anyway.
      */
-    public void answerWith(java.util.function.Function<String, String> claude) {
+    public void answerWith(java.util.function.BiFunction<String, Runnable, String> claude) {
         this.claudeAnswers = claude;
     }
+
+    /** The note kitt shows while the lookup run works (docs/kitt.md, "Kitt as an assistant"); pushed like every entry. */
+    static final String LOOKING_UP = "Looking it up\u2026";
 
     /** The answer to a question from kitt: a home command read in it is carried out, anything else is answered by Claude ("Kitt uses Claude" on) or the private search; written to the conversation as the box's answer. */
     public void answerQuestion(String question) {
@@ -315,13 +318,13 @@ public class KittDoor {
         if (home.handled()) {
             return;
         }
-        java.util.function.Function<String, String> byClaude = claudeAnswers;
+        java.util.function.BiFunction<String, Runnable, String> byClaude = claudeAnswers;
         if (byClaude != null && conversation.switchOn(dev.homelab.inbox.home.HomeConfig.KITT_CLAUDE)) {
             String said = null;
             try {
-                said = byClaude.apply(question);
+                said = byClaude.apply(question, () -> notes.note("box", CLIENT, "notification", LOOKING_UP, null, null));
             } catch (RuntimeException e) {
-                // fall through to the private search
+                LOG.warn("kitt question: Claude's answer failed, the private search answers: {}", e.toString());
             }
             if (said != null && !said.isBlank()) {
                 notes.note("box", CLIENT, "answer", said, null, null);

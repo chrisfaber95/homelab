@@ -32,7 +32,9 @@ public class ConversationStore {
     public static final List<String> AUTHORS = List.of("chris", "claude", "box", "system");
     public static final List<String> KINDS =
             List.of("message", "question", "answer", "notification", "approval_request", "approval");
-    public static final List<String> SWITCHES = List.of("discord", "discord_approvals", "kitt", "kitt_speaks", "kitt_claude");
+    public static final List<String> SWITCHES = List.of("discord", "discord_approvals", "kitt", "kitt_speaks", "kitt_claude", "kitt_assist_acts");
+    /** "Kitt's lookup may act" (docs/kitt.md, "Kitt as an assistant"): off gives kitt's lookup run read-only tools. On unless turned off. */
+    public static final String KITT_ASSIST_ACTS = "kitt_assist_acts";
     /** What a client may append, and the permission that takes: a client always writes as Chris. */
     public static final Map<String, String> CLIENT_KINDS = Map.of("message", "write", "question", "ask", "answer", "answer");
     public static final int MAX_TEXT = 20000;

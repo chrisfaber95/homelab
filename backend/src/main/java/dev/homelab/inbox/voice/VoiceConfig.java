@@ -40,8 +40,10 @@ class VoiceConfig {
 
     @Bean
     VoiceAnswerer voiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search,
-                                dev.homelab.inbox.announce.AnnounceSettings announce) {
-        return new ClaudeVoiceAnswerer(claude, health, chat, search, () -> announce.effectiveLanguage(null));
+                                dev.homelab.inbox.announce.AnnounceSettings announce,
+                                dev.homelab.inbox.conversation.ConversationStore conversation) {
+        return new ClaudeVoiceAnswerer(claude, health, chat, search, () -> announce.effectiveLanguage(null),
+                () -> conversation.switchOn(dev.homelab.inbox.conversation.ConversationStore.KITT_ASSIST_ACTS));
     }
 
     @Bean
@@ -66,7 +68,8 @@ class VoiceConfig {
     VoiceDoor voiceDoor(KittDoor door, VoiceTurns turns, VoiceSettings settings, JsonMapper json,
                         dev.homelab.inbox.proxy.VoiceController catalogue, VoiceAnswerer answerer, Settings conf) {
         // Typed questions go to Claude while "Kitt uses Claude" is on (docs/kitt.md, "Which model answers"); KittDoor checks.
-        door.answerWith(answerer::answer);
+        door.answerWith(answerer instanceof ClaudeVoiceAnswerer c ? (q, lookingUp) -> c.answer(q, lookingUp, false)
+                : answerer::answer);
         return new VoiceDoor(door, turns, settings, json, catalogue);
     }
 }

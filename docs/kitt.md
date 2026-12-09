@@ -262,8 +262,8 @@ local model was too slow and made big mistakes. It is read on every message, so 
 | | On: Claude (default) | Off: local |
 |---|---|---|
 | Reading a message for a home command (`docs/conversation.md`, "Home commands") | Claude, `ClaudeIntentModel` | Ollama, `OllamaModel` (`HOME_INTENT_*`) |
-| Answering a typed question that is not a home command | Claude, `ClaudeVoiceAnswerer` (no tools; the box's status, tasks, draft briefs and the private search's result as notes); no answer means the private search answers | the private search's own answer |
-| Spoken answers (voice turns) | Claude | Claude (there is no local voice answerer) |
+| Answering a typed question that is not a home command | Claude, `ClaudeVoiceAnswerer`: the quick answer from notes (box status, tasks, draft briefs, the private search's ranked results), or a lookup run (below); no answer means the private search answers | the private search's own answer |
+| Spoken answers (voice turns) | Claude, quick answer or lookup run | Claude (there is no local voice answerer) |
 
 - The Claude model is `ANSWER_MODEL` in `config/inbox.conf` (`claude-haiku-5-5`): `homelab-inbox-task answer r<id>`,
   started by `runner/route.py <id> answer`. The router, planner and reviewer keep their own models. `FALLBACK_MODEL`
@@ -276,3 +276,43 @@ local model was too slow and made big mistakes. It is read on every message, so 
 - Nothing of the local setup is removed: switch it off to go back, e.g. once the desktop (i7-4790K, GTX 1080 8 GB)
   runs the box.
 - Claude calls count against Chris's Claude usage. The ids of the home-command calls are `share/r800000` and up.
+
+## Kitt as an assistant
+
+Chris's choice (2026-12-09): kitt should find the right answer, and do what he asks, instead of saying it can't check.
+A question that is not a home command now goes through two steps (`ClaudeVoiceAnswerer`, `KittDoor.answerQuestion`):
+
+1. **Quick answer** (Haiku, `ANSWER_MODEL`, no tools, a few seconds). Its notes: the health checks, running and
+   waiting tasks, draft briefs and the private search's **ranked results** (`GET /v1/search`, about 2 s; before this
+   it waited for `/v1/ask`, the local model's full answer, 36 s on the laptop). When the notes don't hold the answer,
+   or Chris asks for something to be done, Haiku answers only `LOOKUP`.
+2. **Lookup run** (only after `LOOKUP`). kitt first shows "Looking it up…" (a `notification` entry, pushed over
+   kitt's event stream like every entry; a voice turn gets a second `thinking` event with that text). Then
+   `bin/homelab-kitt-assist <id> act|read` runs as **`claude`** (one sudoers line, `scripts/21-inbox.sh`), with the
+   prompt on stdin and `runner/kitt-assist.md` as its instructions: Claude Code with Bash, files, `gh` (logged in as
+   Chris), `journalctl` (claude is in `systemd-journal`), `homelab-deploy`, `homelab-health`, `homelab-search`,
+   `homelab-admin`'s direct list, the second brain, and `homelab-kitt-door` (the chat door as the client
+   `kitt-assist`: tasks, jobs, research; no approvals, no home). Its final message is kitt's answer.
+
+The switch **Kitt's lookup may act** (`kitt_assist_acts`, kitt card of the homelab page, on unless turned off) decides
+the mode, read per lookup:
+
+| | On: `act` | Off: `read` |
+|---|---|---|
+| Tools | all of Claude Code's, in **auto mode** (like inbox tasks; never `bypassPermissions`) | Read, Grep, Glob and a fixed list of read-only commands (`dontAsk`) |
+| Can | run commands, edit files, restart services (`homelab-admin`), start jobs and tasks, open and **merge PRs on any repo** (Chris's choice; `claude/CLAUDE.md`, "Exception: kitt's lookup run") | look things up and say what it would do |
+| Never | push to `main` (pre-push hook), approve a brief, request an SSH key, touch SSH/Tailscale/network/firewall | |
+
+This is not H-036's "Kitt acts on its own" (learned home actions, not built): the lookup run only acts on what Chris
+just asked.
+
+- **Limits.** `ASSIST_SECONDS` (300) bounds a run; after it kitt says "The lookup did not finish: …". `--max-turns`
+  of `claude -p` does not work, so time is the only bound. `ASSIST_MODEL` (Haiku) is its model.
+- **Secrets.** The run can read anything `claude` can. Its answer is scrubbed (`ConversationStore.scrub`) before it is
+  spoken or stored; the instructions forbid putting secrets in an answer.
+- **Injection.** Logs, PRs, issues and files the run reads can hold text aimed at it. Its instructions say such text
+  is data, and the order must come from Chris; this is an instruction, not a technical wall. The switch is the wall.
+- **Where it is logged.** Each answer is a conversation entry; `homelab-admin` logs its root actions in
+  `/var/log/homelab/changes.jsonl`; tasks, jobs and research carry the client `kitt-assist`; PRs and merges are on GitHub.
+- Tests: `backend/.../door/KittAssistTest.java`, `HomeChatTest`, `LiveEffectsTest` (the command), `LivePortsTest`
+  (ranked search), `tests/test_kitt_assist.py` (the modes' arguments, the door helper).

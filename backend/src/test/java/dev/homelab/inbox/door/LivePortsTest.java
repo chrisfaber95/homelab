@@ -54,6 +54,20 @@ class LivePortsTest {
     }
 
     @Test
+    void theQuickSearchAsksTheRankedResultsAndPassesThemOn() {
+        List<String> queries = new ArrayList<>();
+        LivePorts withFind = new LivePorts(null, null, null, null, null, body -> reply, q -> {
+            queries.add(q);
+            return new Upstream.Reply(200, JSON.readTree("{\"results\": [{\"path\": \"docs/kitt.md\", \"snippet\": \"s\"}]}"));
+        }, JSON);
+        Result r = withFind.find("  which model?  ");
+        assertThat(queries).containsExactly("which model?");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat((List<?>) r.get("results")).hasSize(1);
+        assertThat(ports.find("x").status()).isEqualTo(501);  // no quick search wired: the answerer falls back to ask
+    }
+
+    @Test
     void nothingFoundIsAnAnswerNotAnError() {
         reply = new Upstream.Reply(200, JSON.readTree("{\"found\": false, \"answer\": \"Nothing.\", \"citations\": []}"));
         Result r = ports.ask("anything");

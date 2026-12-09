@@ -109,6 +109,54 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
         }
     }
 
+    /**
+     * kitt's lookup run: {@code sudo -n -u claude <bin>/homelab-kitt-assist <id> act|read}, the prompt on stdin, Claude's
+     * {@code --output-format json} document on stdout. {@code ASSIST_SECONDS} (default 300) bounds the whole run.
+     */
+    public RouteAnswer assist(long id, String prompt, boolean mayAct) {
+        Duration limit = Duration.ofSeconds(conf.confInt("ASSIST_SECONDS", 300));
+        String bin = runner.runnerDir().resolveSibling("bin").resolve("homelab-kitt-assist").toString();
+        String cmd = conf.env("ASSIST_CMD");
+        List<String> base = cmd == null || cmd.isBlank() ? List.of("sudo", "-n", "-u", "claude", bin)
+                : List.of(cmd.strip().split("\\s+"));
+        List<String> args = new java.util.ArrayList<>(base);
+        args.add(String.valueOf(id));
+        args.add(mayAct ? "act" : "read");
+        Finished o = commands.run(Command.of(args.toArray(String[]::new)).withStdin(prompt).withTimeout(limit));
+        if (o.timedOut()) {
+            return new RouteAnswer("", true, "the lookup took longer than " + limit.toSeconds() + " s");
+        }
+        JsonNode doc = claudeDocument(o.stdout());
+        if (doc == null) {
+            String err = o.stderr().strip();
+            return new RouteAnswer("", true, err.isEmpty() ? "the lookup gave no result (exit " + o.code() + ")"
+                    : tail(err, 1000));
+        }
+        return new RouteAnswer(doc.path("result").asString(""), doc.path("is_error").asBoolean(false) || o.code() != 0,
+                tail(o.stderr().strip(), 1000));
+    }
+
+    /** The last line of {@code out} that is a JSON object with {@code result} or {@code is_error} (Claude's json output
+     * is one line; a warning line around it does not break this). */
+    static JsonNode claudeDocument(String out) {
+        JsonNode found = null;
+        for (String line : out.split("\n")) {
+            String l = line.strip();
+            if (!l.startsWith("{")) {
+                continue;
+            }
+            try {
+                JsonNode obj = Gh.JSON.readTree(l);
+                if (obj.isObject() && (obj.has("result") || obj.has("is_error"))) {
+                    found = obj;
+                }
+            } catch (RuntimeException e) {
+                // not JSON: ignored
+            }
+        }
+        return found;
+    }
+
     /** {@code jobs.make_draft}: {@code runner/draft.py d<id>}; the job file out of its result, or the failure text. */
     @Override
     public Effects.DraftAnswer draft(long draftId, String system, String prompt) {

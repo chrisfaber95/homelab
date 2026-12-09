@@ -36,8 +36,11 @@ only by that class). An ended conversation is not deleted: it is the range of en
   session per conversation. The first lookup starts it (`--session-id <uuid>`) and is told the conversation so far; every
   later lookup resumes it (`--resume <uuid>`) and is told only what was said since the last one. If Claude no longer has
   the session ("No conversation found") it is replaced once, started again from the whole conversation.
-- **Discord.** Its messages are in the shared conversation, so kitt sees them. A Discord question is still answered by the
-  private search, and that answer is shown in Discord only, not stored: kitt's later answers do not see it.
+- **Discord.** A plain message that is not a home command goes to the chat action `ask` (permission `ask`): Claude answers
+  exactly as in kitt, with every earlier message of both clients, and the answer is stored as the box's answer (client
+  `discord`, ref `ask`; the bot does not relay it back, it already showed it). So a follow-up in either client sees both.
+  When "Kitt uses Claude" is off or Claude gives no answer (`answered: false`), the bot asks the private search as before;
+  that answer is shown in Discord only, not stored.
 - **Idle rule.** A message from Chris that comes `CONVERSATION_IDLE_MINUTES` or more after the last said entry (his or
   the box's answer) starts a fresh conversation: 44 minutes continues, 45 starts fresh. The default is 45. The value is
   read on every message from `kv` `conversation:idle_minutes` (`ConversationSessions.setIdleMinutes`; the homelab page's
@@ -134,6 +137,7 @@ a plain message read for a home command (`message`, below). Body `{"action": ...
 | `jobs` / `run_job` | `job` | `read` / `run_job` | list jobs / run one now (`jobs.dispatch`, manual) |
 | `research` | `question`, `mode` (`quick` default, or `deep`) | `research` | a read-only research run (`jobs.ask_research`, docs/jobs.md); the report comes back as a conversation entry; 429 with a message above the daily cap for Claude jobs |
 | `message` | `text` | `ask` | a plain message: the local model reads it for a home command (see "Home commands" below). `{"handled": true, "reply": ...}` when it was one (done, or asked which); `{"handled": false}` when the client should answer from the private search; `home_off: true` when the local model is unavailable (then `reply` is the notice) |
+| `ask` | `text` | `ask` | Claude's answer to a question with the whole conversation as context (quick answer, or a lookup in the conversation's session): `{"answered": true, "answer": ...}`, stored as an entry; `{"answered": false}` when Claude is off or gave none (ask the private search). Can take minutes (a lookup, up to `ASSIST_SECONDS`) |
 | `new_conversation` | | `write` | starts a fresh conversation (below); `{"conversation": {id, started, ...}}`. The Discord command `!new` (and `/new`) |
 | `drafts` | | `read` | draft briefs |
 | `approve` | `brief`, `mode` (`build` or `without-me`) | `approve` | step one: a pending approval and a `confirm` token |

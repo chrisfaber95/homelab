@@ -71,6 +71,9 @@ class VoiceConfig {
                         ChatActions chat, dev.homelab.inbox.conversation.ConversationSessions sessions) {
         door.attachSessions(sessions);
         chat.attachSessions(sessions);
+        if (answerer instanceof ClaudeVoiceAnswerer c) {
+            chat.attachAnswerer((q, lookingUp) -> c.answer(q, lookingUp, false));  // Discord's questions, same conversation
+        }
         // Typed questions go to Claude while "Kitt uses Claude" is on (docs/kitt.md, "Which model answers"); KittDoor checks.
         door.answerWith(answerer instanceof ClaudeVoiceAnswerer c ? (q, lookingUp) -> c.answer(q, lookingUp, false)
                 : answerer::answer);

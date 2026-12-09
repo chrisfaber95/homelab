@@ -260,6 +260,44 @@ public class ChatActions {
         this.sessions = s;
     }
 
+    /** Claude's answer to a question from a client, with the conversation so far (H-037); null: the client asks the private search. */
+    private volatile java.util.function.BiFunction<String, Runnable, String> claudeAnswers;
+
+    public void attachAnswerer(java.util.function.BiFunction<String, Runnable, String> a) {
+        this.claudeAnswers = a;
+    }
+
+    /**
+     * {@code ask}: a question from a client (Discord), answered by Claude as in kitt: the quick answer sees every earlier
+     * message of the shared conversation, kitt's included, and a lookup resumes the conversation's Claude session. The
+     * answer is stored as the box's answer (ref {@code ask}, so Discord does not relay it back). {@code answered: false}
+     * when Claude gave none or "Kitt uses Claude" is off: the client then asks the private search.
+     */
+    public Result ask(String client, String text) {
+        if (!conversation.allowed(client, "ask")) {
+            return refused(client, "ask");
+        }
+        String clean = Texts.strip(text);
+        if (clean.isEmpty()) {
+            return Result.error(400, "bad request: 'text'");
+        }
+        java.util.function.BiFunction<String, Runnable, String> byClaude = claudeAnswers;
+        if (byClaude == null || !conversation.switchOn(dev.homelab.inbox.home.HomeConfig.KITT_CLAUDE)) {
+            return Result.of(200, "answered", false);
+        }
+        String said = null;
+        try {
+            said = byClaude.apply(clean, () -> { });
+        } catch (RuntimeException e) {
+            LOG.warn("chat ask by {}: Claude's answer failed, the client asks the private search: {}", client, e.toString());
+        }
+        if (said == null || said.isBlank()) {
+            return Result.of(200, "answered", false);
+        }
+        notes.note("box", client, "answer", said, null, "ask");
+        return Result.of(200, "answered", true, "answer", ConversationStore.scrub(said.strip()));
+    }
+
     /** {@code new_conversation}: a fresh conversation; the next message has no earlier context. The old one stays readable. */
     public Result newConversation(String client) {
         if (!conversation.allowed(client, "write")) {

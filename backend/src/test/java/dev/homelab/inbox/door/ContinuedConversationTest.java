@@ -81,6 +81,7 @@ class ContinuedConversationTest {
             }
         };
         answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true, sessions);
+        f.chat.attachAnswerer((q, lookingUp) -> answerer.answer(q, lookingUp, false));
     }
 
     /** What kitt's turn does: store the question, answer it, store the answer. */
@@ -108,6 +109,33 @@ class ContinuedConversationTest {
         assertThat(prompt).contains("Chris asked: and the other one?");
         assertThat(prompt.indexOf("message number 1\n")).isLessThan(prompt.indexOf("message number 30\n"));
         assertThat(prompt.indexOf("and the other one?")).isEqualTo(prompt.lastIndexOf("and the other one?"));  // asked once, not in the history
+    }
+
+    @Test
+    void aFollowUpInDiscordSeesWhatWasSaidInKittAndDiscordsAnswerIsStored() {
+        ask("kitt", "what runs on port 8105?");
+        f.store.append("chris", "discord", "question", "and the other one?", null, null);
+        quickPrompts.clear();
+        quick = "Port 8121, the gate.";
+        var r = f.chat.ask("discord", "and the other one?");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.get("answered")).isEqualTo(true);
+        assertThat(r.get("answer")).isEqualTo("Port 8121, the gate.");
+        assertThat(quickPrompts.get(0)).contains("Chris (kitt): what runs on port 8105?").contains("Kitt: The inbox.");
+        // the answer is in the shared conversation, so the next question in kitt sees it too
+        quickPrompts.clear();
+        ask("kitt", "thanks, and the third?");
+        assertThat(quickPrompts.get(0)).contains("Chris (discord): and the other one?").contains("Kitt: Port 8121, the gate.");
+        assertThat(f.store.read(0, 100)).anyMatch(e -> "ask".equals(e.get("ref")) && "answer".equals(e.get("kind")));
+    }
+
+    @Test
+    void discordAsksNothingOfClaudeWhenItIsSwitchedOffOrHasNoAnswer() {
+        f.store.setSwitch("kitt_claude", false);
+        assertThat(f.chat.ask("discord", "hello?").get("answered")).isEqualTo(false);
+        f.store.setSwitch("kitt_claude", true);
+        quick = "";
+        assertThat(f.chat.ask("discord", "hello?").get("answered")).isEqualTo(false);
     }
 
     @Test

@@ -19,7 +19,7 @@ LIMIT = 2000        # characters in one Discord message
 MAX_PARTS = 5       # a text needing more messages than this goes as an attachment instead
 TASK_BUTTON_TTL = 3600
 TASK_MARK = re.compile(r"\(task (\d+)\)")
-HELP = ("Send a message to ask a question: the answer comes from your private search, with sources.\n"
+HELP = ("Send a message to ask a question: Claude answers with the whole conversation so far (kitt's too), else your private search answers, with sources.\n"
         "Commands: `!task <repo|auto> <text>`, `!status`, `!jobs`, `!run <job>`, `!drafts`, "
         "`!new` (start a fresh conversation: earlier messages are no longer used as context), "
         "`!research [quick|deep] <question>` (a report with sources, one Claude run), `!approve <brief> [without-me]` (also as slash commands). Reply to a question from Claude to answer it. "
@@ -173,6 +173,11 @@ class Bot:
             return await deliver(ctx, body["reply"], [], title="Home")
         if status == 200 and body.get("home_off"):
             await ctx.send(body["reply"])
+        # Claude answers with the whole shared conversation (kitt's messages too); when it gives none the private search does.
+        status, body = await self.call(self.api.ask_claude, text)
+        if status == 200 and body.get("answered"):
+            button = Button("Make this a task", self._hold("mk", text, TASK_BUTTON_TTL))
+            return await deliver(ctx, body["answer"], [button], title="Answer")
         status, body = await self.call(self.api.ask, text)
         if status == 200 and body.get("found"):
             cites = "\n".join(f"[{c['n']}] {c['path']} ({c['location']})" + (f" <{c['link']}>" if c.get("link") else "")
@@ -297,7 +302,8 @@ class Bot:
     @staticmethod
     def own_echo(e):
         """Entries the bot's own commands wrote: Chris just saw the answer to those where he typed them."""
-        return e["client"] == "discord" and e["kind"] in ("message", "question", "approval", "approval_request")
+        return e["client"] == "discord" and (e["kind"] in ("message", "question", "approval", "approval_request")
+                                             or (e["kind"] == "answer" and e.get("ref") == "ask"))
 
     @staticmethod
     def shown_in_kitt(e):

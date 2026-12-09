@@ -73,9 +73,32 @@ a job):
 | `GET /api/jobs` | read | a card per job: schedule, model, delivery, last result, next run, paused |
 | `POST /api/jobs/<name>/run\|pause\|resume` | `run_job` | what the Jobs tab does (pause and resume commit to the jobs branch, so the page shows them too) |
 | `GET /api/health` | read | the monitor's checks |
+| `GET /api/own` | read | kitt's own actions (H-036): `{enabled, switch, presence_entities, dark: {mode, time}, setup_done, usage_limit, may_start_tasks}`, read live |
+| `GET /api/own/limit[?check=1]` | read | the router's usage-limit status (`reached`, `resets_at`, `since`, `known`) |
+| `POST /api/own/setup` `{presence_entities?, dark_mode?, dark_time?}` | write | stores the setup values named in the body (kitt applies a better value Chris said yes to); `enabled` or `switch` in the body is refused with 403 |
 
 Usage (requests per backend, share local, Claude runs avoided) is not here: the adapter reads the router's
 `GET /v1/usage` itself, so the numbers equal the router's own.
+
+## Acts on its own: the box side (H-036)
+
+The act loop itself lives in kitt; the box keeps the settings and the status it reads:
+
+- **The switch "Kitt acts on its own"** (`own:enabled` in `kv`, the Kitt acts on its own card of the homelab page).
+  It is off unless the string `on` is stored: a missing row, a new database or a rebuild leave it off, and no script,
+  change or unit mentions it (`tests/test_kitt_acts_switch.py`). Only `POST /discord/kitt_acts/on` turns it on, from the
+  page; kitt's door can read it and cannot set it. It stays off while H-036 is built (Chris, 2026-12-08) and may go on
+  once all the build's tasks are merged and the deployed check passes. Kitt reads it on every call (`GET /api/own`,
+  `enabled`), so no restart is needed. `enabled` is also false while the `kitt` switch is off; `switch` is the stored
+  value, so what Chris chose survives. Off means acting on nothing, but learned permissions stay.
+- **The first-time setup** (same card): which Home Assistant entities mean "Chris is home" (1 to 10 of `person`,
+  `device_tracker`, presence or occupancy `binary_sensor`, `input_boolean`, picked from what Home Assistant offers) and
+  what "after dark" means: `sunset` (default) or a set time (`dark_time`, `HH:mm`, 20:00 until set). Stored as
+  `own:presence_entities`, `own:dark_mode`, `own:dark_time`. `setup_done` is true once presence and dark were both saved.
+  Kitt reads them from `GET /api/own` and writes them with `POST /api/own/setup`.
+- **The usage limit**: `usage_limit` in `GET /api/own` (and `GET /api/own/limit`) is the router's `GET /v1/limit`
+  (`docs/router.md`, "Usage limit"); `may_start_tasks` is false while it is reached. When the router cannot be asked,
+  `known` is false and `reached` false: kitt should treat that as unknown, not as free.
 
 ## Permissions
 

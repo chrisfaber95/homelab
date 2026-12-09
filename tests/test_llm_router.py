@@ -359,6 +359,102 @@ class ClaudeCli(RouterCase):
         self.assertEqual(cm.exception.code, "invalid_output")
 
 
+class UsageLimit(RouterCase):
+    """H-036: the router learns that Chris's own Claude usage limit is reached, and when it resets."""
+
+    def setUp(self):
+        super().setUp()
+        router.clear_limit()
+        router.BACKENDS["claude"] = self.saved["claude"]
+        self.bin = TMP / "fake-claude-limit"
+        write_table(TABLE | {"claude": {"command": str(self.bin)}})
+        os.utime(TMP / "router.json", ns=(5 * 10**18 + id(self) % 10**9, 5 * 10**18 + id(self) % 10**9))
+
+    def script(self, body):
+        self.bin.write_text(f"#!/bin/sh\ncat >/dev/null\n{body}\n")
+        self.bin.chmod(self.bin.stat().st_mode | stat.S_IXUSR)
+
+    def test_default_is_not_reached(self):
+        self.assertEqual(router.limit_status(), {"reached": False, "resets_at": None, "since": None, "source": "cli"})
+
+    def test_epoch_message_marks_the_limit_with_its_reset(self):
+        self.script("echo 'Claude AI usage limit reached|4102444800'; exit 1")
+        with self.assertRaises(router.RouterError) as cm:
+            router.route(req(tier="hard"))
+        self.assertEqual((cm.exception.status, cm.exception.code), (429, "claude_limit"))
+        st = router.limit_status()
+        self.assertTrue(st["reached"])
+        self.assertEqual(st["resets_at"], "2100-01-01T00:00:00+00:00")
+
+    def test_json_error_and_rejected_rate_limit_event(self):
+        self.script('echo \'{"type":"result","is_error":true,"result":"You\\u0027ve hit your limit"}\'')
+        with self.assertRaises(router.RouterError):
+            router.route(req(tier="hard"))
+        self.assertTrue(router.limit_status()["reached"])  # reset unknown: held for the default hour
+        router.clear_limit()
+        self.script('echo \'[{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":4102444800}},'
+                    '{"type":"result","is_error":true,"result":"nope"}]\'')
+        with self.assertRaises(router.RouterError):
+            router.route(req(tier="hard"))
+        self.assertEqual(router.limit_status()["resets_at"], "2100-01-01T00:00:00+00:00")
+
+    def test_clock_time_reset_in_a_named_zone(self):
+        now = router.datetime(2026, 12, 9, 10, 0, tzinfo=router.timezone.utc)  # 11:00 in Amsterdam
+        reached, at = router.parse_limit("You've hit your limit · resets 3pm (Europe/Amsterdam)", now)
+        self.assertEqual((reached, at), (True, router.datetime(2026, 12, 9, 14, 0, tzinfo=router.timezone.utc)))
+        reached, at = router.parse_limit("You've hit your limit · resets 9am (Europe/Amsterdam)", now)
+        self.assertEqual(at, router.datetime(2026, 12, 10, 8, 0, tzinfo=router.timezone.utc))
+
+    def test_other_errors_and_answers_are_not_a_limit(self):
+        for body in ['echo oops >&2; exit 3', 'echo \'{"is_error":true,"result":"rate limited"}\'',
+                     'echo \'{"is_error":false,"result":"a usage limit reached essay"}\'']:
+            self.script(body)
+            with self.subTest(body=body):
+                try:
+                    router.route(req(tier="hard"))
+                except router.RouterError:
+                    pass
+                self.assertFalse(router.limit_status()["reached"])
+
+    def test_mark_ends_at_reset_hold_or_next_answer(self):
+        now = router.datetime.now(router.timezone.utc)
+        router.note_limit("usage limit reached|%d" % (now.timestamp() + 600), now)
+        self.assertTrue(router.limit_status(now)["reached"])
+        self.assertFalse(router.limit_status(now + router.timedelta(minutes=11))["reached"])
+        router.note_limit("You've hit your limit", now)  # unknown reset: the hold
+        self.assertTrue(router.limit_status(now + router.timedelta(minutes=59))["reached"])
+        self.assertFalse(router.limit_status(now + router.timedelta(minutes=61))["reached"])
+        router.note_limit("You've hit your limit", now)
+        self.script('echo \'{"result":"back","is_error":false}\'')
+        router.route(req(tier="hard"))
+        self.assertFalse(router.limit_status()["reached"])
+
+    def test_check_probes_at_most_once_per_interval_and_never_with_an_api_key(self):
+        os.environ["ANTHROPIC_API_KEY"] = "sk-must-not-leak"
+        self.script('echo "key=${ANTHROPIC_API_KEY-unset}" >> "$ARGS.probe"; echo \'usage limit reached|4102444800\'; exit 1')
+        os.environ["ARGS"] = str(TMP / "limit-args")
+        router._last_probe["at"] = 0.0
+        try:
+            self.assertTrue(router.check_limit()["reached"])
+            router.check_limit()
+        finally:
+            del os.environ["ANTHROPIC_API_KEY"]
+        self.assertEqual((TMP / "limit-args.probe").read_text(), "key=unset\n")
+
+    def test_http_status(self):
+        from http.server import ThreadingHTTPServer
+        server = ThreadingHTTPServer(("127.0.0.1", 0), router.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            router.note_limit("usage limit reached|4102444800")
+            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/v1/limit") as resp:
+                body = json.load(resp)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual((body["reached"], body["resets_at"]), (True, "2100-01-01T00:00:00+00:00"))
+
+
 class LocalBackend(RouterCase):
     """The real run_local on the F-017 core, with a fake Ollama."""
 

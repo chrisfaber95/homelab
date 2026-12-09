@@ -63,7 +63,7 @@ const overview = {
     { name: "llm-helper", address: "127.0.0.1:8017", note: "OpenAI API" },
   ],
   forge_link: "http://homelab:8120",
-  switches: { discord: true, discord_approvals: false, discord_on: true, kitt: true, kitt_voice: true, kitt_voice_approve: false, kitt_speaks: true, kitt_may: ["chat", "agents"] },
+  switches: { discord: true, discord_approvals: false, discord_on: true, kitt: true, kitt_voice: true, kitt_voice_approve: false, kitt_speaks: true, kitt_acts: false, kitt_may: ["chat", "agents"] },
   usage: {
     days: ["2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"],
     llm: [4, 9, 2, 14, 7, 3, 6], claude_jobs: [1, 0, 2, 3, 1, 4, 2], inbox: [2, 5, 1, 6, 3, 8, 4], cap: 5,
@@ -111,6 +111,14 @@ export const API: Record<string, unknown> = {
     areas: [{ area: "Office", items: [{ id: "light.desk", name: "Desk", kind: "light", shown: true, card: true }] }],
     clients: { kitt: { switch: true, home_control: true }, homelab: { switch: true, home_control: true },
       discord: { switch: false, home_control: false } },
+  },
+  "/api/own": {
+    switch: false, enabled: false, presence_entities: ["person.chris"], setup_done: true, dark: { mode: "sunset", time: "20:00" },
+    usage_limit: { reached: false, resets_at: null, since: null, known: true }, may_start_tasks: true,
+  },
+  "/api/own/candidates": {
+    reachable: true,
+    entities: [{ id: "person.chris", name: "Chris", kind: "person", state: "home" }],
   },
   "/api/jobs-page": {
     claude_runs_today: 2, claude_cap: 5, timezone: "Europe/Amsterdam", refresh: false,

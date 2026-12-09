@@ -51,7 +51,8 @@ off until a tier is known to need it. Which jobs start on which tier is Chris's 
 
 ## Declaring a tier
 
-The caller decides; the router never classifies a prompt and does not look at the remaining allowance.
+The caller decides; the router never classifies a prompt. It does not read the allowance up front: it learns that the
+limit is reached from a refusal (see "Usage limit").
 
 - `easy`: short, tolerant jobs a local 8B model does well: summaries, labelling, extracting fields, rewriting.
 - `hard`: jobs where a worse answer matters: reasoning over many facts, code, anything written for Chris to rely on.
@@ -92,6 +93,7 @@ POST /v1/route   {"caller": "nightly-digest", "tier": "easy", "prompt": "...",
 POST /v1/feedback {"request_id": "3f9a1c0b2d4e", "note": "optional, up to 1000 characters"}
   200 {"ts", "request_id", "caller", "tier", "backend", "note"}   404 unknown_request, 400 no_answer
 GET /v1/tiers     GET /v1/usage?days=7     GET /usage?days=7 (HTML page)     GET /health
+GET /v1/limit[?check=1]   200 {"reached", "resets_at", "since", "source"}   (see "Usage limit")
 ```
 
 Every response, success or error, carries the request id (`request_id` in the body, header `X-Request-Id`), also
@@ -153,10 +155,33 @@ changes nothing. A failed request has no answer and is refused (`no_answer`). Th
 and backend and lists the latest 20 with their request ids, so a pattern of local misses shows up in the tier table.
 Requests logged before request ids existed have none and cannot be marked.
 
+## Usage limit (H-036)
+
+Kitt must stop starting tasks by itself when Chris's own Claude subscription limit is reached, so the router tells it.
+The `claude` CLI reports no remaining allowance, so the router learns it from the CLI's own refusal and keeps it in
+the table `claude_limit` of `router.db` (one row, survives a restart; the `requests` log stays append-only).
+
+- **Detection.** A `claude` run that fails (non-zero exit, `is_error`, or a rejected rate-limit event) with a text such
+  as `usage limit reached|<epoch>`, `You've hit your limit` or `... resets 3pm (Europe/Amsterdam)` marks the limit as
+  reached. The request fails with HTTP 429, `error.code` `claude_limit`, and is logged `failed` as before. A different
+  error (`rate limited`, a crash) or an answer that merely mentions a limit does not mark anything.
+- **Reset time.** Taken from the message: an epoch, or a clock time in the zone the message names (else the router's
+  local zone), the next time it occurs. `resets_at` is `null` when the message gives none.
+- **End of the mark.** At `resets_at`; without one after `claude.limit_hold_minutes` in `config/router.json`
+  (default 60); and at the next Claude answer, whichever comes first. A mark that ended reads as not reached.
+- **`GET /v1/limit`** gives `{"reached": false, "resets_at": null, "since": null, "source": "cli"}` or the marked state.
+  It costs nothing. `?check=1` makes the router run one tiny `claude -p` call to find out when nobody has asked
+  Claude lately, at most every 5 minutes (that call records or clears the mark like any other).
+- **Only the subscription.** The CLI runs without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, as everywhere in the
+  router; the check uses the same function. Kitt's door passes the status on (`docs/kitt.md`, "Acts on its own").
+- **What it does not see.** Runs that do not go through the router (inbox tasks, kitt's lookup run) do not update the
+  mark, so it can lag behind: use `?check=1` when the answer matters.
+
 ## Tests
 
 `python3 -m unittest discover -s tests` (part of `scripts/ci.sh`): `tests/test_llm_router.py` uses fake backends,
-a fake `claude` script and a fake Ollama; nothing real is called.
+a fake `claude` script and a fake Ollama; nothing real is called. The class `UsageLimit` there covers the limit
+messages, the reset times, the end of the mark, `/v1/limit` and the check without an API key.
 
 ## Install and check
 

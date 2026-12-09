@@ -7,6 +7,7 @@ import { clockTime, dayLabel, dayTime, elapsed, minutesText } from "../format";
 import { LogView } from "../log";
 import { subscribe } from "../stream";
 import { homeCard, showHome } from "./home";
+import { ownActions } from "./own";
 import { voicePicker } from "./voice";
 
 type Overview = components["schemas"]["Overview"];
@@ -43,7 +44,7 @@ export async function renderOverview(main: HTMLElement): Promise<void> {
           ...changes(d.changes, tz))),
       el("div", {},
         section("sec-services", [el("h2", { text: "Services" }), note("only over Tailscale")], ...services(d.services)),
-        forge(d.forge_link), homeCard(d.services.find((x) => x.name === "Home Assistant" && /^https?:\/\//.test(x.address))?.address), discord(d.switches, csrf), kitt(d.switches, csrf), kittVoice(d.switches, csrf),
+        forge(d.forge_link), homeCard(d.services.find((x) => x.name === "Home Assistant" && /^https?:\/\//.test(x.address))?.address), discord(d.switches, csrf), kitt(d.switches, csrf), ownActions(d.switches.kitt_acts, csrf), kittVoice(d.switches, csrf),
         section("sec-week", [el("h2", { text: "This week" }), note("the last 7 days")], ...usage(d.usage)),
         el("section", { class: "sec-health" }, el("h2", { text: "Health" }), ...health(d.health, tz)))));
   live.start(hero);

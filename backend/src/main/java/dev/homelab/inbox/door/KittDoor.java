@@ -232,6 +232,13 @@ public class KittDoor {
         this.announcer = a;
     }
 
+    /** Set by the wiring of kitt's own actions (H-036): kitt reads the switch, the setup and the usage limit, and writes the setup. */
+    private volatile dev.homelab.inbox.own.OwnService own;
+
+    public void attachOwn(dev.homelab.inbox.own.OwnService o) {
+        this.own = o;
+    }
+
     KittStreams streams() {
         return streams;
     }
@@ -671,6 +678,12 @@ public class KittDoor {
                 return a;
             }
         }
+        if (own != null && path.startsWith("/api/own")) {
+            Result o = ownRoute(path, query, body, get, post);
+            if (o != null) {
+                return o;
+            }
+        }
         if (path.equals("/api/jobs") && get) {
             return jobsList();
         }
@@ -683,6 +696,40 @@ public class KittDoor {
         }
         if (home != null && path.startsWith("/api/home/")) {
             return homeRoute(path, get, post, body);
+        }
+        return null;
+    }
+
+    // --- kitt's own actions (H-036) ------------------------------------------------------------------------------------
+
+    /**
+     * {@code GET /api/own} (the switch "Kitt acts on its own", the setup, the usage-limit status), {@code GET /api/own/limit}
+     * ({@code ?check=1} lets the router spend one tiny Claude call to find out) and {@code POST /api/own/setup} (presence
+     * entities and what "after dark" means). The switch is read live on every call. It cannot be set here: only the homelab
+     * page turns it on, and a body that tries is refused.
+     */
+    private Result ownRoute(String path, Map<String, String> query, JsonNode body, boolean get, boolean post) {
+        if (path.equals("/api/own") && get) {
+            Result r = need("read");
+            return r != null ? r : new Result(200, own.state());
+        }
+        if (path.equals("/api/own/limit") && get) {
+            Result r = need("read");
+            return r != null ? r : new Result(200, own.limit("1".equals(query.get("check"))));
+        }
+        if (path.equals("/api/own/setup") && post) {
+            Result r = need("write");
+            if (r != null) {
+                return r;
+            }
+            if (body.has("enabled") || body.has("switch")) {
+                return Result.error(403, "the switch \"Kitt acts on its own\" is turned on and off on the homelab page only");
+            }
+            try {
+                return new Result(200, own.apply(body));
+            } catch (dev.homelab.inbox.own.OwnSettings.Invalid e) {
+                return Result.error(400, e.getMessage());
+            }
         }
         return null;
     }

@@ -10,6 +10,7 @@ escalate to the other backend. Every request is logged to an append-only SQLite 
   GET  /v1/tiers     the tier table
   POST /v1/feedback  {"request_id", "note"?}   thumbs-down on a logged answer
   GET  /v1/usage?days=7
+  GET  /v1/limit[?check=1]                     is Chris's own Claude usage limit reached, and when does it reset
   GET  /usage?days=7                           the same as a page (tailnet only, like the rest)
   GET  /health
 
@@ -26,6 +27,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from html import escape
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -141,6 +143,128 @@ def add_feedback(request_id, note=None):
         row = conn.execute("SELECT ts, request_id, caller, tier, backend, note FROM feedback WHERE request_id = ?",
                            (request_id,)).fetchone()
     return dict(zip(("ts", "request_id", "caller", "tier", "backend", "note"), row))
+
+
+# --- Claude usage limit (H-036)
+# The claude CLI reports no remaining allowance, so the router learns it from the CLI's own refusal: a run that
+# fails with "usage limit reached" (plain text, `...limit reached|<epoch>`, or a rejected rate-limit event) marks
+# the limit as reached, with the reset time when the message gives one. The mark ends at the reset time, or after
+# `claude.limit_hold_minutes` (default 60) when the reset is unknown, or at the next Claude answer. Only the
+# subscription is asked; no API key is involved anywhere.
+
+LIMIT_HOLD_MINUTES = 60
+PROBE_MIN_SECONDS = 300
+LIMIT_WORDS = re.compile(r"usage limit|hit your limit|limit reached|reached your .*limit|out of .*usage", re.I)
+RESET_EPOCH = re.compile(r"limit reached\s*\|\s*(\d{9,11})", re.I)
+RESET_CLOCK = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([A-Za-z_/+-]+)\))?", re.I)
+_last_probe = {"at": 0.0}
+
+
+def _limit_table(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS claude_limit (
+        id INTEGER PRIMARY KEY CHECK (id = 1), reached_at TEXT NOT NULL, resets_at TEXT, message TEXT)""")
+
+
+def parse_limit(text, now=None):
+    """(reached, resets_at as aware datetime or None) for a CLI error text or the events of a failed run."""
+    now = now or datetime.now(timezone.utc)
+    if not isinstance(text, str) or not LIMIT_WORDS.search(text):
+        return False, None
+    m = RESET_EPOCH.search(text)
+    if m:
+        return True, datetime.fromtimestamp(int(m.group(1)), timezone.utc)
+    m = RESET_CLOCK.search(text)
+    if m:
+        hour, minute, ampm, zone = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower(), m.group(4)
+        if ampm == "pm" and hour < 12:
+            hour += 12
+        elif ampm == "am" and hour == 12:
+            hour = 0
+        try:
+            tz = ZoneInfo(zone) if zone else now.astimezone().tzinfo
+            local = now.astimezone(tz)
+            at = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if at <= local:
+                at += timedelta(days=1)
+            return True, at.astimezone(timezone.utc)
+        except (ValueError, OSError, KeyError):
+            pass
+    return True, None
+
+
+def limit_text(stdout, stderr="", failed=True):
+    """The text of a failed claude run that may say the limit is reached ('' when the run shows no error)."""
+    parts = [stderr or ""] if failed else []
+    try:
+        data = json.loads(stdout)
+    except ValueError:
+        if failed:
+            parts.append(stdout or "")
+    else:
+        events = data if isinstance(data, list) else [data]
+        for e in events:
+            if not isinstance(e, dict):
+                continue
+            info = e.get("rate_limit_info")
+            if isinstance(info, dict) and info.get("status") == "rejected":
+                parts.append(f"usage limit reached|{int(info['resetsAt'])}" if str(info.get("resetsAt", "")).isdigit()
+                             else "usage limit reached")
+            if e.get("is_error") and isinstance(e.get("result"), str):
+                parts.append(e["result"])
+    return "\n".join(p for p in parts if p)
+
+
+def note_limit(text, now=None):
+    """Record that a failed run hit the limit; returns whether it did."""
+    now = now or datetime.now(timezone.utc)
+    reached, resets = parse_limit(text, now)
+    if reached:
+        with _db_lock, db() as conn:
+            _limit_table(conn)
+            conn.execute("INSERT OR REPLACE INTO claude_limit (id, reached_at, resets_at, message) VALUES (1,?,?,?)",
+                         (now.isoformat(timespec="seconds"), resets.isoformat(timespec="seconds") if resets else None,
+                          text.strip()[:300]))
+    return reached
+
+
+def clear_limit():
+    with _db_lock, db() as conn:
+        _limit_table(conn)
+        conn.execute("DELETE FROM claude_limit")
+
+
+def limit_status(now=None):
+    """{"reached": bool, "resets_at": iso or None, "since": iso or None, "source": "cli"}; expired marks read as not reached."""
+    now = now or datetime.now(timezone.utc)
+    with _db_lock, db() as conn:
+        _limit_table(conn)
+        row = conn.execute("SELECT reached_at, resets_at FROM claude_limit WHERE id = 1").fetchone()
+    status = {"reached": False, "resets_at": None, "since": None, "source": "cli"}
+    if not row:
+        return status
+    since = datetime.fromisoformat(row[0])
+    if row[1]:
+        until = datetime.fromisoformat(row[1])
+    else:
+        try:
+            hold = float(load_tiers()["claude"].get("limit_hold_minutes", LIMIT_HOLD_MINUTES))
+        except (OSError, ValueError):
+            hold = LIMIT_HOLD_MINUTES
+        until = since + timedelta(minutes=hold)
+    if now < until:
+        status |= {"reached": True, "resets_at": row[1], "since": row[0]}
+    return status
+
+
+def check_limit():
+    """The status after one tiny Claude call, at most every PROBE_MIN_SECONDS; the call itself records or clears the mark."""
+    if time.monotonic() - _last_probe["at"] >= PROBE_MIN_SECONDS or not _last_probe["at"]:
+        _last_probe["at"] = time.monotonic()
+        try:
+            BACKENDS["claude"]({"prompt": "Reply with the single word: ok"}, 60)
+        except jobs.JobError:
+            pass  # a limit is recorded by run_claude; any other failure leaves the mark as it was
+    return limit_status()
 
 
 def usage(days):
@@ -291,10 +415,17 @@ def run_claude(req, timeout):
             raise jobs.JobError(504, f"De job duurde langer dan {timeout:.0f} s (timeout).", "timeout")
         except OSError as e:
             raise jobs.JobError(503, f"claude is niet te starten: {e}", "claude_unavailable")
+    failed_text = limit_text(out.stdout, out.stderr, out.returncode != 0)
+    if failed_text and note_limit(failed_text):
+        raise jobs.JobError(429, f"Chris's Claude usage limit is reached: {failed_text.strip()[:200]}", "claude_limit")
     if out.returncode != 0:
         raise jobs.JobError(502, f"claude stopte met code {out.returncode}: {(out.stderr or out.stdout)[:300]}",
                             "claude_error")
     text, pt, ct = parse_claude_output(out.stdout)
+    try:
+        clear_limit()  # an answer means the allowance is back
+    except sqlite3.Error as e:
+        sys.stderr.write(f"limit wissen mislukt: {e}\n")
     if schema:
         try:
             value = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip()))
@@ -448,6 +579,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, usage_page(days), "text/html; charset=utf-8")
             else:
                 self.send_json(200, usage(days))
+        elif path == "/v1/limit":
+            params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+            self.send_json(200, check_limit() if params.get("check") == "1" else limit_status())
         elif path == "/health":
             try:
                 self.send_json(200, {"ok": True, "tiers": list(load_tiers()["tiers"])})

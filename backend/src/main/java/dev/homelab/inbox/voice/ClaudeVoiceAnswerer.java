@@ -1,6 +1,9 @@
 package dev.homelab.inbox.voice;
 
 import dev.homelab.inbox.announce.Persona;
+import dev.homelab.inbox.conversation.ConversationSessions;
+import dev.homelab.inbox.conversation.ConversationSessions.LookupSession;
+import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.door.ChatActions;
@@ -57,6 +60,8 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private final Search search;
     private final AtomicInteger next = new AtomicInteger();
     private final java.util.function.BooleanSupplier mayAct;
+    /** The continued conversation (H-037); null gives every question a fresh ask, as before. */
+    private final ConversationSessions sessions;
 
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search) {
         this(claude, health, chat, search, () -> "en");
@@ -70,6 +75,16 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     /** {@code mayAct}: the switch "Kitt's lookup may act" ({@code kitt_assist_acts}), read per lookup; off gives the run read-only tools. */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
                                java.util.function.BooleanSupplier mayAct) {
+        this(claude, health, chat, search, language, mayAct, null);
+    }
+
+    /**
+     * {@code sessions}: the box's one shared conversation. The quick answer gets every message of it so far, from kitt and
+     * Discord, and the lookup run resumes the conversation's own Claude session (docs/conversation.md).
+     */
+    public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
+                               java.util.function.BooleanSupplier mayAct, ConversationSessions sessions) {
+        this.sessions = sessions;
         this.mayAct = mayAct;
         this.language = language;
         this.claude = claude;
@@ -94,7 +109,10 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      */
     public String answer(String transcript, Runnable lookingUp, boolean spoken) {
         String notes = notes(transcript);
-        String prompt = "Chris asked: " + transcript + "\n\nBox notes:\n" + notes;
+        String earlier = sessions == null ? "" : transcript(talk(0), transcript);
+        String prompt = (earlier.isEmpty() ? "" : "Conversation so far (every message since it started, from kitt and Discord;"
+                + " Chris's question below may only make sense with it):\n" + earlier + "\n")
+                + "Chris asked: " + transcript + "\n\nBox notes:\n" + notes;
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         RouteAnswer a;
         try {
@@ -121,10 +139,10 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             LOG.warn("kitt lookup {}: the progress note failed: {}", id, e.toString());
         }
         boolean act = mayAct.getAsBoolean();
-        String prompt = assistPrompt(transcript, notes, spoken, act);
         RouteAnswer r;
         try {
-            r = claude.assist(id, prompt, act);
+            r = sessions == null ? claude.assist(id, assistPrompt(transcript, notes, spoken, act), act)
+                    : assistInSession(id, transcript, notes, spoken, act);
         } catch (RuntimeException e) {
             LOG.warn("kitt lookup {}: the run failed: {}", id, e.toString());
             return "I tried to look that up, but the lookup failed: " + e.getMessage();
@@ -140,8 +158,49 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         return dev.homelab.inbox.conversation.ConversationStore.scrub(r.text().strip());
     }
 
+    /**
+     * The lookup run in the conversation's Claude session: the first lookup of a conversation starts it and is told the
+     * conversation so far, every later one resumes it and is told what was said since the last. A session that is gone
+     * is replaced once, started again from the whole conversation.
+     */
+    private RouteAnswer assistInSession(long id, String transcript, String notes, boolean spoken, boolean act) {
+        LookupSession s = sessions.lookupSession();
+        long told = sessions.lastId();
+        RouteAnswer r = claude.assist(id, assistPrompt(transcript, notes, spoken, act, s), act, s.session(), s.resume());
+        if (s.resume() && r != null && r.error() && lost(r)) {
+            LOG.warn("kitt lookup {}: the Claude session {} could not be resumed, starting a new one", id, s.session());
+            s = sessions.lookupLost(s.session());
+            r = claude.assist(id, assistPrompt(transcript, notes, spoken, act, s), act, s.session(), false);
+        }
+        if (r != null && !r.error()) {
+            sessions.lookupDone(s.session(), told);
+        }
+        return r;
+    }
+
+    /** The conversation's messages after entry {@code since}; none when the store cannot be read (the question is answered without them). */
+    private List<Map<String, Object>> talk(long since) {
+        try {
+            return sessions.talkSince(since);
+        } catch (RuntimeException e) {
+            LOG.warn("kitt: the conversation so far could not be read: {}", e.toString());
+            return List.of();
+        }
+    }
+
+    private static boolean lost(RouteAnswer r) {
+        String said = (r.stderr() == null ? "" : r.stderr()) + " " + (r.text() == null ? "" : r.text());
+        return said.contains("No conversation found");
+    }
+
     /** What the lookup run gets: the question, how to answer, and the notes the quick answer already had. */
     String assistPrompt(String transcript, String notes, boolean spoken, boolean act) {
+        return assistPrompt(transcript, notes, spoken, act, null);
+    }
+
+    /** With a session: the messages it has not seen yet go first (all of them in a new session), then the question. */
+    String assistPrompt(String transcript, String notes, boolean spoken, boolean act, LookupSession session) {
+        String earlier = session == null ? "" : transcript(talk(session.seen()), transcript);
         String lang;
         try {
             lang = language.get();
@@ -153,7 +212,31 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
                           : "Your answer is shown in kitt's chat: short, plain text; a short list or a link is fine.\n")
                 + (act ? "You may act (the switch \"Kitt's lookup may act\" is on).\n"
                        : "Acting is switched off (\"Kitt's lookup may act\" is off): only look things up; say what you would do instead.\n")
+                + (earlier.isEmpty() ? "" : (session.resume()
+                        ? "\nWhat was said since your last lookup in this conversation (you know the rest):\n"
+                        : "\nThe conversation so far (every message since it started, from kitt and Discord):\n") + earlier)
                 + "\nChris asked: " + transcript + "\n\nBox notes (what the quick answer had):\n" + notes;
+    }
+
+    /**
+     * The messages as lines, oldest first and none cut, without the question being asked now (the last entry when it
+     * is Chris's and says the same). Empty when nothing was said before it.
+     */
+    static String transcript(List<Map<String, Object>> entries, String asking) {
+        List<Map<String, Object>> said = new ArrayList<>(entries);
+        if (!said.isEmpty()) {
+            Map<String, Object> last = said.get(said.size() - 1);
+            if ("chris".equals(last.get("author"))
+                    && ConversationStore.scrub(asking).strip().equals(String.valueOf(last.get("text")).strip())) {
+                said.remove(said.size() - 1);
+            }
+        }
+        StringBuilder b = new StringBuilder();
+        for (Map<String, Object> e : said) {
+            String who = "chris".equals(e.get("author")) ? "Chris (" + e.get("client") + ")" : "Kitt";
+            b.append(who).append(": ").append(String.valueOf(e.get("text")).strip()).append('\n');
+        }
+        return b.toString();
     }
 
     private static String firstLine(String s) {

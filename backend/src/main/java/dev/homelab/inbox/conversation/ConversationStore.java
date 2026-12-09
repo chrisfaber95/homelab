@@ -65,6 +65,17 @@ public class ConversationStore {
 
     private dev.homelab.inbox.push.ChangeBus changes = dev.homelab.inbox.push.ChangeBus.NONE;
 
+    /** Told around every said entry (H-037): the continued conversation starts a fresh one after a quiet period. */
+    public interface MessageHook {
+        /** Before the entry is stored; {@code fromChris} is true for a message of Chris. */
+        void before(boolean fromChris);
+
+        /** After the entry is stored. */
+        void after();
+    }
+
+    private volatile MessageHook hook;
+
     public ConversationStore(ConversationDb db, Clients clients) {
         this.db = db;
         this.clients = clients;
@@ -74,6 +85,42 @@ public class ConversationStore {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void changes(dev.homelab.inbox.push.ChangeBus changes) {
         this.changes = changes;
+    }
+
+    /** Set by {@link ConversationSessions}; null leaves the conversation as one stream. */
+    void hook(MessageHook hook) {
+        this.hook = hook;
+    }
+
+    /** A saved value of the continued conversation ({@code conversation:*} keys only); null when unset. */
+    public String kv(String key) {
+        checkKey(key);
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
+            ps.setString(1, key);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+        }
+    }
+
+    public void setKv(String key, String value) {
+        checkKey(key);
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
+            ps.setString(1, key);
+            ps.setString(2, value);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+        }
+    }
+
+    private static void checkKey(String key) {
+        if (!key.startsWith("conversation:")) {
+            throw new IllegalArgumentException("not a conversation key: " + key);
+        }
     }
 
     public static String scrub(String text) {
@@ -129,6 +176,14 @@ public class ConversationStore {
         if (clean.isEmpty()) {
             throw new Invalid("the text is empty");
         }
+        MessageHook said = ConversationSessions.SAID.contains(kind) ? hook : null;
+        if (said != null) {
+            try {
+                said.before("chris".equals(author));
+            } catch (RuntimeException e) {
+                LOG.warn("conversation: the continued conversation could not be checked: {}", e.toString());
+            }
+        }
         try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO conversation (time, author, client, kind, text, link, ref) VALUES (?,?,?,?,?,?,?) RETURNING "
                         + COLUMNS)) {
@@ -145,6 +200,13 @@ public class ConversationStore {
                 entry = row(rs);
             }
             c.close();  // the row is visible to a reader before the stream is told
+            if (said != null) {
+                try {
+                    said.after();
+                } catch (RuntimeException e) {
+                    LOG.warn("conversation: the continued conversation could not note a message: {}", e.toString());
+                }
+            }
             changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.ENTRY, entry.get("id"));
             return entry;
         } catch (SQLException e) {

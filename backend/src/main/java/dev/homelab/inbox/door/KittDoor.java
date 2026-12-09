@@ -58,6 +58,7 @@ public class KittDoor {
             Set.of("question", "task", "answer", "notification", "approval_request", "approval");
     static final Pattern LOG_ID = Pattern.compile("[tr][0-9]+");
     private static final Pattern LOG_PATH = Pattern.compile("/api/logs/([^/]+)");
+    private static final Pattern CONVERSATION_PATH = Pattern.compile("/api/conversations/([0-9]{1,18})");
     private static final Pattern APPROVAL_PATH = Pattern.compile("/api/approvals/([^/]+)");
     private static final Pattern JOB_PATH = Pattern.compile("/api/jobs/([a-z0-9-]+)/(run|pause|resume)");
     private static final int MAX_BODY = 64 * 1024;
@@ -239,6 +240,13 @@ public class KittDoor {
         this.own = o;
     }
 
+    /** Set by the wiring of the continued conversation (H-037): the conversations kitt lists and the New conversation control. */
+    private volatile dev.homelab.inbox.conversation.ConversationSessions sessions;
+
+    public void attachSessions(dev.homelab.inbox.conversation.ConversationSessions s) {
+        this.sessions = s;
+    }
+
     KittStreams streams() {
         return streams;
     }
@@ -247,6 +255,13 @@ public class KittDoor {
         Result r = Result.of(200, "enabled", conversation.switchOn(CLIENT), "permissions", permissions());
         if (streams != null) {
             r.body().put("streams", streams.open());  // open event streams of kitt, for the box's own check
+        }
+        if (sessions != null) {
+            try {
+                r.body().put("conversation", sessions.current());  // id and start time of the current conversation
+            } catch (RuntimeException e) {
+                LOG.warn("kitt door: the current conversation could not be read: {}", e.toString());
+            }
         }
         if (voice != null) {
             r.body().put("voice", voice.state());  // enabled and the chosen voice: kitt hides the mic when it is off
@@ -658,6 +673,12 @@ public class KittDoor {
                 return send(str(body, "kind"), str(body, "text"));
             }
         }
+        if (sessions != null && path.startsWith("/api/conversations")) {
+            Result c = conversationsRoute(path, get, post);
+            if (c != null) {
+                return c;
+            }
+        }
         if (path.equals("/api/logs") && get) {
             return logsList();
         }
@@ -696,6 +717,35 @@ public class KittDoor {
         }
         if (home != null && path.startsWith("/api/home/")) {
             return homeRoute(path, get, post, body);
+        }
+        return null;
+    }
+
+    // --- the continued conversation (H-037) ---------------------------------------------------------------------------
+
+    /**
+     * {@code GET /api/conversations} (the current conversation with its start time, the ended ones newest first, and the
+     * idle setting), {@code GET /api/conversations/<id>} (one conversation's messages, ended or current) and
+     * {@code POST /api/conversations/new} (the New conversation control: the next message has no earlier context).
+     */
+    private Result conversationsRoute(String path, boolean get, boolean post) {
+        if (path.equals("/api/conversations") && get) {
+            Result r = need("read");
+            return r != null ? r : Result.of(200, "current", sessions.current(), "past", new ArrayList<Object>(sessions.past()),
+                    "idle_minutes", sessions.idleMinutes());
+        }
+        if (path.equals("/api/conversations/new") && post) {
+            Result r = need("write");
+            return r != null ? r : Result.of(200, "current", sessions.startNew());
+        }
+        Matcher m = CONVERSATION_PATH.matcher(path);
+        if (m.matches() && get) {
+            Result r = need("read");
+            if (r != null) {
+                return r;
+            }
+            Map<String, Object> found = sessions.conversation(Long.parseLong(m.group(1)));
+            return found == null ? Result.error(404, "no such conversation") : new Result(200, new LinkedHashMap<>(found));
         }
         return null;
     }

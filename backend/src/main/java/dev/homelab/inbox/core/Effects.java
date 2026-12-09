@@ -301,6 +301,14 @@ public final class Effects {
         default RouteAnswer assist(long id, String prompt, boolean mayAct) {
             return new RouteAnswer("", true, "no lookup run here");
         }
+
+        /**
+         * The lookup run in one Claude session per conversation (H-037): {@code session} is a UUID; with {@code resume}
+         * false the run starts that session, with true it resumes it. A fake that only knows the call above ignores it.
+         */
+        default RouteAnswer assist(long id, String prompt, boolean mayAct, String session, boolean resume) {
+            return assist(id, prompt, mayAct);
+        }
     }
 
     /** The outcome of the Claude run of a job draft ({@code jobs.make_draft}): the job file, or why there is none. */

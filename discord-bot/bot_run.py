@@ -96,6 +96,10 @@ class DiscordBot(discord.Client):
         async def status(inter: discord.Interaction):
             await run(inter, "status")
 
+        @command("new", "Start a fresh conversation (earlier messages are no longer used as context)")
+        async def new(inter: discord.Interaction):
+            await run(inter, "new")
+
         @command("jobs", "List the jobs")
         async def jobs(inter: discord.Interaction):
             await run(inter, "jobs")

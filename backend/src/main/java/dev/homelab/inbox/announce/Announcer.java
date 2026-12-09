@@ -347,6 +347,67 @@ public class Announcer {
         return target;
     }
 
+    // ---- kitt's own actions (H-036) ----
+
+    /**
+     * What kitt needs to decide how to tell Chris about an action it took on its own: the H-035 rules as they stand now.
+     */
+    public Map<String, Object> rulesNow() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("speaks_up", settings.speaksUp());
+        m.put("quiet_active", settings.quietControlActive());
+        m.put("in_quiet_hours", settings.inQuietHours());
+        m.put("spoken_today", store.spoken(settings.day()));
+        m.put("daily_cap", CAP);
+        return m;
+    }
+
+    /**
+     * Posts the message kitt wrote after acting on its own, like an announcement: {@code channel} kitt puts it on the
+     * stream (spoken only when kitt asked for it, voice is on, and the quiet control, quiet hours and the daily cap allow;
+     * the box checks them again), {@code discord} writes it to the conversation for the Discord bot. A test message
+     * (the post-deploy check) is shown on the stream only: never spoken, counted or sent to Discord. {@code offers} are
+     * kept as given ({@code id}, {@code label}); kitt answers undo and stop itself. Returns {@code id}, {@code target}, {@code spoken}.
+     */
+    public Map<String, Object> deliverOwn(Map<String, String> text, boolean wantSpoken, String channel,
+                                          List<Map<String, Object>> offers, String entry, boolean test) {
+        String lang = settings.effectiveLanguage(null);
+        String body = text.getOrDefault(lang, text.getOrDefault("en", text.values().stream().findFirst().orElse("")));
+        String target = test || channel.equals("kitt") ? "kitt" : "discord";
+        boolean spoken = !test && wantSpoken && target.equals("kitt") && voice.enabled() && !settings.quiet()
+                && store.countSpoken(settings.day(), CAP);
+        String id = "o" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("id", id);
+        a.put("at", events.now());
+        a.put("test", test);
+        a.put("own", true);
+        a.put("entry", entry);
+        a.put("language", lang);
+        a.put("kinds", Map.of());
+        a.put("events", List.of());
+        a.put("text", body);
+        a.put("remark", null);
+        a.put("needs_now", false);
+        a.put("spoken", spoken);
+        a.put("target", target);
+        a.put("offers", offers);
+        a.put("link", kittUrl + "/?announcement=" + id);
+        store.save(a);
+        if (!test) {
+            conversation.append("box", "announcer", "notification", body, a.get("link").toString(), "own:" + id + ":" + target);
+        }
+        if (target.equals("kitt")) {
+            Delivery d = new Delivery(a, spoken ? presence.speaker() : null);
+            listeners.forEach(l -> l.accept(d));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", id);
+        out.put("target", target);
+        out.put("spoken", spoken);
+        return out;
+    }
+
     // ---- reads for the stream and the routes ----
 
     /** What a (re)connecting stream starts with: the newest announcements, none of them to be spoken again. */

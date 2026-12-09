@@ -74,6 +74,10 @@ a job):
 | `POST /api/jobs/<name>/run\|pause\|resume` | `run_job` | what the Jobs tab does (pause and resume commit to the jobs branch, so the page shows them too) |
 | `GET /api/health` | read | the monitor's checks |
 | `GET /api/own` | read | kitt's own actions (H-036): `{enabled, switch, presence_entities, dark: {mode, time}, setup_done, usage_limit, may_start_tasks}`, read live |
+| `GET /api/kitt/acts-on-its-own` | read | `{enabled}`: the switch, read live (the route kitt's act loop calls; same value as `GET /api/own`) |
+| `GET /api/kitt/own-setup` | read | `{presence_entities, after_dark: {mode, time} \| null}`; `after_dark` is null until the first-time setup was saved |
+| `GET /api/announcements/state` | read | H-035's rules now: `{speaks_up, quiet_active, in_quiet_hours, spoken_today, daily_cap}` |
+| `POST /api/announcements/own` `{text: {en, nl}, spoken, channel: kitt\|discord, offers: [{id, label}], entry, test?}` | write | posts the after-the-fact message of an action kitt took on its own: `kitt` goes down the announcement stream, spoken only if asked and voice is on and quiet control, quiet hours and the daily cap allow (the box checks again); `discord` is a conversation entry the Discord bot posts. `test: true` (post-deploy check) is shown on the stream only. Answers `{id, target, spoken}`. Offers `acting-undo:<entry>` and `acting-stop:<entry>` are answered by kitt itself; Discord buttons for them are not wired in the bot |
 | `GET /api/own/limit[?check=1]` | read | the router's usage-limit status (`reached`, `resets_at`, `since`, `known`) |
 | `POST /api/own/setup` `{presence_entities?, dark_mode?, dark_time?}` | write | stores the setup values named in the body (kitt applies a better value Chris said yes to); `enabled` or `switch` in the body is refused with 403 |
 

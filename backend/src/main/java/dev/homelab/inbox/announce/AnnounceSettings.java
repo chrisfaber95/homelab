@@ -63,7 +63,12 @@ public class AnnounceSettings {
         return inQuietHours() || quietUntil().map(u -> Instant.now(clock).isBefore(u)).orElse(false);
     }
 
-    boolean inQuietHours() {
+    /** The quiet control (1h, tomorrow) is in force now, apart from the quiet hours. */
+    public boolean quietControlActive() {
+        return quietUntil().map(u -> Instant.now(clock).isBefore(u)).orElse(false);
+    }
+
+    public boolean inQuietHours() {
         LocalTime t = ZonedDateTime.now(clock.withZone(tz)).toLocalTime();
         LocalTime from = quietStart();
         LocalTime to = quietEnd();

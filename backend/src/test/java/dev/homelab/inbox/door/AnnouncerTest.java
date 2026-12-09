@@ -576,4 +576,71 @@ class AnnouncerTest {
         assertThat(f.kitt.route("POST", "/api/announcements/settings", Map.of(), none).status()).isEqualTo(403);
         assertThat(KittStreams.PATHS).containsEntry("/api/announcements/stream", "announce");
     }
+
+    // --- kitt's own actions (H-036): the routes kitt calls ------------------------------------------------------------
+
+    JsonNode json(String text) throws Exception {
+        return DoorFixture.JSON.readTree(text);
+    }
+
+    @Test
+    void theRulesNowAreReadForKitt() {
+        Result r = f.kitt.route("GET", "/api/announcements/state", Map.of(), DoorFixture.JSON.createObjectNode());
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.get("speaks_up")).isEqualTo(true);
+        assertThat(r.get("daily_cap")).isEqualTo(Announcer.CAP);
+        assertThat(r.get("spoken_today")).isEqualTo(0);
+        assertThat(r.get("quiet_active")).isEqualTo(false);
+        assertThat(settings.setQuiet("1h")).isTrue();
+        assertThat(f.kitt.route("GET", "/api/announcements/state", Map.of(), DoorFixture.JSON.createObjectNode()).get("quiet_active")).isEqualTo(true);
+    }
+
+    @Test
+    void anOwnMessageForKittGoesDownTheStreamAndIsSpokenWithinTheRules() throws Exception {
+        KittStreamsTest.Capture tab = openTab();
+        Result r = f.kitt.route("POST", "/api/announcements/own", Map.of(), json(
+                "{\"text\":{\"en\":\"I turned on the hall light.\",\"nl\":\"Ik heb het licht aangezet.\"},\"spoken\":true,"
+                        + "\"channel\":\"kitt\",\"offers\":[{\"id\":\"acting-undo:e1\",\"label\":\"Undo\"}],\"entry\":\"e1\"}"));
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.get("target")).isEqualTo("kitt");
+        assertThat(updates(tab)).hasSize(1);
+        assertThat(store.spoken(settings.day())).isEqualTo(((Boolean) r.get("spoken")) ? 1 : 0);
+        assertThat(conversationOf("own:")).hasSize(1);
+    }
+
+    @Test
+    void anOwnMessageWithQuietOnIsShownNotSpokenAndWithSpeaksUpOffItGoesToDiscord() throws Exception {
+        openTab();
+        voice.setEnabled(true);
+        settings.setQuiet("1h");
+        Result r = f.kitt.route("POST", "/api/announcements/own", Map.of(), json(
+                "{\"text\":{\"en\":\"Done.\"},\"spoken\":true,\"channel\":\"kitt\"}"));
+        assertThat(r.get("spoken")).isEqualTo(false);
+        f.store.setSwitch(AnnounceSettings.SWITCH, false);
+        Result d = f.kitt.route("POST", "/api/announcements/own", Map.of(), json(
+                "{\"text\":{\"en\":\"Done.\"},\"spoken\":true,\"channel\":\"discord\",\"entry\":\"e2\"}"));
+        assertThat(d.get("target")).isEqualTo("discord");
+        assertThat(d.get("spoken")).isEqualTo(false);
+        assertThat(conversationOf("own:").get(1).get("ref").toString()).endsWith(":discord");
+    }
+
+    @Test
+    void aTestOwnMessageIsOnlyShownOnTheStream() throws Exception {
+        KittStreamsTest.Capture tab = openTab();
+        Result r = f.kitt.route("POST", "/api/announcements/own", Map.of(), json(
+                "{\"text\":{\"en\":\"Test.\"},\"spoken\":true,\"channel\":\"discord\",\"test\":true}"));
+        assertThat(r.get("spoken")).isEqualTo(false);
+        assertThat(r.get("target")).isEqualTo("kitt");
+        assertThat(updates(tab)).hasSize(1);
+        assertThat(conversationOf("own:")).isEmpty();
+        assertThat(store.spoken(settings.day())).isZero();
+    }
+
+    @Test
+    void anOwnMessageNeedsTextAndAChannelAndWriteRights() throws Exception {
+        assertThat(f.kitt.route("POST", "/api/announcements/own", Map.of(), json("{\"text\":{\"en\":\"x\"},\"channel\":\"mail\"}")).status()).isEqualTo(400);
+        assertThat(f.kitt.route("POST", "/api/announcements/own", Map.of(), json("{\"text\":{},\"channel\":\"kitt\"}")).status()).isEqualTo(400);
+        f.setClients(KittDoorTest.clients(List.of("read")));
+        assertThat(f.kitt.route("POST", "/api/announcements/own", Map.of(), json("{\"text\":{\"en\":\"x\"},\"channel\":\"kitt\"}")).status()).isEqualTo(403);
+    }
 }

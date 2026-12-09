@@ -26,6 +26,20 @@ const note = (...kids: Child[]): HTMLElement => el("p", { class: "note" }, ...ki
 const link = (href: string, text: string): HTMLElement => el("a", { href, text });
 const when = (iso: string | null | undefined, tz: string): string => (iso ? dayTime(new Date(iso), tz) : "-");
 
+// One card of the overview, built on its own: when the backend's answer lacks what this card needs (a backend that runs
+// an older jar than this page, e.g. while its restart is postponed by scripts/27-backend.sh), only this card shows a
+// warning and the rest of the page still loads.
+export function card(title: string, cls: string, build: () => Child | Child[]): Child[] {
+  try {
+    return [build()].flat();
+  } catch (e) {
+    console.error(`overview card "${title}" could not be built`, e);
+    return [section(`${cls} card-unloaded`, [el("h2", { text: title })],
+      el("p", { class: "note st warn", role: "status",
+        text: "Not loaded yet: the backend did not send this card's data. It probably still runs an older version than this page (restart pending); reload once it has restarted." }))];
+  }
+}
+
 export async function renderOverview(main: HTMLElement): Promise<void> {
   const [d, csrf] = await Promise.all([getJson<Overview>("/api/overview"), csrfToken()]);
   const tz = d.status.timezone;
@@ -38,15 +52,21 @@ export async function renderOverview(main: HTMLElement): Promise<void> {
   main.replaceChildren(hero,
     el("div", { class: "grid" },
       el("div", {}, live.root,
-        section("sec-jobs", [el("h2", { text: "Jobs" }), note("Seven days back, 24 hours ahead. ", link("/jobs", "All jobs"))],
-          timeline(d.timeline)),
-        section("sec-changes", [el("h2", { text: "Changes on the box" }), note("the last five, via homelab-admin")],
-          ...changes(d.changes, tz))),
+        ...card("Jobs", "sec-jobs", () => section("sec-jobs", [el("h2", { text: "Jobs" }), note("Seven days back, 24 hours ahead. ", link("/jobs", "All jobs"))],
+          timeline(d.timeline))),
+        ...card("Changes on the box", "sec-changes", () => section("sec-changes", [el("h2", { text: "Changes on the box" }), note("the last five, via homelab-admin")],
+          ...changes(d.changes, tz)))),
       el("div", {},
-        section("sec-services", [el("h2", { text: "Services" }), note("only over Tailscale")], ...services(d.services)),
-        forge(d.forge_link), homeCard(d.services.find((x) => x.name === "Home Assistant" && /^https?:\/\//.test(x.address))?.address), discord(d.switches, csrf), kitt(d.switches, csrf), kittMemory(d.kitt_memory, csrf), ownActions(d.switches.kitt_acts, csrf), kittVoice(d.switches, csrf),
-        section("sec-week", [el("h2", { text: "This week" }), note("the last 7 days")], ...usage(d.usage)),
-        el("section", { class: "sec-health" }, el("h2", { text: "Health" }), ...health(d.health, tz)))));
+        ...card("Services", "sec-services", () => section("sec-services", [el("h2", { text: "Services" }), note("only over Tailscale")], ...services(d.services))),
+        ...card("Forge", "sec-forge", () => forge(d.forge_link)),
+        ...card("Home", "sec-home", () => homeCard(d.services.find((x) => x.name === "Home Assistant" && /^https?:\/\//.test(x.address))?.address)),
+        ...card("Discord", "sec-discord", () => discord(d.switches, csrf)),
+        ...card("Kitt", "sec-discord", () => kitt(d.switches, csrf)),
+        ...card("Kitt conversations", "sec-discord", () => kittMemory(d.kitt_memory, csrf)),
+        ...card("Kitt acts on its own", "sec-discord", () => ownActions(d.switches.kitt_acts, csrf)),
+        ...card("Kitt voice", "sec-discord", () => kittVoice(d.switches, csrf)),
+        ...card("This week", "sec-week", () => section("sec-week", [el("h2", { text: "This week" }), note("the last 7 days")], ...usage(d.usage))),
+        ...card("Health", "sec-health", () => el("section", { class: "sec-health" }, el("h2", { text: "Health" }), ...health(d.health, tz))))));
   live.start(hero);
   forgeControls();
 }

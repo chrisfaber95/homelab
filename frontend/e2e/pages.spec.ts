@@ -91,3 +91,25 @@ test("the Kitt voice section has both switches and at least 3 voices with a samp
   await expect.poll(() => chosen.length).toBe(1);
   expect(chosen[0]).toContain("voice=en_GB-alan-medium");
 });
+
+// A backend that runs an older jar than the page (its restart postponed by scripts/27-backend.sh while a task runs) sends
+// an overview without the newest sections. Only those cards say so; the rest of the page still loads.
+test("the overview still loads when the backend lacks a newer section, with a warning in that card", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  await mockApi(page);
+  const { kitt_memory: _dropped, ...older } = API["/api/overview"] as Record<string, unknown>;
+  await page.route("**/api/overview", (route) => route.fulfill({ json: older }));
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+
+  await page.goto("/");
+  for (const section of ["Jobs", "Services", "Health", "Kitt voice"]) {
+    await expect(page.getByRole("heading", { level: 2, name: section, exact: true }).first()).toBeVisible();
+  }
+  const unloaded = page.locator("section.card-unloaded");
+  await expect(unloaded).toHaveCount(1);
+  await expect(unloaded.getByRole("heading", { level: 2 })).toHaveText("Kitt conversations");
+  await expect(unloaded.getByRole("status")).toContainText("Not loaded yet");
+  await expect(page.getByText("Could not load the page")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

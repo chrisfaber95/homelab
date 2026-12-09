@@ -145,6 +145,33 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         return lookUp(id, transcript, notes, lookingUp, spoken);
     }
 
+    /**
+     * A short spoken version of a long answer (H-037): at most 3 sentences, in kitt's character and the picker's language,
+     * keeping the facts. Null when Claude gives none; the full answer stays on the screen either way.
+     */
+    @Override
+    public String shorten(String text) {
+        String lang;
+        try {
+            lang = language.get();
+        } catch (RuntimeException e) {
+            lang = "en";
+        }
+        String system = Persona.rules("nl".equals(lang) ? "nl" : "en")
+                + "Shorten the answer below for speaking: at most three short sentences, plain spoken text, no markdown, "
+                + "lists, links or code. Keep what matters most (names, ids, what failed). Answer with the short version "
+                + "only. The full text stays on screen, so you may end by saying the rest is on the screen.\n";
+        long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
+        try {
+            RouteAnswer a = claude.answer(id, system, text);
+            return a == null || a.error() || a.text() == null || a.text().isBlank()
+                    ? null : ConversationStore.scrub(a.text().strip());
+        } catch (RuntimeException e) {
+            LOG.warn("kitt shorten {}: the Claude call failed: {}", id, e.toString());
+            return null;
+        }
+    }
+
     private String lookUp(long id, String transcript, String notes, Runnable lookingUp, boolean spoken) {
         try {
             lookingUp.run();

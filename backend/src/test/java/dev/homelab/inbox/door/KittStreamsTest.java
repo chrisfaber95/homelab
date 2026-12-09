@@ -129,6 +129,24 @@ class KittStreamsTest {
     }
 
     @Test
+    void aTypedAnswersSpeechGoesToTheChatStreamOfItsOwnTabOnly() throws Exception {
+        Capture one = open("/api/chat/stream", Map.of("tab", "tab-1"));
+        Capture two = open("/api/chat/stream", Map.of("tab", "tab-2"));
+        Capture anon = open("/api/chat/stream", Map.of());
+
+        streams.progressTo("tab-1", Map.of("turn", 7, "stage", "audio", "typed", true));
+        streams.drain();
+
+        assertThat(one.events()).hasSize(2);
+        assertThat(one.events().get(1)).startsWith("event: voice\n").contains("\"typed\":true");
+        assertThat(two.events()).hasSize(1);
+        assertThat(anon.events()).hasSize(1);
+        streams.progressTo(null, Map.of("stage", "audio"));
+        streams.drain();
+        assertThat(one.events()).hasSize(2);
+    }
+
+    @Test
     void chatStartsWithTheRecentMessagesThenDeliversANewOneWithItsId() throws Exception {
         f.store.append("chris", "discord", "question", "first", null, null);
         Capture c = open("/api/chat/stream", Map.of());

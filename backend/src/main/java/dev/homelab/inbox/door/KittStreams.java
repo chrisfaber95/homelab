@@ -86,6 +86,8 @@ public class KittStreams {
 
     private static final class ChatSub extends Sub {
         long next;
+        /** The kitt tab that opened it ({@code ?tab=}, H-037): typed answers are spoken in that tab only. */
+        String tab;
 
         ChatSub(Out out) {
             super("chat", out);
@@ -203,6 +205,8 @@ public class KittStreams {
                     return refused(r);
                 }
                 ChatSub s = new ChatSub(out);
+                String tab = query.get("tab");
+                s.tab = tab == null || tab.isBlank() ? null : tab.strip();
                 s.next = Math.max(0, conversation.lastId() - RECENT);
                 sub = s;
             }
@@ -449,6 +453,25 @@ public class KittStreams {
     public void progress(Map<String, Object> event) {
         for (Sub s : subs) {
             if (s instanceof ChatSub chat) {
+                sender.execute(() -> {
+                    if (!chat.closed.get() && chat.ready) {
+                        event(chat, "voice", null, event);
+                    }
+                });
+            }
+        }
+    }
+
+    /**
+     * One {@code voice} event to the chat stream(s) of one kitt tab ({@code ?tab=<id>} when it opened the stream), for the
+     * spoken answer to a question typed in that tab (H-037). No other tab, and no tab without that id, gets it.
+     */
+    public void progressTo(String tab, Map<String, Object> event) {
+        if (tab == null || tab.isBlank()) {
+            return;
+        }
+        for (Sub s : subs) {
+            if (s instanceof ChatSub chat && tab.equals(chat.tab)) {
                 sender.execute(() -> {
                     if (!chat.closed.get() && chat.ready) {
                         event(chat, "voice", null, event);

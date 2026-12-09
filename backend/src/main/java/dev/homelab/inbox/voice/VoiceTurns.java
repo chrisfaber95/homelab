@@ -241,6 +241,91 @@ public class VoiceTurns {
     /** Speech made outside a turn: the number its clips are kept under, the language and voice used, and the clips. */
     public record Speech(long id, String language, String voice, List<Clip> clips) {}
 
+    // --- typed questions (H-037) -------------------------------------------------------------------------------------
+
+    /** An answer over this many sentences or words is spoken in a short version. */
+    public static final int LONG_SENTENCES = 5;
+    public static final int LONG_WORDS = 60;
+    public static final int SHORT_SENTENCES = 3;
+
+    private volatile java.util.function.BiConsumer<String, Map<String, Object>> tabProgress = (tab, e) -> { };
+    private volatile java.util.function.BooleanSupplier silenced = () -> false;
+
+    /**
+     * Wires the speech of typed answers: {@code toTab} sends one {@code voice} event to the kitt tab with that id only,
+     * {@code silenced} says whether kitt's mute switch or the quiet hours / quiet control are in force now (the same
+     * settings that silence announcements; read per answer).
+     */
+    public void attachTyped(java.util.function.BiConsumer<String, Map<String, Object>> toTab,
+                            java.util.function.BooleanSupplier silenced) {
+        this.tabProgress = toTab;
+        this.silenced = silenced;
+    }
+
+    /**
+     * The spoken part of a typed answer: the answer itself, or when it is longer than {@link #LONG_SENTENCES} sentences or
+     * {@link #LONG_WORDS} words a short version of at most {@link #SHORT_SENTENCES} sentences made by Claude in kitt's
+     * character (the answerer; its first three sentences when Claude gives nothing usable). The screen always has the full text.
+     */
+    String spokenVersion(String answer) {
+        List<String> sentences = Sentences.split(answer);
+        int words = answer.strip().isEmpty() ? 0 : answer.strip().split("\\s+").length;
+        if (sentences.size() <= LONG_SENTENCES && words <= LONG_WORDS) {
+            return answer;
+        }
+        String shorter = null;
+        try {
+            shorter = answerer.shorten(answer);
+        } catch (RuntimeException e) {
+            LOG.warn("voice: the short version could not be made: {}", e.toString());
+        }
+        if (shorter != null && !shorter.isBlank() && Sentences.split(shorter).size() <= SHORT_SENTENCES) {
+            return shorter;
+        }
+        return String.join(" ", sentences.subList(0, Math.min(SHORT_SENTENCES, sentences.size())));
+    }
+
+    /**
+     * Speaks the answer to a question typed in kitt tab {@code tab}: only with voice on, only when not silenced, and only
+     * to that tab as {@code voice} events ({@code audio} per sentence like a spoken turn's, with {@code typed: true}, then
+     * {@code done}). Nothing goes to any other tab, to Discord, or into the conversation. A failure leaves the text answer.
+     */
+    public void speakTyped(String tab, String answer) {
+        if (tab == null || tab.isBlank() || answer == null || answer.isBlank() || !settings.enabled() || silenced.getAsBoolean()) {
+            return;
+        }
+        long turn = turns.incrementAndGet();
+        try {
+            String text = spokenVersion(answer);
+            List<String> sentences = Sentences.split(text);
+            String voiceId = settings.voice(Languages.speak(text, null));
+            for (int i = 0; i < sentences.size(); i++) {
+                audio.put(turn, i, voice.speak(sentences.get(i), voiceId));
+                typedEvent(tab, turn, "audio", "index", i, "text", sentences.get(i), "url", "/api/voice/audio/" + turn + "/" + i,
+                        "last", i == sentences.size() - 1);
+            }
+            typedEvent(tab, turn, "done", "outcome", "spoken");
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("voice: a typed answer could not be spoken: {}", e.toString());
+            typedEvent(tab, turn, "speech_failed", "message", "The answer is on the screen; I could not speak it.");
+        }
+    }
+
+    private void typedEvent(String tab, long turn, String stage, Object... fields) {
+        Map<String, Object> e = new LinkedHashMap<>();
+        e.put("turn", turn);
+        e.put("stage", stage);
+        for (int i = 0; i + 1 < fields.length; i += 2) {
+            e.put((String) fields[i], fields[i + 1]);
+        }
+        e.put("typed", true);
+        try {
+            tabProgress.accept(tab, e);
+        } catch (RuntimeException ex) {
+            LOG.warn("voice: a typed-answer event was not delivered: {}", ex.toString());
+        }
+    }
+
     /** Longest text {@link #say} takes; an announcement, greeting or briefing is shorter (the briefing is under 60 s). */
     public static final int MAX_SAY = 3000;
 

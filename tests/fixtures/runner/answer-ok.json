@@ -1,0 +1,12 @@
+{
+  "action": "answer",
+  "args": [
+    "answer",
+    "r525"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "name": "answer-ok",
+  "stderr": "",
+  "stdout": "{\"type\": \"system\", \"model\": \"fake-model\"}\n{\"argv\": [\"-p\", \"--append-system-prompt\", \"system for answer\", \"--model\", \"claude-haiku-5-5\", \"--tools\", \"\", \"--output-format\", \"json\"], \"auto_memory_disabled\": false, \"cwd\": \"<tmp>/task/work/r525\", \"is_error\": false, \"result\": \"fake claude\", \"stdin\": \"prompt for answer\", \"subtype\": \"success\", \"token_set\": false, \"type\": \"result\"}\n"
+}

@@ -27,7 +27,7 @@ public class HomeIntent {
     public enum Kind {
         /** Not a home command: the caller answers from private search. */
         NOT_HOME,
-        /** The local model is unavailable: the caller says so and still answers from private search. */
+        /** The model (local or Claude) is unavailable: the caller says so and still answers from private search. */
         MODEL_DOWN,
         /** One action was tried; the reply says what was done (or why not). */
         DONE,
@@ -42,7 +42,7 @@ public class HomeIntent {
         }
     }
 
-    public static final String MODEL_DOWN_REPLY = "Home commands are off for now: the local model is not available. Nothing was changed.";
+    public static final String MODEL_DOWN_REPLY = "Home commands are off for now: the model is not available. Nothing was changed.";
 
     static final Map<String, Set<String>> ACTIONS = Map.of(
             "light", Set.of("on", "off", "brightness", "colour"),
@@ -115,7 +115,7 @@ public class HomeIntent {
         try {
             raw = model.completeJson(SYSTEM, list(items) + "\nMessage: " + text);
         } catch (IOException | RuntimeException e) {
-            LOG.warn("home intent: the local model is not available: {}", e.toString());
+            LOG.warn("home intent: the model is not available: {}", e.toString());
             return new Outcome(Kind.MODEL_DOWN, MODEL_DOWN_REPLY);
         }
         return decide(client, items, text, raw);

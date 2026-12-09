@@ -75,10 +75,24 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
 
     @Override
     public RouteAnswer route(long taskId, String system, String prompt) {
+        return route(taskId, system, prompt, false);
+    }
+
+    /** {@code runner/route.py <id> answer}: the router's call with {@code ANSWER_MODEL}. */
+    @Override
+    public RouteAnswer answer(long id, String system, String prompt) {
+        return route(id, system, prompt, true);
+    }
+
+    private RouteAnswer route(long taskId, String system, String prompt, boolean answer) {
         Path dir = share("r" + taskId);
         try {
             Share.write(dir, prompt, system);
-            Finished o = runScript("route.py", taskId, ROUTE_TIMEOUT);
+            Finished o = answer
+                    ? commands.run(Command.of("python3", "-I", runner.runnerDir().resolve("route.py").toString(),
+                            String.valueOf(taskId), "answer")
+                            .withEnv(Map.of("TASK_CMD", String.join(" ", runner.taskCmdBase()))).withTimeout(ROUTE_TIMEOUT))
+                    : runScript("route.py", taskId, ROUTE_TIMEOUT);
             if (o.timedOut()) {
                 return new RouteAnswer("", true, "the router took longer than " + ROUTE_TIMEOUT.toSeconds() + " s");
             }

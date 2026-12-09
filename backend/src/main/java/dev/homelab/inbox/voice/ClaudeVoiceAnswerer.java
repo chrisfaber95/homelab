@@ -69,7 +69,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         RouteAnswer a;
         try {
-            a = claude.route(id, system(), prompt);
+            a = claude.answer(id, system(), prompt);  // ANSWER_MODEL (Haiku): quick
         } catch (RuntimeException e) {
             LOG.warn("voice: the Claude call failed: {}", e.toString());
             return null;

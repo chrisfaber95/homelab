@@ -289,6 +289,12 @@ public final class Effects {
      * by the implementation, not by the core. */
     public interface RouteClaude {
         RouteAnswer route(long taskId, String system, String prompt);
+
+        /** The same call for kitt's quick answers and home commands, with {@code ANSWER_MODEL} (Haiku) instead of the
+         * default model ({@code homelab-inbox-task answer}). Fakes that only know {@link #route} answer with it. */
+        default RouteAnswer answer(long id, String system, String prompt) {
+            return route(id, system, prompt);
+        }
     }
 
     /** The outcome of the Claude run of a job draft ({@code jobs.make_draft}): the job file, or why there is none. */

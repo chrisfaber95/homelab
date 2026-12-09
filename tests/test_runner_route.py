@@ -62,7 +62,7 @@ class Route(unittest.TestCase):
         self.assertEqual((p.returncode, evs[-1]["exit_code"]), (99, 99))
 
     def test_bad_arguments_exit_2_without_output(self):
-        for args in ([], ["x"], ["1", "2"], ["r5"], ["1234567"]):
+        for args in ([], ["x"], ["1", "2"], ["r5"], ["1234567"], ["1", "route"], ["1", "answer", "x"]):
             p, evs = run_route(args)
             self.assertEqual((p.returncode, evs), (2, []), args)
 
@@ -75,6 +75,16 @@ class Route(unittest.TestCase):
             p, evs = run_route(["77"], task_cmd=str(script))
             self.assertEqual((Path(d) / "argv").read_text().strip(), "route r77")
         self.assertEqual(evs[-1]["text"], "ok")
+
+    def test_answer_runs_the_answer_action(self):
+        # kitt's quick calls: `answer r<id>`, so homelab-inbox-task picks ANSWER_MODEL
+        with tempfile.TemporaryDirectory() as d:
+            script = Path(d) / "cmd.sh"
+            script.write_text(f'#!/bin/sh\necho "$@" > {d}/argv\necho \'{{"is_error":false,"result":"ok"}}\'\n')
+            script.chmod(0o755)
+            p, evs = run_route(["800001", "answer"], task_cmd=str(script))
+            self.assertEqual((Path(d) / "argv").read_text().strip(), "answer r800001")
+        self.assertEqual((p.returncode, evs[-1]["text"]), (0, "ok"))
 
 
 if __name__ == "__main__":

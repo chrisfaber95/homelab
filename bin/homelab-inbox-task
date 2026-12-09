@@ -19,6 +19,7 @@
 #   route r<taak>                Claude zonder tools: een bericht over de repo's verdelen (json op stdout; prompt zoals bij draft)
 #   plan r<task>                 Claude without tools, PLAN_MODEL: split an approved brief into tasks (H-001; json on stdout)
 #   draft d<concept>             Claude zonder tools: een job-bestand opstellen uit RUNNER_HOME/share/<id>/prompt.txt (json op stdout)
+#   answer r<id>                 Claude without tools, ANSWER_MODEL: kitt's answers and home commands (like route)
 #   review v<task>               Claude without tools: check a brief task's PR diff against its criteria (H-001; json on stdout)
 set -euo pipefail
 
@@ -184,12 +185,14 @@ case $action in
     (( code == 124 )) && echo "[gestopt na ${JOB_SCRIPT_MINUTES:-10} minuten]"
     exit "$code"
     ;;
-  draft|route|plan|review)
-    # plan: the brief planner (H-001), like route but with its own model. PLAN_MODEL / REVIEW_MODEL come from
-    # config/inbox.conf, never from the caller; FALLBACK_MODEL takes over when that model is overloaded or unavailable.
+  draft|route|plan|review|answer)
+    # plan: the brief planner (H-001), like route but with its own model. PLAN_MODEL / REVIEW_MODEL / ANSWER_MODEL come
+    # from config/inbox.conf, never from the caller; FALLBACK_MODEL takes over when that model is overloaded or
+    # unavailable. answer: kitt's quick Claude calls (typed and spoken answers, home commands), ANSWER_MODEL (Haiku).
     model=""
     [[ $action == plan ]] && model=${PLAN_MODEL:-}
     [[ $action == review ]] && model=${REVIEW_MODEL:-}
+    [[ $action == answer ]] && model=${ANSWER_MODEL:-}
     models=()
     [[ -n $model ]] && models=(--model "$model")
     [[ -n $model && -n ${FALLBACK_MODEL:-} ]] && models+=(--fallback-model "$FALLBACK_MODEL")

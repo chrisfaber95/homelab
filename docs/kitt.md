@@ -253,17 +253,26 @@ Check: `homelab-deploy status` shows kitt; `https://homelab.tail4eb878.ts.net:81
 `curl http://100.85.70.34:8121/` gets no answer; a request from the LAN address or from another tailnet user gets no
 answer or a 403; `bin/homelab-exposure` passes.
 
-## Which model answers (temporary: Claude)
+## Which model answers
 
-**Temporary choice, 2026-12-08.** Kitt's typed questions that are not home commands are answered by Claude, not by the
-local model. Why: on the laptop (7th gen i7, GTX 1050 Mobile 2 GB) the local model writes the answer too slowly. This stays
-until the desktop (i7-4790K, GTX 1080 8 GB) runs the box, after the PSU is fixed and the SSD is moved.
+The switch **Kitt uses Claude** on the kitt card of the homelab page (`kitt_claude`, `switch:kitt_claude` in `kv`) chooses
+the model. It is **on by default** (2026-12-09, Chris's choice): on the laptop (7th gen i7, GTX 1050 Mobile 2 GB) the
+local model was too slow and made big mistakes. It is read on every message, so no restart is needed.
 
-- The setting is `KITT_CHAT_MODEL` in `config/inbox.conf`: `claude` (now) or `local`. Restart `homelab-inbox-backend`
-  after changing it. To go back: set `local` once the desktop is in place.
-- In `claude` mode `KittDoor.answerQuestion` uses the same answerer as voice turns (`ClaudeVoiceAnswerer`: Claude without
-  tools, given the box's status, tasks, draft briefs and the private search's result as notes). If Claude gives no answer,
-  the private search answers as it does in `local` mode.
-- Unchanged: the local model still reads every message for a home command first (`docs/conversation.md`), and the whole
-  local setup (Ollama, the router, `HOME_INTENT_*`, the search's own answer) stays installed.
-- Claude answers count against Chris's Claude usage, like voice turns.
+| | On: Claude (default) | Off: local |
+|---|---|---|
+| Reading a message for a home command (`docs/conversation.md`, "Home commands") | Claude, `ClaudeIntentModel` | Ollama, `OllamaModel` (`HOME_INTENT_*`) |
+| Answering a typed question that is not a home command | Claude, `ClaudeVoiceAnswerer` (no tools; the box's status, tasks, draft briefs and the private search's result as notes); no answer means the private search answers | the private search's own answer |
+| Spoken answers (voice turns) | Claude | Claude (there is no local voice answerer) |
+
+- The Claude model is `ANSWER_MODEL` in `config/inbox.conf` (`claude-haiku-5-5`): `homelab-inbox-task answer r<id>`,
+  started by `runner/route.py <id> answer`. The router, planner and reviewer keep their own models. `FALLBACK_MODEL`
+  applies to it too.
+- The home-command switch is box-wide: it also decides which model reads Discord's plain messages. Claude's answer goes
+  through the same validation as the local model's (only ticked items, only the fixed actions), so it cannot choose
+  anything the local model could not.
+- Measured on the box, 2026-12-09: a tiny Haiku call through `claude -p` took 1.9 to 2.3 s, the same order as a warm
+  Ollama call (1.1 to 2.1 s); with the real prompt the local model is slower (`docs/conversation.md`, "Delay").
+- Nothing of the local setup is removed: switch it off to go back, e.g. once the desktop (i7-4790K, GTX 1080 8 GB)
+  runs the box.
+- Claude calls count against Chris's Claude usage. The ids of the home-command calls are `share/r800000` and up.

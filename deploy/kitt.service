@@ -7,6 +7,11 @@
 # Home (H-019): the Home screen calls /api/home/* on that same KITT_BOX_URL and names itself with KITT_CLIENT_ID=kitt. The picked
 # list and the Home Assistant token stay on the box (homelab-inbox, docs/home.md): no token here, no new port, no state dir,
 # so wiping and redeploying this unit loses no home item.
+# Own actions (H-036): kitt keeps one JSON file, the standing permissions, confirmed rules, learned yeses and the action log
+# (KITT_STATE_FILE in StateDirectory=kitt, /var/lib/kitt; it is in the backup list, config/backup.list). Kitt reads the switch "Kitt acts
+# on its own", the presence and after-dark setup and the router's usage-limit status from the box's door (GET /api/own, client kitt) and
+# never sets the switch: no unit, script or change turns it on, only the homelab page does. Reading a typed rule uses the claude CLI
+# (KITT_CLAUDE_BIN) on Chris's own subscription, never an API key; the login is a manual step (docs/kitt.md, "Own actions on the box").
 # /etc/kitt/env (optional, no secrets) may override the variables below.
 [Unit]
 Description=kitt (homelab, H-018)
@@ -16,12 +21,16 @@ Wants=network-online.target
 [Service]
 DynamicUser=yes
 RuntimeDirectory=kitt
+StateDirectory=kitt
 WorkingDirectory=/srv/homelab/releases/kitt/current
 Environment=KITT_HOST=127.0.0.1
 Environment=KITT_PORT=8122
 Environment=KITT_BOX_URL=http://127.0.0.1:8105
 Environment=KITT_ROUTER_URL=http://127.0.0.1:8018
 Environment=KITT_CLIENT_ID=kitt
+Environment=KITT_STATE_FILE=%S/kitt/state.json
+Environment=KITT_CLAUDE_BIN=claude
+Environment=KITT_BOX_TIMEOUT_MS=10000
 Environment=NODE_ENV=production
 Environment=HOME=/run/kitt
 EnvironmentFile=-/etc/kitt/env

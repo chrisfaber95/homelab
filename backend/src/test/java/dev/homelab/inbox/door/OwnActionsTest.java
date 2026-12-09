@@ -210,4 +210,20 @@ class OwnActionsTest {
         assertThat(m.get("reached")).isEqualTo(false);
         assertThat(m.get("known")).isEqualTo(false);
     }
+
+    // --- the routes kitt's act loop calls ---------------------------------------------------------------------------
+
+    @Test
+    void kittReadsTheSwitchAndTheSetupOnTheRoutesItCalls() throws Exception {
+        assertThat(call("GET", "/api/kitt/acts-on-its-own", null).body().path("enabled").asBoolean(true)).isFalse();
+        f.store.setOwnSetting("enabled", "on");
+        assertThat(call("GET", "/api/kitt/acts-on-its-own", null).body().path("enabled").asBoolean(false)).isTrue();
+        JsonNode before = call("GET", "/api/kitt/own-setup", null).body();
+        assertThat(before.path("presence_entities")).isEmpty();
+        assertThat(before.path("after_dark").isNull()).isTrue();
+        assertThat(call("POST", "/api/own/setup", "{\"presence_entities\":[\"person.a\"],\"dark_mode\":\"sunset\"}").status()).isEqualTo(200);
+        JsonNode after = call("GET", "/api/kitt/own-setup", null).body();
+        assertThat(after.path("presence_entities").get(0).asString()).isEqualTo("person.a");
+        assertThat(after.path("after_dark").path("mode").asString()).isEqualTo("sunset");
+    }
 }

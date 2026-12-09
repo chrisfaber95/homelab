@@ -6,6 +6,10 @@
 #   3. one sample request per listed voice (GET /api/voice/voices/<id>/sample), the same way: it passes only with a 2xx status and audio/*
 #   4. (H-035) a fake event sent through the fake event feed (the backend's /internal/events/fake, with the facade secret)
 #      arrives on kitt's announcement stream (GET /api/announcements/stream, as kitt), as an announcement that names its id
+#   5. (H-036) kitt's own actions: a fake failed-build event with a test permission, sent to kitt's adapter through its test-only
+#      route (POST /v1/acting/selftest on 127.0.0.1:8122 with the gate secret), must give exactly one action, one announcement and one
+#      log entry; then the test permission is removed (DELETE) and the log shows no entry for it. The test scope works with the real
+#      "Kitt acts on its own" switch off, and the check only reads that switch (GET /api/own, as kitt) to prove it did not change.
 # Exit 0: every call passed. Exit 1: at least one failed; each line says which call and what came back. Exit 2: usage.
 # One command, so a later deploy hook (kitt's) can call it too:  homelab-voice-check [--wait SECONDS] [--json]
 #   --wait N   first wait up to N seconds for the inbox and the voice service to answer, and for the backend to run
@@ -27,13 +31,16 @@ SYSTEMCTL="${VOICE_CHECK_SYSTEMCTL:-systemctl}"
 BACKEND_URL="${VOICE_CHECK_BACKEND_URL:-http://127.0.0.1:8130}"   # the fake event feed (/internal, loopback, facade secret)
 SECRET_FILE="${VOICE_CHECK_SECRET_FILE:-/var/lib/homelab-inbox/backend-secret}"
 EVENT_WAIT="${VOICE_CHECK_EVENT_WAIT:-20}"                          # seconds for the event to arrive on the stream
+OWN="${VOICE_CHECK_OWN:-1}"                                         # 0: skip call 5 (kitt's own actions)
+OWN_URL="${VOICE_CHECK_OWN_URL:-http://127.0.0.1:8122}"             # kitt's adapter (loopback; needs the gate secret)
+GATE_SECRET_FILE="${VOICE_CHECK_GATE_SECRET_FILE:-/etc/homelab/kitt-gate-secret}"
 WAIT=0
 JSON=0
 while (( $# )); do
   case $1 in
     --wait) WAIT="${2:-}"; shift 2 || { echo "--wait needs seconds" >&2; exit 2; } ;;
     --json) JSON=1; shift ;;
-    -h|--help) sed -n 2,16p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n 2,20p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "usage: homelab-voice-check [--wait SECONDS] [--json]" >&2; exit 2 ;;
   esac
 done
@@ -181,6 +188,64 @@ else
     record event-stream 0 "POST /internal/events/fake: HTTP $CODE ${BODY:-no answer}"
   else
     record event-stream 0 "$event_call was sent but did not arrive on /api/announcements/stream within ${EVENT_WAIT}s"
+  fi
+fi
+
+# 5. kitt's own actions (H-036). Kitt's adapter has a test-only scope: POST /v1/acting/selftest {id, event} stores a test permission
+# that matches only this fake event (it works while the real switch is off and never matches a real event), feeds a failed-build
+# event through the act loop with a stand-in runner (nothing is retried), and answers {actions, announcements, log_entries}.
+# The announcement is a test one (not spoken, not counted, not sent to Discord). The check then reads the log, removes the test
+# permission and reads the log again. The adapter is on loopback and answers only with the gate secret (root reads it).
+own_json() {   # own_json <method> <path> [body]: through kitt's adapter with the gate secret on stdin, never in an argument
+  local method=$1 path=$2 data=${3:-}
+  if [[ -n $data ]]; then
+    call env -- -X "$method" -H @- -H 'Content-Type: application/json' -d "$data" "$OWN_URL$path" <<<"X-Kitt-Gate: $(<"$GATE_SECRET_FILE")"
+  else
+    call env -- -X "$method" -H @- "$OWN_URL$path" <<<"X-Kitt-Gate: $(<"$GATE_SECRET_FILE")"
+  fi
+}
+own_log_count() {   # own_log_count <id>: sets COUNT to the number of test log entries of that event, or "" when unreadable
+  COUNT=""
+  own_json GET /v1/acting/log
+  [[ $CODE == 200 ]] && COUNT=$(jq -r --arg id "$1" '[.entries[]? | select(.test == true and .event == $id)] | length' <<<"$FULL" 2>/dev/null)
+}
+if [[ $OWN != 0 ]]; then
+  own_id="own-check-$(date +%s)-$RANDOM"
+  if [[ ! -r $GATE_SECRET_FILE ]]; then
+    record own-actions 0 "cannot read the kitt gate secret $GATE_SECRET_FILE (run as root): kitt's adapter could not be called"
+  else
+    call "${prefix[@]}" -- "${kitt_hdr[@]}" "$BASE/api/own"
+    switch_before=$(jq -c '{enabled, switch}' <<<"$FULL" 2>/dev/null)
+    own_json POST /v1/acting/selftest "{\"id\":\"$own_id\",\"event\":\"build_failed\"}"
+    if [[ $CODE == 404 ]]; then
+      record own-actions 0 "POST /v1/acting/selftest: HTTP 404, this kitt has no test-only scope for its own actions (docs/kitt.md, \"Post-deploy check of own actions\")"
+    elif [[ $CODE != 200 ]]; then
+      record own-actions 0 "POST /v1/acting/selftest: HTTP $CODE $BODY"
+    else
+      for what in actions announcements log_entries; do
+        n=$(jq -r --arg w "$what" '.[$w] // "none"' <<<"$FULL" 2>/dev/null)
+        if [[ $n == 1 ]]; then record "own-$what" 1 "$own_id: exactly one ($what: 1)"; else record "own-$what" 0 "$own_id: expected exactly 1 $what, kitt reports $n: $BODY"; fi
+      done
+      own_log_count "$own_id"
+      if [[ $COUNT == 1 ]]; then record own-log 1 "GET /v1/acting/log: one test entry for $own_id"
+      else record own-log 0 "GET /v1/acting/log: ${COUNT:-unreadable (HTTP $CODE)} test entries for $own_id, expected 1"; fi
+    fi
+    # Clean up even after a failure: the test permission must not stay in kitt's store (a 404 means nothing was made).
+    own_json DELETE "/v1/acting/selftest/$own_id"
+    cleaned=$CODE
+    own_log_count "$own_id"
+    if [[ ( $cleaned == 200 || $cleaned == 404 ) && $COUNT == 0 ]]; then
+      record own-cleanup 1 "test permission for $own_id removed (DELETE: $cleaned), no test log entry left"
+    else
+      record own-cleanup 0 "DELETE /v1/acting/selftest/$own_id: HTTP $cleaned, ${COUNT:-unreadable} test log entries left"
+    fi
+    call "${prefix[@]}" -- "${kitt_hdr[@]}" "$BASE/api/own"
+    switch_after=$(jq -c '{enabled, switch}' <<<"$FULL" 2>/dev/null)
+    if [[ -n $switch_before && $switch_before == "$switch_after" ]]; then
+      record own-switch 1 "the check left \"Kitt acts on its own\" as it was: $switch_after"
+    else
+      record own-switch 0 "GET /api/own before ${switch_before:-unreadable}, after ${switch_after:-unreadable}"
+    fi
   fi
 fi
 

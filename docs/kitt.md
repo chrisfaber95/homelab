@@ -74,6 +74,10 @@ a job):
 | `POST /api/jobs/<name>/run\|pause\|resume` | `run_job` | what the Jobs tab does (pause and resume commit to the jobs branch, so the page shows them too) |
 | `GET /api/health` | read | the monitor's checks |
 | `GET /api/own` | read | kitt's own actions (H-036): `{enabled, switch, presence_entities, dark: {mode, time}, setup_done, usage_limit, may_start_tasks}`, read live |
+| `GET /api/kitt/acts-on-its-own` | read | `{enabled}`: the switch, read live (the route kitt's act loop calls; same value as `GET /api/own`) |
+| `GET /api/kitt/own-setup` | read | `{presence_entities, after_dark: {mode, time} \| null}`; `after_dark` is null until the first-time setup was saved |
+| `GET /api/announcements/state` | read | H-035's rules now: `{speaks_up, quiet_active, in_quiet_hours, spoken_today, daily_cap}` |
+| `POST /api/announcements/own` `{text: {en, nl}, spoken, channel: kitt\|discord, offers: [{id, label}], entry, test?}` | write | posts the after-the-fact message of an action kitt took on its own: `kitt` goes down the announcement stream, spoken only if asked and voice is on and quiet control, quiet hours and the daily cap allow (the box checks again); `discord` is a conversation entry the Discord bot posts. `test: true` (post-deploy check) is shown on the stream only. Answers `{id, target, spoken}`. Offers `acting-undo:<entry>` and `acting-stop:<entry>` are answered by kitt itself; Discord buttons for them are not wired in the bot |
 | `GET /api/own/limit[?check=1]` | read | the router's usage-limit status (`reached`, `resets_at`, `since`, `known`) |
 | `POST /api/own/setup` `{presence_entities?, dark_mode?, dark_time?}` | write | stores the setup values named in the body (kitt applies a better value Chris said yes to); `enabled` or `switch` in the body is refused with 403 |
 
@@ -99,6 +103,36 @@ The act loop itself lives in kitt; the box keeps the settings and the status it 
 - **The usage limit**: `usage_limit` in `GET /api/own` (and `GET /api/own/limit`) is the router's `GET /v1/limit`
   (`docs/router.md`, "Usage limit"); `may_start_tasks` is false while it is reached. When the router cannot be asked,
   `known` is false and `reached` false: kitt should treat that as unknown, not as free.
+
+### Own actions on the box: unit, env vars and the post-deploy check (H-036)
+
+`deploy/kitt.service` gained: `StateDirectory=kitt` and `KITT_STATE_FILE=%S/kitt/state.json` (the one file with permissions, rules,
+learned yeses and the action log; `/var/lib/private/kitt` in `config/backup.list`), `KITT_CLAUDE_BIN=claude` (reads a typed or spoken
+rule; Chris's own subscription, never an API key, kitt strips every `ANTHROPIC_*` and `*_API_KEY` variable) and
+`KITT_BOX_TIMEOUT_MS=10000`. `KITT_BOX_URL` and `KITT_ROUTER_URL` (the router's `GET /v1/limit`) were there already; kitt reads the
+switch, the presence and after-dark setup and the limit through the door (`GET /api/own`, client `kitt`, `docs/kitt.md` above), and no
+new port or tailnet rule is needed. **Manual step:** the claude CLI must be installed where the unit's `DynamicUser` can run it
+(`KITT_CLAUDE_BIN` in `/etc/kitt/env` can point at it) and logged in on Chris's subscription; until then rules typed to kitt are
+answered with a question back, nothing breaks.
+
+**No deploy step turns the switch on.** `own:enabled` is written only by `POST /discord/kitt_acts/on` from the homelab page; the
+unit, `scripts/` and `changes/` never mention it (`tests/test_kitt_acts_switch.py`), and the check below only reads it.
+
+**Post-deploy check of own actions.** `bin/homelab-voice-check` call 5 runs after every homelab and kitt deploy (same request file,
+`docs/voice.md`) and shows in `homelab-health` as `voice`. It calls kitt's adapter on loopback (`127.0.0.1:8122`, gate secret
+`/etc/homelab/kitt-gate-secret`, root only), through a test-only scope that works while the real switch is off:
+
+| Call | Must give |
+|---|---|
+| `POST /v1/acting/selftest {id, event: "build_failed"}` | 200 `{actions: 1, announcements: 1, log_entries: 1}`: kitt stores a test permission that matches only that fake event, runs it through the act loop with a stand-in runner (nothing is retried), and posts a test announcement (not spoken, not counted, not sent to Discord) |
+| `GET /v1/acting/log` | exactly one entry with `test: true` and `event` = the id |
+| `DELETE /v1/acting/selftest/<id>` | 200 (404 when nothing was made); afterwards the log has no test entry for the id |
+| `GET /api/own` as kitt, before and after | `enabled` and `switch` unchanged |
+
+Names in the result: `own-actions`, `own-announcements`, `own-log_entries`, `own-log`, `own-cleanup`, `own-switch`. A kitt without the
+test scope answers 404 and the check fails with that message, so a kitt deploy without it shows up. **That scope is kitt's to build**
+(`/v1/acting/selftest` does not exist in kitt yet; this repo cannot add it); until it lands the `voice` health check is FAIL on `own-actions`. `VOICE_CHECK_OWN=0` skips the call.
+Tests: `tests/test_own_check.py`.
 
 ## Permissions
 
@@ -266,7 +300,7 @@ is only the homelab page's voice list; it is not on kitt's door and does not ret
 ## After a rebuild
 
 Merge, then `18-projects.sh` installs the unit and `21-inbox.sh` the inbox (both run by `homelab-admin` after a merge,
-`# homelab-rerun`). Nothing is created by hand and nothing needs backing up. If the gate cannot bind yet (Tailscale
+`# homelab-rerun`). Nothing is created by hand; kitt's state file (`/var/lib/kitt`) is in the backup. If the gate cannot bind yet (Tailscale
 not up), the inbox logs it and tries again every 30 s.
 
 `changes/0015-kitt-https` runs `scripts/32-kitt-cert.sh` (certificate and timer; a new script has no baseline, so

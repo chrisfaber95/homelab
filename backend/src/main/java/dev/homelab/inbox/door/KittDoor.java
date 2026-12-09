@@ -678,7 +678,7 @@ public class KittDoor {
                 return a;
             }
         }
-        if (own != null && path.startsWith("/api/own")) {
+        if (own != null && (path.startsWith("/api/own") || path.startsWith("/api/kitt/"))) {
             Result o = ownRoute(path, query, body, get, post);
             if (o != null) {
                 return o;
@@ -713,6 +713,23 @@ public class KittDoor {
             Result r = need("read");
             return r != null ? r : new Result(200, own.state());
         }
+        if (path.equals("/api/kitt/acts-on-its-own") && get) {
+            Result r = need("read");
+            return r != null ? r : new Result(200, Map.of("enabled", own.settings().enabled()));
+        }
+        if (path.equals("/api/kitt/own-setup") && get) {
+            Result r = need("read");
+            if (r != null) {
+                return r;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("presence_entities", own.settings().presenceEntities());
+            Map<String, Object> dark = new LinkedHashMap<>();
+            dark.put("mode", own.settings().darkMode());
+            dark.put("time", own.settings().darkTime().toString());
+            m.put("after_dark", own.settings().setupDone() ? dark : null);
+            return new Result(200, m);
+        }
         if (path.equals("/api/own/limit") && get) {
             Result r = need("read");
             return r != null ? r : new Result(200, own.limit("1".equals(query.get("check"))));
@@ -744,6 +761,31 @@ public class KittDoor {
         if (path.equals("/api/announcements") && get) {
             Result r = need("read");
             return r != null ? r : new Result(200, announcer.snapshot());
+        }
+        if (path.equals("/api/announcements/state") && get) {
+            Result r = need("read");
+            return r != null ? r : new Result(200, announcer.rulesNow());
+        }
+        if (path.equals("/api/announcements/own") && post) {
+            Result r = need("write");
+            if (r != null) {
+                return r;
+            }
+            Map<String, String> text = new LinkedHashMap<>();
+            body.path("text").properties().forEach(e -> text.put(e.getKey(), e.getValue().asString("")));
+            String channel = str(body, "channel");
+            if (text.values().stream().allMatch(String::isBlank) || !("kitt".equals(channel) || "discord".equals(channel))) {
+                return Result.error(400, "give text {en, nl} and a channel: kitt or discord");
+            }
+            java.util.List<Map<String, Object>> offers = new java.util.ArrayList<>();
+            body.path("offers").forEach(o -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", o.path("id").asString(""));
+                m.put("label", o.path("label").asString(""));
+                offers.add(m);
+            });
+            return new Result(200, new LinkedHashMap<>(announcer.deliverOwn(text, body.path("spoken").asBoolean(false), channel,
+                    offers, str(body, "entry"), body.path("test").asBoolean(false))));
         }
         if (path.equals("/api/greeting") && get) {
             Result r = need("read");

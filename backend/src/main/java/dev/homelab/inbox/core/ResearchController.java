@@ -89,7 +89,7 @@ public class ResearchController {
     }
 
     /** A switch of the conversation store; 303 back to the page's Discord or kitt card. */
-    @PostMapping("/discord/{name:discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks|kitt_claude|kitt_assist_acts}/{state:on|off}")
+    @PostMapping("/discord/{name:discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks|kitt_claude|kitt_assist_acts|kitt_acts}/{state:on|off}")
     public ResponseEntity<String> discord(@PathVariable String name, @PathVariable String state, HttpServletRequest request) {
         if (request.getQueryString() != null) {
             return TaskController.notFoundPage();
@@ -98,6 +98,7 @@ public class ResearchController {
         switch (name) {  // kitt's voice settings are the voice:* keys of kv (H-033, VoiceSettings); the rest are switch:* keys
             case "kitt_voice" -> conversation.setVoiceSetting("enabled", on ? "on" : "off");
             case "kitt_voice_approve" -> conversation.setVoiceSetting("approve", on ? "on" : "off");
+            case "kitt_acts" -> conversation.setOwnSetting("enabled", on ? "on" : "off");  // H-036: off unless "on" is stored
             default -> conversation.setSwitch(name, on);
         }
         org.apache.commons.logging.LogFactory.getLog(ResearchController.class)

@@ -169,6 +169,16 @@ from a failed build. The build needs network access to the npm registry.
   `FRONTEND_DIST` overrides the build folder. No new `repos.conf` line, unit, `services.conf` link or port is needed:
   the homelab page already links itself.
 
+## Kitt acts on its own (H-036)
+
+A section on the homelab page (`frontend/src/pages/own.ts`, below the Kitt card) with the switch "Kitt acts on its own"
+(a form like the other switches, `POST /discord/kitt_acts/on|off`, 303 to `/#kitt`; off by default, nothing but this
+button turns it on), the usage-limit line (reached or not, and when it resets) and the first-time setup: tick the Home
+Assistant entities that mean you are home and choose what "after dark" means (after sunset, or from a set time). The page
+reads `GET /api/own` and `GET /api/own/candidates` and saves with `POST /api/own/setup` (CSRF token as for every JSON call;
+`backend/.../own/OwnController.java`). `GET /api/overview` has `switches.kitt_acts`. Kitt reads the same values through
+its door (`docs/kitt.md`, "Acts on its own: the box side"). Tests: `OwnActionsTest`, `JobControllerTest`.
+
 ## Push streams (H-031)
 
 Changing data is pushed to the page as server-sent events (`text/event-stream`), extending the pattern of the Home page

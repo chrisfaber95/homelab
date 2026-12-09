@@ -555,6 +555,16 @@ class JobControllerTest {
     }
 
     @Test
+    void kittActsOnItsOwnIsOffUntilTheHomelabPageTurnsItOn() throws Exception {
+        // H-036: no row means off; only this route stores "on"
+        assertThat(scalar("SELECT count(*) FROM kv WHERE key = 'own:enabled'")).isEqualTo("0");
+        assertRedirect(post("/discord/kitt_acts/on", ""), "/#kitt");
+        assertThat(scalar("SELECT value FROM kv WHERE key = 'own:enabled'")).isEqualTo("on");
+        assertRedirect(post("/discord/kitt_acts/off", ""), "/#kitt");
+        assertThat(scalar("SELECT value FROM kv WHERE key = 'own:enabled'")).isEqualTo("off");
+    }
+
+    @Test
     void theDiscordSwitchesAreSetAndRedirectToTheirCard() throws Exception {
         for (String name : List.of("discord", "discord_approvals", "kitt")) {
             String card = name.equals("kitt") ? "/#kitt" : "/#discord";

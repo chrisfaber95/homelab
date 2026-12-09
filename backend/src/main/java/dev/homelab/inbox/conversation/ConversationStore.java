@@ -242,6 +242,32 @@ public class ConversationStore {
         }
     }
 
+    /**
+     * A setting of kitt's own actions (H-036) from {@code kv} ({@code own:<name>}: the switch, the presence entities,
+     * what "after dark" means), read on every call so a change needs no restart; null when unset.
+     */
+    public String ownSetting(String name) {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
+            ps.setString(1, "own:" + name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+        }
+    }
+
+    public void setOwnSetting(String name, String value) {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
+            ps.setString(1, "own:" + name);
+            ps.setString(2, value);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+        }
+    }
+
     /** The id of the newest entry, 0 when there is none. */
     public long lastId() {
         try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT COALESCE(MAX(id), 0) FROM conversation");

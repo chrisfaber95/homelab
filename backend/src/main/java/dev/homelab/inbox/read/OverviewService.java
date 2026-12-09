@@ -443,6 +443,15 @@ public class OverviewService {
     }
 
     /** A voice setting of kitt (H-033): on unless set to off, or (for {@code dflt} false) off unless set to on. */
+    /** "Kitt acts on its own" (H-036): off unless {@code on} is stored; also off when the store cannot be read. */
+    private boolean ownOn() {
+        try {
+            return "on".equals(conversation.ownSetting("enabled"));
+        } catch (ConversationDb.Unavailable e) {
+            return false;
+        }
+    }
+
     private boolean voiceOn(String name, boolean dflt) {
         try {
             String v = conversation.voiceSetting(name);
@@ -520,7 +529,7 @@ public class OverviewService {
                 "switches", map("discord", discord, "discord_approvals", switchOn("discord_approvals"),
                         "discord_on", discord, "kitt", switchOn("kitt"), "kitt_voice", voiceOn("enabled", true),
                         "kitt_voice_approve", voiceOn("approve", false), "kitt_speaks", switchOn("kitt_speaks"),
-                        "kitt_claude", switchOn("kitt_claude"), "kitt_assist_acts", switchOn("kitt_assist_acts"), "kitt_may", clientMay("kitt")),
+                        "kitt_claude", switchOn("kitt_claude"), "kitt_assist_acts", switchOn("kitt_assist_acts"), "kitt_acts", ownOn(), "kitt_may", clientMay("kitt")),
                 "usage", usage,
                 "health", map("checks", checks, "last", h.last(), "deploys", deploys, "backup", backup));
     }

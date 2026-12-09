@@ -119,7 +119,9 @@ expired or used token, 429 cap.
 ## Home commands (H-019)
 
 H-016's rule that no model classifies free text or acts on its own still holds for tasks and approvals. For the home it is
-amended (Chris's choice of 2026-11-13): the **local model** reads every plain message from kitt and Discord first.
+amended (Chris's choice of 2026-11-13): a model reads every plain message from kitt and Discord first. Which one is the
+switch "Kitt uses Claude" on the homelab page (on by default since 2026-12-09: Claude with `ANSWER_MODEL`, Haiku; off: the
+local model), see `docs/kitt.md`, "Which model answers". Below, "the model" is whichever is chosen.
 
 - **A home command** (for example "lights red", "movie scene", "lampen rood", "zet de film scene aan") is carried out
   through the home service (`docs/home.md`) with the client's own name (`kitt` or `discord`), so the picked list, the
@@ -133,13 +135,13 @@ amended (Chris's choice of 2026-11-13): the **local model** reads every plain me
   chosen one from the others (a word of its name or area); otherwise the box asks, whatever the model chose.
 - **Home control off** for the client (`home` in `config/clients.json` or its switch): the reply is "Home control is off."
   and the refused action is logged.
-- **Local model unavailable** (Ollama down or too slow, `HOME_INTENT_TIMEOUT`): the reply says "Home commands are off for
-  now: the local model is not available. Nothing was changed." and the message is still answered from the search.
+- **Model unavailable** (Claude gives no answer, or Ollama is down or too slow, `HOME_INTENT_TIMEOUT`): the reply says
+  "Home commands are off for now: the model is not available. Nothing was changed." and the message is still answered from the search.
 - With nothing ticked, or Home Assistant unreachable, there are no items to choose from: the model is not asked and the
   message goes straight to the search.
 
-**What the model may do.** Only the local model interprets (`home/HomeIntent.java`, `OllamaModel.java`: Ollama's `/api/chat`
-on loopback, `HOME_INTENT_MODEL`, default `LLM_MODEL`; not the router, so no tier table can send a message to Claude).
+**What the model may do.** The chosen model interprets (`home/HomeIntent.java`; `OllamaModel.java`: Ollama's `/api/chat`
+on loopback, `HOME_INTENT_MODEL`, default `LLM_MODEL`; or `ClaudeIntentModel.java`: Claude without tools, `ANSWER_MODEL`).
 It gets the ticked items (id, name, kind, area; sensors left out) and the message, and answers one JSON object:
 `command` (item, action, and a value or colour name), `ask` (candidate ids) or `none`. The box validates that answer
 before anything is called: the item must be a ticked one, the action one of the fixed set for its kind (light on, off,

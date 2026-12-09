@@ -89,7 +89,7 @@ public class ResearchController {
     }
 
     /** A switch of the conversation store; 303 back to the page's Discord or kitt card. */
-    @PostMapping("/discord/{name:discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks}/{state:on|off}")
+    @PostMapping("/discord/{name:discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks|kitt_claude}/{state:on|off}")
     public ResponseEntity<String> discord(@PathVariable String name, @PathVariable String state, HttpServletRequest request) {
         if (request.getQueryString() != null) {
             return TaskController.notFoundPage();

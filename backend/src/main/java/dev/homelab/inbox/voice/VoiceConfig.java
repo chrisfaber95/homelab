@@ -65,10 +65,8 @@ class VoiceConfig {
     @Bean
     VoiceDoor voiceDoor(KittDoor door, VoiceTurns turns, VoiceSettings settings, JsonMapper json,
                         dev.homelab.inbox.proxy.VoiceController catalogue, VoiceAnswerer answerer, Settings conf) {
-        // Temporary (docs/kitt.md, "Which model answers"): typed questions go to Claude until the desktop's CPU is in use.
-        if (!"local".equalsIgnoreCase(conf.conf("KITT_CHAT_MODEL", "claude").strip())) {
-            door.answerWith(answerer::answer);
-        }
+        // Typed questions go to Claude while "Kitt uses Claude" is on (docs/kitt.md, "Which model answers"); KittDoor checks.
+        door.answerWith(answerer::answer);
         return new VoiceDoor(door, turns, settings, json, catalogue);
     }
 }

@@ -2,7 +2,8 @@
 """Runner for the router's Claude call (H-025 R2, part 1): wraps `homelab-inbox-task route r<id>` and owns the parsing
 of Claude's `--output-format json` document.
 
-Usage: route.py <task id>
+Usage: route.py <task id> [answer]
+With `answer` it runs `homelab-inbox-task answer r<id>` instead: the same call with ANSWER_MODEL (kitt's quick answers).
 The prompt and system prompt are files in RUNNER_HOME/share/r<id>/ (written by the caller); nothing sensitive is in the
 arguments. stdout is NDJSON, each line with "v":1: one final {"event":"result",...} (see "Runner route.py" in
 runner/SCHEMA.md). stderr is passed through. The exit code is that of `homelab-inbox-task route`; 2 for bad arguments.
@@ -46,10 +47,11 @@ def claude_document(out):
 
 
 def main(argv):
-    if len(argv) != 1 or not re.fullmatch(r"[0-9]{1,6}", argv[0]):
-        sys.stderr.write(f"usage: {os.path.basename(sys.argv[0])} <task id>\n")
+    if len(argv) not in (1, 2) or not re.fullmatch(r"[0-9]{1,6}", argv[0]) or argv[1:] not in ([], ["answer"]):
+        sys.stderr.write(f"usage: {os.path.basename(sys.argv[0])} <task id> [answer]\n")
         return 2
-    cmd = [*shlex.split(os.environ.get("TASK_CMD", DEFAULT_TASK_CMD)), ACTION, f"{ID_PREFIX}{argv[0]}"]
+    action = argv[1] if len(argv) == 2 else ACTION
+    cmd = [*shlex.split(os.environ.get("TASK_CMD", DEFAULT_TASK_CMD)), action, f"{ID_PREFIX}{argv[0]}"]
     with tempfile.TemporaryFile(mode="w+", errors="replace") as err:
         child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
                                  errors="replace")

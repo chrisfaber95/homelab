@@ -57,7 +57,7 @@ Notes:
 
 ```
 curl -s -H "X-Inbox-Facade: $(cat /var/lib/homelab-inbox/backend-secret)" -H 'Content-Type: application/json' \
-  -d '{"kind":"deploy_failed"}' http://127.0.0.1:8130/internal/events/fake
+  -d '{"kind":"deploy_failed"}' http://127.0.0.1:8105/internal/events/fake
 ```
 
 Body: `kind` (one of the wire names above, required), `id` (optional; fixed ids test de-duplication: the second call gives

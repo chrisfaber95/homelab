@@ -53,7 +53,9 @@ Decoding webm/opus uses PyAV (installed with faster-whisper): no ffmpeg binary i
 
 ## Speech
 
-Piper (`piper-tts`), the voices in `/var/lib/homelab-voice/voices`, loaded on first use.
+Two engines, both on the CPU, both loaded on first use: Piper (`piper-tts`, the voices in `/var/lib/homelab-voice/voices`) and,
+for the English voices that say `"engine": "kokoro"` in `config/voice.json`, Kokoro-82M (H-037, below). Piper stays for Dutch and
+for any language Kokoro lacks.
 
 ```
 GET  /v1/voices                  {"default": id, "voices": [{id, name, language, description, sample_url}]}
@@ -89,6 +91,57 @@ word for word; `pim` with one slip ("voorlijst" for "voorlees"); `mls` was garbl
 sound is for Chris to judge in the picker (the voice choice is one tap).
 The first candidate, `pim`, is the Dutch default. `alex`, `mls` and the `mls_*` low voices are left out until Chris asks for them.
 
+## Kokoro-82M, a second English engine (H-037)
+
+A more natural English voice. Kokoro has no Dutch, so Piper keeps Dutch (and anything Kokoro lacks); the script refuses a Kokoro
+voice that is not English.
+
+- **How it runs:** `kokoro-onnx` (pinned in `voice/requirements.txt`, ONNX Runtime on the CPU, no torch, no GPU). The model and voices
+  file are `kokoro-v1.0.onnx` (fp32; the int8 file was no faster on this CPU) and `voices-v1.0.bin` of the GitHub release
+  `model-files-v1.0` of `thewh1teagle/kokoro-onnx` (Kokoro-82M v1.0, Apache-2.0). `tts.kokoro` in `config/voice.json` pins the release and the
+  sha256 of both files; `scripts/31-voice.sh` downloads them into `/var/lib/homelab-voice/kokoro` (root-owned) and refuses a mismatch,
+  as for the Piper voices. The model loads on the first Kokoro request and stays loaded (about 0.5 GB more memory).
+- **Voices:** `kokoro-af_heart` (Heart), `kokoro-af_bella`, `kokoro-am_michael`, `kokoro-bf_emma`, `kokoro-bm_george`, `kokoro-bm_daniel`.
+  They are listed on the homelab page's Kitt voice section next to the Piper voices, each with a sample that plays (the same
+  `/api/voice/<id>/sample` route as H-034; the description says Kokoro-82M). Add one by adding an entry with `"engine": "kokoro"` and the
+  name of a voice inside `voices-v1.0.bin` as `kokoro_voice`.
+- **Resource limits:** `tts.kokoro.threads` (2) caps the ONNX threads, and the unit has `CPUQuota=300%`, `Nice=5` and `MemoryMax=3G`, so
+  Kokoro cannot take the whole CPU from the box's other services. See the PR for `bin/homelab-health` while Kokoro speaks.
+- **Checked:** `scripts/31-voice.sh` transcribes every Kokoro sample back through the recogniser like the Piper ones;
+  `bin/homelab-voice-check` call `kokoro` needs at least one `kokoro-*` voice in the list (and no odd ids) and compares the sha256 of
+  the model and voices file on disk with `config/voice.json` (`VOICE_CHECK_KOKORO=0` skips it).
+- **Piper stays the English default.** The default is one line in `config/inbox.conf`: `VOICE_DEFAULT_EN="en_GB-alan-medium"`
+  (kitt uses it until Chris picks a voice on the page; a pick always wins). To make Kokoro the default change that line to
+  e.g. `VOICE_DEFAULT_EN="kokoro-bm_george"` and restart the backend. Do it only when **both** hold: Chris prefers Kokoro after
+  listening to the samples, and Kokoro's warm median first sound is at most 1 s slower than Piper Alan's (measure with the command below).
+- **Measured (2026-12-09).** The box is the laptop for now (i7-7700HQ, 8 threads, 24 GB, GTX 1050 not used by speech; both engines on the CPU), so the
+  voice service on the box is the one on the laptop. First sound = the time from the speak request to the end of the call that returns the first
+  sentence's audio, 10 runs per voice, condition and sentence, seconds (`bin/homelab-voice-bench tts --runs 10`, commit 70a213f plus the Kokoro work;
+  Kokoro voice `kokoro-bm_george`, 2 ONNX threads). Playback start in the browser is not included, and nothing else was started on purpose.
+
+  | voice | condition | sentence | runs | median | min | max |
+  |---|---|---|---|---|---|---|
+  | Alan | cold | short | 10 | 0.63 | 0.58 | 0.92 |
+  | Alan | cold | medium | 10 | 0.90 | 0.69 | 1.11 |
+  | Alan | cold | long first | 10 | 0.97 | 0.88 | 1.31 |
+  | Alan | warm | short | 10 | 0.08 | 0.06 | 0.09 |
+  | Alan | warm | medium | 10 | 0.21 | 0.19 | 0.30 |
+  | Alan | warm | long first | 10 | 0.34 | 0.32 | 0.38 |
+  | Kokoro | cold | short | 10 | 2.37 | 2.30 | 2.45 |
+  | Kokoro | cold | medium | 10 | 4.10 | 3.97 | 4.49 |
+  | Kokoro | cold | long first | 10 | 5.83 | 5.73 | 5.97 |
+  | Kokoro | warm | short | 10 | 0.96 | 0.94 | 1.00 |
+  | Kokoro | warm | medium | 10 | 2.70 | 2.66 | 2.80 |
+  | Kokoro | warm | long first | 10 | 4.50 | 4.42 | 4.59 |
+
+  Warm median, Kokoro minus Alan: +0.88 s (short), +2.49 s (medium), +4.16 s (long first): not within 1 s on two of three sentences, so
+  **Piper stays the default**. Memory after the warm runs: Alan 355 MB, Kokoro 869 MB. Not measured: other Kokoro voices, int8, the GPU, browser playback.
+- **Measuring:** `bin/homelab-voice-bench tts [--runs 10] [--voices en_GB-alan-medium,kokoro-bm_george] [--json FILE]` starts its own
+  throwaway voice service on a free loopback port and times one `/v1/speak` per fixed sentence (`voice/latency-sentences.json`: a short
+  one, a medium one, the first sentence of a long reply), cold (a fresh service per run, so the model load is included) and warm (after a
+  warm-up request); it prints a table of median, min and max and whether the warm median gap is within 1 s. The time ends when the first
+  sentence's audio is returned; playback start in the browser is not included. Nothing is written to a file but the optional JSON of timings.
+
 ## Install and operate
 
 `sudo bash /var/lib/homelab/repo/scripts/31-voice.sh` (first time by hand: a new script gets only a baseline from
@@ -97,7 +150,7 @@ The first candidate, `pim`, is the Dutch default. `alex`, `mls` and the `mls_*` 
 voice list, every sample played back through the recogniser (piped, no file) and that only loopback listens. It runs again
 after a merge that changes `voice/`, `config/voice.json` or the unit.
 
-Memory: about 1 GB (the unit caps it at 3 GB); the recogniser and Piper each run one request at a time and the service
+Memory: about 1 GB (the unit caps it at 3 GB; about 1.5 GB once Kokoro has been used); the recogniser and Piper each run one request at a time and the service
 runs at `Nice=5`, so it yields to the local model.
 
 ```

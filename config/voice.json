@@ -1,5 +1,5 @@
 {
-  "_comment": "Voice service (H-033), docs/voice.md. Read by voice/server.py. port: loopback only (the unit sets VOICE_HOST=127.0.0.1). stt: faster-whisper on the CPU; the model must be multilingual (no .en) so Dutch only needs another language code; default_language 'en' skips language detection (about 1.5 s faster), use 'auto' to detect. min_seconds/silence_rms/min_voiced_seconds decide 'too_short' and 'silence' before the model runs. tts: Piper voices (English and Dutch; sample_text_nl and sample_check are for the Dutch ones), files in /var/lib/homelab-voice/voices installed by scripts/31-voice.sh (sha256 of the .onnx, files at the pinned piper-voices revision).",
+  "_comment": "Voice service (H-033), docs/voice.md. Read by voice/server.py. port: loopback only (the unit sets VOICE_HOST=127.0.0.1). stt: faster-whisper on the CPU; the model must be multilingual (no .en) so Dutch only needs another language code; default_language 'en' skips language detection (about 1.5 s faster), use 'auto' to detect. min_seconds/silence_rms/min_voiced_seconds decide 'too_short' and 'silence' before the model runs. tts: Piper voices (English and Dutch; sample_text_nl and sample_check are for the Dutch ones), files in /var/lib/homelab-voice/voices installed by scripts/31-voice.sh (sha256 of the .onnx, files at the pinned piper-voices revision). Kokoro-82M (H-037): English voices only, \"engine\": \"kokoro\" on a voice entry (all others are Piper); the model and voices file come from the pinned GitHub release in tts.kokoro (sha256 checked) into /var/lib/homelab-voice/kokoro; threads caps the CPU it may use. The English default kitt uses is VOICE_DEFAULT_EN in config/inbox.conf; default_voice here is only the service's own fallback.",
   "port": 8132,
   "stt": {
     "model": "faster-whisper-small",
@@ -19,6 +19,16 @@
     "sample_check": {"en": "state of the box", "nl": "stand van de"},
     "sample_text": "Hello, I am {name}. This is how I sound when I read you the state of the box.",
     "revision": "0e65c26a78e9a841beb05f417d0240aca74d38cb",
+    "kokoro": {
+      "package": "kokoro-onnx==0.5.0",
+      "release": "model-files-v1.0",
+      "base_url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0",
+      "model_file": "kokoro-v1.0.onnx",
+      "model_sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+      "voices_file": "voices-v1.0.bin",
+      "voices_sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+      "threads": 2
+    },
     "voices": [
       {"id": "en_US-lessac-medium", "name": "Lessac", "language": "en_US", "path": "en/en_US/lessac/medium",
        "description": "American English, female, clear and even",
@@ -43,7 +53,19 @@
       {"id": "nl_NL-ronnie-medium", "name": "Ronnie", "language": "nl_NL", "path": "nl/nl_NL/ronnie/medium",
        "description": "Dutch, male, warm",
        "sha256": "c6b69203247c9ff9aaadf59ec51147fffb16bb2c2892eb92d5b75d2f9d096622",
-       "json_sha256": "bc75a8810d25fe8e12f44b70f5964913ab7ffbc253cf342d82ed8f112cc527b8"}
+       "json_sha256": "bc75a8810d25fe8e12f44b70f5964913ab7ffbc253cf342d82ed8f112cc527b8"},
+      {"id": "kokoro-af_heart", "name": "Heart (Kokoro)", "language": "en_US", "engine": "kokoro", "kokoro_voice": "af_heart",
+       "description": "American English, female, warm, Kokoro-82M"},
+      {"id": "kokoro-af_bella", "name": "Bella (Kokoro)", "language": "en_US", "engine": "kokoro", "kokoro_voice": "af_bella",
+       "description": "American English, female, expressive, Kokoro-82M"},
+      {"id": "kokoro-am_michael", "name": "Michael (Kokoro)", "language": "en_US", "engine": "kokoro", "kokoro_voice": "am_michael",
+       "description": "American English, male, steady, Kokoro-82M"},
+      {"id": "kokoro-bf_emma", "name": "Emma (Kokoro)", "language": "en_GB", "engine": "kokoro", "kokoro_voice": "bf_emma",
+       "description": "British English, female, clear, Kokoro-82M"},
+      {"id": "kokoro-bm_george", "name": "George (Kokoro)", "language": "en_GB", "engine": "kokoro", "kokoro_voice": "bm_george",
+       "description": "British English, male, measured, Kokoro-82M"},
+      {"id": "kokoro-bm_daniel", "name": "Daniel (Kokoro)", "language": "en_GB", "engine": "kokoro", "kokoro_voice": "bm_daniel",
+       "description": "British English, male, relaxed, Kokoro-82M"}
     ]
   }
 }

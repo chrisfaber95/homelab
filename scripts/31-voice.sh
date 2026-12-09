@@ -3,7 +3,8 @@
 # CPU) and text-to-speech (Piper), on the box, loopback only (127.0.0.1:8132, config/voice.json). Audio stays in memory and is
 # never written to a file; the unit has no writable path and no network beyond loopback (systemd/homelab-voice.service).
 # Creates the account homelab-voice (no login), a venv in /var/lib/homelab-voice/venv (voice/requirements.txt, exact
-# versions), downloads the Whisper model at the pinned revision and the Piper voices (English and Dutch) at the pinned revision (sha256 checked),
+# versions), downloads the Whisper model at the pinned revision, the Piper voices (English and Dutch) at the pinned revision and
+# Kokoro-82M (H-037, English only: the model and voices file of the pinned release) (all sha256 checked),
 # installs the code and the config next to the other homelab programs, starts the service and checks it: the voice list
 # answers, the samples play (each is transcribed back through the service, in a pipe: no audio file), the listener is
 # 127.0.0.1 only. Re-running keeps downloaded models and only fetches what is missing or changed.
@@ -65,10 +66,26 @@ while IFS='|' read -r id path sha jsonsha; do
     fi
   done
   echo "voice $id ok"
-done < <(cfg '"\n".join("|".join([v["id"],v["path"],v["sha256"],v["json_sha256"]]) for v in d["tts"]["voices"])')
-[[ $(cfg 'len([v for v in d["tts"]["voices"] if v["language"].startswith("en_")])') -ge 3 ]] || { echo "fewer than 3 English voices in config/voice.json" >&2; exit 1; }
+done < <(cfg '"\n".join("|".join([v["id"],v["path"],v["sha256"],v["json_sha256"]]) for v in d["tts"]["voices"] if v.get("engine","piper")=="piper")')
+[[ $(cfg 'len([v for v in d["tts"]["voices"] if v["language"].startswith("en_") and v.get("engine","piper")=="piper"])') -ge 3 ]] || { echo "fewer than 3 English voices in config/voice.json" >&2; exit 1; }
 [[ $(cfg 'len([v for v in d["tts"]["voices"] if v["language"].startswith("nl_")])') -ge 1 ]] || { echo "no Dutch (nl_NL) voice in config/voice.json" >&2; exit 1; }
 [[ $(cfg 'len([v for v in d["tts"]["voices"] if v["id"]=="en_GB-alan-medium"])') -eq 1 ]] || { echo "en_GB-alan-medium (kitt's English voice) is missing from config/voice.json" >&2; exit 1; }
+
+echo "== Kokoro-82M (English voices; release $(cfg 'd["tts"]["kokoro"]["release"]'))"
+KDIR="$STATE/kokoro"
+install -d -m 755 -o root -g root "$KDIR"
+for kind in model voices; do
+  kfile=$(cfg "d['tts']['kokoro']['${kind}_file']"); want=$(cfg "d['tts']['kokoro']['${kind}_sha256']")
+  if [[ ! -s $KDIR/$kfile ]] || [[ $(sha256sum "$KDIR/$kfile" | cut -d' ' -f1) != "$want" ]]; then
+    curl -fsSL -o "$WORK/$kfile" "$(cfg 'd["tts"]["kokoro"]["base_url"]')/$kfile"
+    [[ $(sha256sum "$WORK/$kfile" | cut -d' ' -f1) == "$want" ]] || { echo "sha256 of $kfile does not match config/voice.json" >&2; exit 1; }
+    install -m 644 -o root -g root "$WORK/$kfile" "$KDIR/$kfile"
+  fi
+  echo "kokoro $kfile ok"
+done
+"$STATE/venv/bin/python" -c 'import kokoro_onnx' || { echo "kokoro-onnx is not installed in the venv" >&2; exit 1; }
+[[ $(cfg 'len([v for v in d["tts"]["voices"] if v.get("engine")=="kokoro"])') -ge 1 ]] || { echo "no Kokoro voice in config/voice.json" >&2; exit 1; }
+[[ $(cfg 'len([v for v in d["tts"]["voices"] if v.get("engine")=="kokoro" and not v["language"].startswith("en_")])') -eq 0 ]] || { echo "Kokoro voices are English only (Dutch stays on Piper)" >&2; exit 1; }
 
 echo "== Programs and unit"
 install -d -m 755 "$DEST/voice" "$DEST/config"

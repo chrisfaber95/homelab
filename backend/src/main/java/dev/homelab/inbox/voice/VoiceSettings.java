@@ -12,7 +12,7 @@ import java.util.Map;
  * <li>{@code enabled}: voice for kitt. On unless set to {@code off}; kitt's own switch off also turns voice off.</li>
  * <li>{@code approve}: approving a brief by voice. Off unless set to {@code on}.</li>
  * <li>{@code voice:en} and {@code voice:nl} (H-035): the id of the chosen Piper voice per language, English and Dutch.
- * Unset, English is {@link #DEFAULT_EN} (Alan) and Dutch is {@link #DEFAULT_NL}; kitt uses the same voice every time.
+ * Unset, English is the configured default ({@link #DEFAULT_EN}, Alan, unless {@code VOICE_DEFAULT_EN} says otherwise) and Dutch is {@link #DEFAULT_NL}; kitt uses the same voice every time.
  * The earlier single {@code voice} key is read as the English choice until one is saved for English.</li>
  * </ul>
  */
@@ -24,9 +24,21 @@ public class VoiceSettings {
     public static final String DEFAULT_NL = "nl_NL-pim-medium";
 
     private final ConversationStore store;
+    private final String defaultEn;
 
     public VoiceSettings(ConversationStore store) {
+        this(store, DEFAULT_EN);
+    }
+
+    /** {@code defaultEn}: the English voice while none is chosen ({@code VOICE_DEFAULT_EN} in config/inbox.conf, H-037). */
+    public VoiceSettings(ConversationStore store, String defaultEn) {
         this.store = store;
+        this.defaultEn = clean(defaultEn) != null ? clean(defaultEn) : DEFAULT_EN;
+    }
+
+    /** The English voice used while none is chosen: one line in config/inbox.conf to move it between Piper and Kokoro. */
+    public String defaultEn() {
+        return defaultEn;
     }
 
     public boolean enabled() {
@@ -52,7 +64,7 @@ public class VoiceSettings {
         if (saved == null && l.equals(Languages.EN)) {
             saved = clean(store.voiceSetting("voice"));  // the choice made before there was one per language
         }
-        return saved != null ? saved : l.equals(Languages.EN) ? DEFAULT_EN : DEFAULT_NL;
+        return saved != null ? saved : l.equals(Languages.EN) ? defaultEn : DEFAULT_NL;
     }
 
     /** The English voice (what the single choice used to be). */

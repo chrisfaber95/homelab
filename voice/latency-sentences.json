@@ -1,0 +1,6 @@
+{
+  "_comment": "The fixed sentences of `homelab-voice-bench tts` (H-037): the same for every engine, so runs can be repeated and compared. 'long_first' is the first sentence of a long reply (the first sound only waits for that one).",
+  "short": "The backup finished.",
+  "medium": "The backup finished at three this morning and every service on the box is healthy.",
+  "long_first": "I looked at the build that failed overnight, and the cause is a test that waits for a port that was already taken, so I have started it again."
+}

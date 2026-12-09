@@ -1,6 +1,7 @@
 """bin/homelab-voice-check (H-034): the script is run for real against a small local HTTP server standing in for the
 inbox (the real deployed routes are only reachable on the box). Checks which call fails, the exit code, and that the
 run leaves no file behind. Run: python3 -m unittest tests.test_voice_check"""
+import hashlib
 import http.server
 import json
 import os
@@ -69,7 +70,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def good_routes():
-    voices = {"voices": [{"id": "en_US-a"}, {"id": "en_GB-b"}, {"id": "en_GB-c"}]}
+    voices = {"voices": [{"id": "en_US-a"}, {"id": "en_GB-b"}, {"id": "en_GB-c"}, {"id": "kokoro-af_heart"}]}
     routes = {
         "/api/voice/state": (200, "application/json", b'{"enabled": true, "voice": null}'),
         "/api/voice/voices": (200, "application/json", json.dumps(voices).encode()),
@@ -93,22 +94,52 @@ class VoiceCheck(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        # the pinned Kokoro files (call 3b): tiny stand-ins and a config that pins their sha256
+        self.kokoro = tempfile.TemporaryDirectory()
+        self.addCleanup(self.kokoro.cleanup)
+        kdir = Path(self.kokoro.name)
+        for name in ("model.onnx", "voices.bin"):
+            (kdir / name).write_bytes(b"stand-in " + name.encode())
+        sha = lambda n: hashlib.sha256((kdir / n).read_bytes()).hexdigest()
+        self.voice_config = kdir / "voice.json"
+        self.voice_config.write_text(json.dumps({"tts": {"kokoro": {
+            "model_file": "model.onnx", "model_sha256": sha("model.onnx"),
+            "voices_file": "voices.bin", "voices_sha256": sha("voices.bin")}}}))
 
     def run_check(self, routes, *args):
         Handler.routes = routes
         env = {**os.environ, "VOICE_CHECK_BASE": f"http://127.0.0.1:{self.server.server_port}",
                "VOICE_CHECK_OWNER": "chris@example.com",
                "VOICE_CHECK_BACKEND_URL": f"http://127.0.0.1:{self.server.server_port}",
-               "VOICE_CHECK_SECRET_FILE": str(self.secret), "VOICE_CHECK_OWN": "0", "VOICE_CHECK_EVENT_WAIT": "6", "TMPDIR": self.tmp.name, "VOICE_CHECK_TIMEOUT": "10"}
+               "VOICE_CHECK_SECRET_FILE": str(self.secret), "VOICE_CHECK_OWN": "0",
+               "VOICE_CHECK_CONFIG": str(self.voice_config), "VOICE_CHECK_KOKORO_DIR": self.kokoro.name, "VOICE_CHECK_EVENT_WAIT": "6", "TMPDIR": self.tmp.name, "VOICE_CHECK_TIMEOUT": "10"}
         before = set(os.listdir(self.tmp.name))
         p = subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=env, cwd=self.tmp.name, timeout=60)
         self.assertEqual(set(os.listdir(self.tmp.name)), before, "the check left a file behind")
         return p
 
+    def test_kokoro_pass(self):
+        p = self.run_check(good_routes())
+        self.assertRegex(p.stdout, r"PASS kokoro .*1 Kokoro voices listed")
+        self.assertIn("PASS sample:kokoro-af_heart", p.stdout)
+
+    def test_kokoro_missing_from_the_list_fails(self):
+        r = good_routes()
+        r["/api/voice/voices"] = (200, "application/json", json.dumps({"voices": [{"id": "en_US-a"}]}).encode())
+        p = self.run_check(r)
+        self.assertEqual(p.returncode, 1)
+        self.assertRegex(p.stdout, r"FAIL kokoro .*no kokoro-\* voice")
+
+    def test_kokoro_file_not_the_pinned_one_fails(self):
+        (Path(self.kokoro.name) / "model.onnx").write_bytes(b"swapped")
+        p = self.run_check(good_routes())
+        self.assertEqual(p.returncode, 1)
+        self.assertRegex(p.stdout, r"FAIL kokoro .*model.onnx")
+
     def test_all_pass(self):
         p = self.run_check(good_routes())
         self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertIn("voice check passed (6 calls)", p.stdout)
+        self.assertIn("voice check passed (8 calls)", p.stdout)
         self.assertIn(("/api/voice/state", "kitt"), Handler.seen)
 
     def test_a_fake_event_is_sent_and_seen_on_kitts_stream(self):
@@ -221,7 +252,7 @@ class VoiceCheck(unittest.TestCase):
         p = self.run_check(good_routes(), "--json")
         out = json.loads(p.stdout)
         self.assertTrue(out["ok"])
-        self.assertEqual(len(out["calls"]), 6)
+        self.assertEqual(len(out["calls"]), 8)
 
 
 if __name__ == "__main__":

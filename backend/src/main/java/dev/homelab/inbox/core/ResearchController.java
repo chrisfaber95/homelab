@@ -33,9 +33,11 @@ public class ResearchController {
     private final AgentCatalogue catalogue;
     private final Jobs jobs;
     private final ConversationStore conversation;
+    private final dev.homelab.inbox.conversation.ConversationSessions sessions;
 
     public ResearchController(TaskController tasks, JobPages pages, JobEngine engine, AgentCatalogue catalogue, Jobs jobs,
-                              ConversationStore conversation) {
+                              ConversationStore conversation, dev.homelab.inbox.conversation.ConversationSessions sessions) {
+        this.sessions = sessions;
         this.tasks = tasks;
         this.pages = pages;
         this.engine = engine;
@@ -104,6 +106,23 @@ public class ResearchController {
         org.apache.commons.logging.LogFactory.getLog(ResearchController.class)
                 .info("switch " + name + " " + state + " by " + TaskController.who(request));
         return TaskController.redirect(name.startsWith("kitt") ? "/#kitt" : "/#discord");
+    }
+
+    /** The idle period of the continued conversation (H-037), minutes, from the Kitt section; read on every message, so no restart. */
+    @PostMapping("/kitt/idle")
+    public ResponseEntity<String> idle(HttpServletRequest request) {
+        String raw = request.getParameter("minutes");
+        int minutes;
+        try {
+            minutes = Integer.parseInt(raw == null ? "" : raw.strip());
+            sessions.setIdleMinutes(minutes);
+        } catch (NumberFormatException | ConversationStore.Invalid e) {
+            return TaskController.html(400, dev.homelab.inbox.frontdoor.ErrorPage.html("error",
+                    "<p>The quiet period is a whole number of minutes, 1 or more.</p>"));
+        }
+        org.apache.commons.logging.LogFactory.getLog(ResearchController.class)
+                .info("kitt idle period " + minutes + " minutes by " + TaskController.who(request));
+        return TaskController.redirect("/#kitt");
     }
 
     @ExceptionHandler(Exception.class)

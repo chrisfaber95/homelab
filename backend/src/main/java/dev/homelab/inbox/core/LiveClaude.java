@@ -114,6 +114,12 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
      * {@code --output-format json} document on stdout. {@code ASSIST_SECONDS} (default 300) bounds the whole run.
      */
     public RouteAnswer assist(long id, String prompt, boolean mayAct) {
+        return assist(id, prompt, mayAct, null, false);
+    }
+
+    /** The same in the Claude session {@code session} of a conversation: started (resume false) or resumed. Null: a one-off run. */
+    @Override
+    public RouteAnswer assist(long id, String prompt, boolean mayAct, String session, boolean resume) {
         Duration limit = Duration.ofSeconds(conf.confInt("ASSIST_SECONDS", 300));
         String bin = runner.runnerDir().resolveSibling("bin").resolve("homelab-kitt-assist").toString();
         String cmd = conf.env("ASSIST_CMD");
@@ -122,6 +128,10 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
         List<String> args = new java.util.ArrayList<>(base);
         args.add(String.valueOf(id));
         args.add(mayAct ? "act" : "read");
+        if (session != null) {
+            args.add(session);
+            args.add(resume ? "resume" : "new");
+        }
         Finished o = commands.run(Command.of(args.toArray(String[]::new)).withStdin(prompt).withTimeout(limit));
         if (o.timedOut()) {
             return new RouteAnswer("", true, "the lookup took longer than " + limit.toSeconds() + " s");

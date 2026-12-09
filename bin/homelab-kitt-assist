@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # homelab: kitt's lookup run (docs/kitt.md, "Kitt as an assistant"). Runs as `claude`, started by the inbox backend
 # (inbox-runner) through one sudoers line (scripts/21-inbox.sh):
-#   sudo -n -u claude homelab-kitt-assist <id> act|read      the prompt on stdin, Claude's json document on stdout
+#   sudo -n -u claude homelab-kitt-assist <id> act|read [<session> new|resume]
+#                                                           the prompt on stdin, Claude's json document on stdout
+# <session> is a UUID, the Claude session of one conversation (H-037, docs/conversation.md): `new` starts it
+# (--session-id), `resume` continues it (--resume), so a follow-up lookup is answered from the earlier ones. Without it
+# the run is a one-off, as before.
 # act:  Claude Code with all its tools in auto mode (the switch "Kitt's lookup may act" is on): Bash, file edits,
 #       gh (merges included), homelab-admin, homelab-kitt-door (tasks, jobs).
 # read: only reading tools: Read/Grep/Glob and a fixed list of read-only commands.
@@ -13,10 +17,22 @@ ROOT="$(dirname "$(dirname "$(readlink -f "$0")")")"
 # shellcheck source=../config/inbox.conf
 source "$ROOT/config/inbox.conf"
 
+usage="usage: homelab-kitt-assist <id> act|read [<session-uuid> new|resume]"
 id=${1:-}
 mode=${2:-}
-[[ $id =~ ^[0-9]{1,7}$ ]] || { echo "usage: homelab-kitt-assist <id> act|read" >&2; exit 2; }
-[[ $mode == act || $mode == read ]] || { echo "usage: homelab-kitt-assist <id> act|read" >&2; exit 2; }
+session=${3:-}
+session_mode=${4:-}
+[[ $id =~ ^[0-9]{1,7}$ ]] || { echo "$usage" >&2; exit 2; }
+[[ $mode == act || $mode == read ]] || { echo "$usage" >&2; exit 2; }
+sessions=()
+if [[ -n $session || -n $session_mode ]]; then
+  [[ $session =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "$usage" >&2; exit 2; }
+  case $session_mode in
+    new) sessions=(--session-id "$session") ;;
+    resume) sessions=(--resume "$session") ;;
+    *) echo "$usage" >&2; exit 2 ;;
+  esac
+fi
 
 # sudo resets HOME and PATH; claude's Claude Code is in ~/.local/bin.
 export HOME=${KITT_ASSIST_HOME:-/home/claude}
@@ -48,4 +64,4 @@ else
 fi
 
 # The prompt arrives on stdin (it holds the box notes; as an argument a long one would hit the 128 KiB limit).
-exec claude -p --append-system-prompt "$(cat "$system")" "${models[@]}" "${tools[@]}" --output-format json
+exec claude -p --append-system-prompt "$(cat "$system")" "${models[@]}" "${sessions[@]}" "${tools[@]}" --output-format json

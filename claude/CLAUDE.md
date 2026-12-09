@@ -41,7 +41,8 @@ project, concept and decision, each claim with its source. Start at its `index.m
 - **Read-only from here.** Don't edit, add, move or commit anything in the vault from another session; only sessions
   started inside the vault (its own skills and nightly job) change it. The one exception is the global `/ingest`
   skill when Chris runs it: it writes one new note in `raw/inbox/` and `second-brain-ingest` has a vault session
-  process it. Found something worth keeping (a decision, a lasting fact)? Mention it in your final answer and offer
+  process it. The other exception is kitt's end-of-conversation summary (H-037): the homelab inbox backend writes one new
+  note per ended conversation in `raw/inbox/`, and nowhere else in the vault (no wiki page, no other folder). Found something worth keeping (a decision, a lasting fact)? Mention it in your final answer and offer
   `/ingest`; don't run it unasked.
 - No secrets in there, and don't copy any from it into code, PRs or messages.
 

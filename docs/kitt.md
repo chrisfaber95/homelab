@@ -65,6 +65,7 @@ a job):
 | Route | Needs | Does |
 |---|---|---|
 | `GET /api/clients/kitt` | | `{enabled, permissions: {chat, jobs, approvals, usage, logs}}`; all false while the switch is off |
+| `GET /api/conversations`, `GET /api/conversations/<id>`, `POST /api/conversations/new` | read / read / write | the continued conversations (H-037, `docs/conversation.md`, "Continued conversations"): the current one with its start time, the ended ones and their messages, and the New conversation control |
 | `GET /api/conversation?after=` | read | entries as kitt shows them (`message` from Chris becomes `question`, or `task` when it started a task or job; the inbox itself and ntfy show as `box`) |
 | `POST /api/conversation` `{kind, text}` | `ask` / `start_task` | a question is stored; the local model first reads it for a home command (`docs/conversation.md`, "Home commands"), and if it is one the reply is the answer, else the private search answers (the answer is an entry too, `client` kitt); a task is queued by `chat.start_task` on repo `auto`, like Discord's button, with source `kitt` and the daily cap |
 | `GET /api/logs`, `GET /api/logs/<id>?from=` | read | recent tasks and job runs; the log of one (`t<task>`, `r<run>`) from a position |
@@ -297,6 +298,17 @@ account`. The same check guards the voice list and samples (`GET /api/voice/voic
 exist so the deployed voice check reaches them as kitt's account; the front door gets no loopback exemption. `GET /api/voice`
 is only the homelab page's voice list; it is not on kitt's door and does not return the voice state.
 
+## Can it write to the second brain's inbox? (H-037)
+
+Checked on 2026-12-09: `/srv/obsidian/second-brain/raw/inbox` is `drwxrwsr-x claude:obsidian`; the backend runs as
+`inbox-runner`, which is not in group `obsidian` (members: `chris`, `claude`), and its unit has `ProtectSystem=strict` with
+`ReadWritePaths` limited to the memory, jobs and home directories. So **as installed it cannot write there**: every summary
+takes the fallback (kept in the box's own store, one warning in the log, the fresh conversation starts), and the homelab
+page shows it as "kept on the box only". This change does not widen that. To let kitt write the notes, Chris would have to
+decide on both: put `inbox-runner` in group `obsidian` (a root change, `changes/`) and add the inbox path to `ReadWritePaths`
+in `systemd/homelab-inbox-backend.service`. Group `obsidian` also covers the rest of the vault, so the backend's own rule
+(it only ever creates one new file in `raw/inbox/`) is what keeps it to that folder.
+
 ## After a rebuild
 
 Merge, then `18-projects.sh` installs the unit and `21-inbox.sh` the inbox (both run by `homelab-admin` after a merge,
@@ -350,6 +362,11 @@ A question that is not a home command now goes through two steps (`ClaudeVoiceAn
    Chris), `journalctl` (claude is in `systemd-journal`), `homelab-deploy`, `homelab-health`, `homelab-search`,
    `homelab-admin`'s direct list, the second brain, and `homelab-kitt-door` (the chat door as the client
    `kitt-assist`: tasks, jobs, research; no approvals, no home). Its final message is kitt's answer.
+
+   Both steps continue the box's one conversation (H-037, `docs/conversation.md`): the quick answer gets every message
+   of the current conversation, and the lookup run is `bin/homelab-kitt-assist <id> act|read <session-uuid> new|resume`,
+   one Claude session per conversation (`new` the first time, `resume` after), so a follow-up lookup is answered from the
+   earlier ones. A fresh conversation (after 45 quiet minutes, or on request) starts a new session.
 
 The switch **Kitt's lookup may act** (`kitt_assist_acts`, kitt card of the homelab page, on unless turned off) decides
 the mode, read per lookup:

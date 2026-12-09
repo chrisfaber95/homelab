@@ -68,6 +68,10 @@ class Api:
     def action(self, action, **fields):
         return self._call(f"{self.inbox}/api/chat/action", {"action": action, **fields})
 
+    def ask_claude(self, text):
+        """The question answered by Claude with the whole shared conversation as context; a lookup may take minutes."""
+        return self._call(f"{self.inbox}/api/chat/action", {"action": "ask", "text": text}, timeout=self.search_timeout * 3)
+
     def ask(self, question):
         q = urllib.parse.urlencode({"question": question})
         return self._call(f"{self.search_url}/v1/ask?{q}", auth=False, timeout=self.search_timeout)

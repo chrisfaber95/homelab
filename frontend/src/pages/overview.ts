@@ -44,7 +44,7 @@ export async function renderOverview(main: HTMLElement): Promise<void> {
           ...changes(d.changes, tz))),
       el("div", {},
         section("sec-services", [el("h2", { text: "Services" }), note("only over Tailscale")], ...services(d.services)),
-        forge(d.forge_link), homeCard(d.services.find((x) => x.name === "Home Assistant" && /^https?:\/\//.test(x.address))?.address), discord(d.switches, csrf), kitt(d.switches, csrf), ownActions(d.switches.kitt_acts, csrf), kittVoice(d.switches, csrf),
+        forge(d.forge_link), homeCard(d.services.find((x) => x.name === "Home Assistant" && /^https?:\/\//.test(x.address))?.address), discord(d.switches, csrf), kitt(d.switches, csrf), kittMemory(d.kitt_memory, csrf), ownActions(d.switches.kitt_acts, csrf), kittVoice(d.switches, csrf),
         section("sec-week", [el("h2", { text: "This week" }), note("the last 7 days")], ...usage(d.usage)),
         el("section", { class: "sec-health" }, el("h2", { text: "Health" }), ...health(d.health, tz)))));
   live.start(hero);
@@ -282,6 +282,27 @@ function kitt(s: Overview["switches"], csrf: string): HTMLElement {
       el("div", {}, el("strong", { text: "Kitt's lookup may act" }), " ", el("span", { class: "note", text: "on: kitt's lookup run (Claude on the box) may run commands, change files, start tasks and jobs, restart services and merge PRs; off: it only looks things up" }),
         el("br"), el("span", { id: "switch-kitt_assist_acts", role: "status", text: s.kitt_assist_acts ? "On" : "Off" })),
       switchForm("kitt_assist_acts", s.kitt_assist_acts, csrf)));
+}
+
+// Kitt's conversation (H-037): the idle period and the summaries of ended conversations kitt saved.
+function kittMemory(m: Overview["kitt_memory"], csrf: string): HTMLElement {
+  const vault: Record<string, string> = {
+    pending: "summary pending", waiting: "in the vault's inbox, not processed yet", processed: "processed by the vault",
+    kept: "kept on the box only (the vault's inbox could not be written)",
+  };
+  return el("section", { id: "kitt-conversations", class: "sec-discord" },
+    el("div", { class: "section-head" }, el("h2", { text: "Kitt conversations" }), note("what kitt remembers")),
+    el("form", { class: "switch-row", method: "post", action: "/kitt/idle" },
+      el("div", {}, el("strong", { text: "Idle period" }), " ",
+        el("span", { class: "note", text: "after this many minutes without a message, the next one starts a fresh conversation; the old one is summarised" })),
+      el("input", { type: "hidden", name: "csrf", value: csrf }),
+      el("input", { id: "idle-minutes", type: "number", name: "minutes", min: "1", step: "1", value: String(m.idle_minutes), "aria-label": "Idle period in minutes" }),
+      el("button", { text: "Save" })),
+    el("h3", { text: "Saved summaries" }),
+    m.summaries.length === 0
+      ? note("No conversation has ended yet.")
+      : el("ul", { id: "kitt-summaries", class: "saved" }, ...m.summaries.map((x) =>
+          el("li", {}, el("span", { text: `${x.date}: ${x.first_line}` }), " ", el("span", { class: "note", text: vault[x.vault] ?? x.vault })))));
 }
 
 // Kitt's voice (H-033): its own switches and the voice picker. Voice is off while the kitt switch is.

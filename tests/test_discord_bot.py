@@ -48,6 +48,10 @@ class FakeApi:
         return self.replies.get(action, (200, {"task": 7, "url": "http://h/task/7", "tasks": [], "jobs": [],
                                                "briefs": [], "job": kw.get("job")}))
 
+    def ask_claude(self, text):
+        self.calls.append(("ask_claude", text))
+        return self.replies.get("ask_claude", (200, {"answered": False}))
+
     def ask(self, q):
         self.calls.append(("ask", q))
         return self.search
@@ -292,6 +296,28 @@ class Approvals(BotTest):
         await self.bot.on_button(FakeCtx(), cid)
         await self.bot.on_button(FakeCtx(), cid)
         self.assertEqual(len(self.api.did("confirm")), 1)
+
+    async def test_a_question_is_answered_by_claude_with_the_conversation_and_not_by_the_search(self):
+        self.api.replies["ask_claude"] = (200, {"answered": True, "answer": "The other one is on port 8121."})
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "and the other one?")
+        self.assertIn("The other one is on port 8121.", ctx.texts)
+        self.assertEqual([c for c in self.api.calls if c[0] == "ask"], [])
+
+    async def test_the_box_answer_stored_for_discord_is_not_relayed_back(self):
+        echo = {"client": "discord", "kind": "answer", "ref": "ask"}
+        self.assertTrue(self.bot.own_echo(echo))
+        self.assertFalse(self.bot.own_echo({"client": "discord", "kind": "answer", "ref": "task:3"}))
+
+    async def test_new_starts_a_fresh_conversation(self):
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "!new")
+        self.assertEqual(self.api.did("new_conversation"), [{}])
+        self.assertIn("fresh conversation", ctx.texts)
+        self.api.replies["new_conversation"] = (403, {"error": "refused: no permission 'write'"})
+        denied = FakeCtx()
+        await self.bot.on_message(denied, "!new")
+        self.assertNotIn("fresh conversation", denied.texts)
 
     async def test_drafts_have_both_buttons_and_each_asks_for_confirm(self):
         self.api.replies["drafts"] = (200, {"briefs": [{"id": "H-016", "title": "Chat"}]})

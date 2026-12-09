@@ -2762,6 +2762,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/kitt/idle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set the idle period of kitt's continued conversation (H-037)
+         * @description Form field `minutes` (a whole number, 1 or more) is stored as `conversation:idle_minutes` in `kv`; read on every message, so no restart.
+         *     303 to `/#kitt`; 400 when it is not a whole number of minutes.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
+                    Origin: components["parameters"]["Origin"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/x-www-form-urlencoded": {
+                        csrf: string;
+                        minutes: number;
+                    };
+                };
+            };
+            responses: {
+                303: components["responses"]["Redirect"];
+                /** @description Error page */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html; charset=utf-8": string;
+                    };
+                };
+                403: components["responses"]["PageForbiddenCsrf"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat/entries": {
         parameters: {
             query?: never;
@@ -4167,6 +4219,25 @@ export interface components {
                 kitt_acts: boolean;
                 /** @description kitt's permissions, sorted */
                 kitt_may: string[];
+            };
+            /** @description The Kitt section's conversation part (H-037) */
+            kitt_memory: {
+                /** @description quiet period after which the next message starts a fresh conversation; default 45, editable on the page */
+                idle_minutes: number;
+                /** @description the summaries kitt saved of ended conversations, newest first */
+                summaries: {
+                    /**
+                     * Format: date
+                     * @description the conversation's date
+                     */
+                    date: string;
+                    first_line: string;
+                    /**
+                     * @description pending: not summarised yet; waiting: the note is in the second brain's raw/inbox; processed: the vault took it out of raw/inbox; kept: no note could be written, the summary is only in the box's own store
+                     * @enum {string}
+                     */
+                    vault: "pending" | "waiting" | "processed" | "kept";
+                }[];
             };
             usage: {
                 /** @description the last 7 days, oldest first */

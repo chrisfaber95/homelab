@@ -46,6 +46,9 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             for example APPROVE H-033, and nothing else: the box then reads the brief back and asks him to say yes. A
             question about approving ("should I approve H-033?", "what is waiting for approval?") is answered in words.
             Questions that only mention lights or briefs are just questions: answer them, do not act.
+            When Chris asks about something said in an earlier, ended conversation ("what did we decide about the voice?"),
+            answer from the summaries of earlier conversations below the notes and say it comes from an earlier
+            conversation; if they do not have it, say so.
             """;
 
     /** Haiku's answer when the notes are not enough: the lookup run ({@link RouteClaude#assist}) takes over. */
@@ -62,6 +65,8 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private final java.util.function.BooleanSupplier mayAct;
     /** The continued conversation (H-037); null gives every question a fresh ask, as before. */
     private final ConversationSessions sessions;
+    /** The summaries of ended conversations (H-037), as a prompt block; empty when there are none. */
+    private final Supplier<String> earlierConversations;
 
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search) {
         this(claude, health, chat, search, () -> "en");
@@ -84,6 +89,14 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
                                java.util.function.BooleanSupplier mayAct, ConversationSessions sessions) {
+        this(claude, health, chat, search, language, mayAct, sessions, () -> "");
+    }
+
+    /** {@code earlierConversations}: summaries of ended conversations (small talk too); a question about one is answered from it, and the answer says so. */
+    public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
+                               java.util.function.BooleanSupplier mayAct, ConversationSessions sessions,
+                               Supplier<String> earlierConversations) {
+        this.earlierConversations = earlierConversations;
         this.sessions = sessions;
         this.mayAct = mayAct;
         this.language = language;
@@ -112,7 +125,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         String earlier = sessions == null ? "" : transcript(talk(0), transcript);
         String prompt = (earlier.isEmpty() ? "" : "Conversation so far (every message since it started, from kitt and Discord;"
                 + " Chris's question below may only make sense with it):\n" + earlier + "\n")
-                + "Chris asked: " + transcript + "\n\nBox notes:\n" + notes;
+                + "Chris asked: " + transcript + "\n\nBox notes:\n" + notes + earlier();
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         RouteAnswer a;
         try {
@@ -215,7 +228,18 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
                 + (earlier.isEmpty() ? "" : (session.resume()
                         ? "\nWhat was said since your last lookup in this conversation (you know the rest):\n"
                         : "\nThe conversation so far (every message since it started, from kitt and Discord):\n") + earlier)
-                + "\nChris asked: " + transcript + "\n\nBox notes (what the quick answer had):\n" + notes;
+                + "\nChris asked: " + transcript + "\n\nBox notes (what the quick answer had):\n" + notes + earlier();
+    }
+
+    /** The summaries of ended conversations, behind the notes; none when they cannot be read. */
+    private String earlier() {
+        try {
+            String b = earlierConversations.get();
+            return b == null || b.isBlank() ? "" : "\n" + b;
+        } catch (RuntimeException e) {
+            LOG.warn("kitt: the summaries of earlier conversations could not be read: {}", e.toString());
+            return "";
+        }
     }
 
     /**

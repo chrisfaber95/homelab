@@ -63,6 +63,9 @@ const overview = {
     { name: "llm-helper", address: "127.0.0.1:8017", note: "OpenAI API" },
   ],
   forge_link: "http://homelab:8120",
+  kitt_memory: { idle_minutes: 45, summaries: [
+    { date: "2026-12-08", first_line: "Kitt will use the Piper voice for Dutch.", vault: "processed" },
+    { date: "2026-12-09", first_line: "Summary pending", vault: "pending" }] },
   switches: { discord: true, discord_approvals: false, discord_on: true, kitt: true, kitt_voice: true, kitt_voice_approve: false, kitt_speaks: true, kitt_acts: false, kitt_may: ["chat", "agents"] },
   usage: {
     days: ["2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"],

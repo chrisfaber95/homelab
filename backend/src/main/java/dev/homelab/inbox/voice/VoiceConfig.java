@@ -42,9 +42,10 @@ class VoiceConfig {
     VoiceAnswerer voiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search,
                                 dev.homelab.inbox.announce.AnnounceSettings announce,
                                 dev.homelab.inbox.conversation.ConversationStore conversation,
-                                dev.homelab.inbox.conversation.ConversationSessions sessions) {
+                                dev.homelab.inbox.conversation.ConversationSessions sessions,
+                                dev.homelab.inbox.conversation.ConversationSummaries summaries) {
         return new ClaudeVoiceAnswerer(claude, health, chat, search, () -> announce.effectiveLanguage(null),
-                () -> conversation.switchOn(dev.homelab.inbox.conversation.ConversationStore.KITT_ASSIST_ACTS), sessions);
+                () -> conversation.switchOn(dev.homelab.inbox.conversation.ConversationStore.KITT_ASSIST_ACTS), sessions, summaries::promptBlock);
     }
 
     @Bean

@@ -467,3 +467,8 @@ Root-stappen schrijft Claude als script in de repo; jij voert ze uit met je eige
 - [ ] H-035 deploy check: `homelab-voice-check` has a fourth call, `event-stream`. After the merge run `sudo bash /var/lib/homelab/repo/scripts/33-voice-check.sh`
       (it re-runs by itself, because `bin/homelab-voice-check` is in its rerun line) and look for `PASS event-stream` in `sudo homelab-voice-check`.
 - [ ] H-034 voice check: run `sudo bash /var/lib/homelab/repo/scripts/33-voice-check.sh` once by hand (a new script only gets a baseline from `homelab-admin`). It installs `homelab-voice-check` and `homelab-voice-check.path`; after every homelab deploy the check runs and `homelab-health | grep voice` shows its result. It fails until the voice fixes of H-034 are in. `docs/voice.md`, "Deployed check".
+- [ ] H-037 Kokoro-82M: `31-voice.sh` runs again after the merge (`voice/`, `config/voice.json`, the unit changed) and installs `kokoro-onnx` and downloads
+      `kokoro-v1.0.onnx` and `voices-v1.0.bin` into `/var/lib/homelab-voice/kokoro` (about 350 MB, sha256 checked); its output shows "sample ok" for the
+      `kokoro-*` voices. If it did not run, run it by hand. `sudo homelab-voice-check` shows `PASS kokoro`. Open the Kitt voice section: six Kokoro
+      voices are listed under English and their samples play. Piper Alan is still the English default (`VOICE_DEFAULT_EN` in `config/inbox.conf`). Only you can
+      judge how Kokoro sounds: listen, and change that one line only if you prefer it and the PR's warm median gap is at most 1 s. `docs/voice.md`.

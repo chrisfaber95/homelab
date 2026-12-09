@@ -4,6 +4,8 @@
 #      X-Homelab-Client: kitt and the owner's login from the gate (docs/kitt.md, "The peer check")
 #   2. the voice list (GET /api/voice/voices), also through kitt's door, as kitt's account
 #   3. one sample request per listed voice (GET /api/voice/voices/<id>/sample), the same way: it passes only with a 2xx status and audio/*
+#   3b. (H-037) Kokoro-82M is installed as an English voice: the list holds at least one kokoro-* voice (its sample is one of
+#      the calls of 3), none of them Dutch, and its model and voices file match the sha256 pinned in config/voice.json
 #   4. (H-035) a fake event sent through the fake event feed (the backend's /internal/events/fake, with the facade secret)
 #      arrives on kitt's announcement stream (GET /api/announcements/stream, as kitt), as an announcement that names its id
 #   5. (H-036) kitt's own actions: a fake failed-build event with a test permission, sent to kitt's adapter through its test-only
@@ -31,6 +33,9 @@ SYSTEMCTL="${VOICE_CHECK_SYSTEMCTL:-systemctl}"
 BACKEND_URL="${VOICE_CHECK_BACKEND_URL:-http://127.0.0.1:8130}"   # the fake event feed (/internal, loopback, facade secret)
 SECRET_FILE="${VOICE_CHECK_SECRET_FILE:-/var/lib/homelab-inbox/backend-secret}"
 EVENT_WAIT="${VOICE_CHECK_EVENT_WAIT:-20}"                          # seconds for the event to arrive on the stream
+KOKORO="${VOICE_CHECK_KOKORO:-1}"                                   # 0: skip call 3b (Kokoro is installed and pinned)
+VOICE_CONFIG="${VOICE_CHECK_CONFIG:-/usr/local/lib/homelab/config/voice.json}"
+KOKORO_DIR="${VOICE_CHECK_KOKORO_DIR:-/var/lib/homelab-voice/kokoro}"
 OWN="${VOICE_CHECK_OWN:-1}"                                         # 0: skip call 5 (kitt's own actions)
 OWN_URL="${VOICE_CHECK_OWN_URL:-http://127.0.0.1:8122}"             # kitt's adapter (loopback; needs the gate secret)
 GATE_SECRET_FILE="${VOICE_CHECK_GATE_SECRET_FILE:-/etc/homelab/kitt-gate-secret}"
@@ -151,6 +156,30 @@ for id in "${ids[@]}"; do
     record "sample:$id" 0 "GET /api/voice/voices/$id/sample$who: HTTP $CODE ${CTYPE:+($CTYPE) }$SIZE bytes${BODY:+: $BODY}"
   fi
 done
+
+# 3b. Kokoro is listed as English voices only, and its files are the pinned ones (the sample of each is call 3)
+if (( KOKORO )); then
+  kokoro_ids=(); for id in "${ids[@]}"; do [[ $id == kokoro-* ]] && kokoro_ids+=("$id"); done
+  if (( ${#kokoro_ids[@]} == 0 )); then
+    record kokoro 0 "no kokoro-* voice in the voice list"
+  elif printf '%s\n' "${kokoro_ids[@]}" | grep -qv '^kokoro-[a-z]\{2\}_[a-z]*$' ; then
+    record kokoro 0 "odd Kokoro voice ids: ${kokoro_ids[*]}"
+  elif [[ ! -r $VOICE_CONFIG ]]; then
+    record kokoro 0 "cannot read $VOICE_CONFIG to compare the pinned sha256 of the Kokoro files"
+  else
+    bad=""
+    for kind in model voices; do
+      kfile=$(jq -r ".tts.kokoro.${kind}_file" "$VOICE_CONFIG"); want=$(jq -r ".tts.kokoro.${kind}_sha256" "$VOICE_CONFIG")
+      have=$(sha256sum "$KOKORO_DIR/$kfile" 2>/dev/null | cut -d' ' -f1)
+      [[ -n $have && $have == "$want" ]] || bad+=" $kfile"
+    done
+    if [[ -n $bad ]]; then
+      record kokoro 0 "Kokoro file missing or not the pinned sha256:$bad (in $KOKORO_DIR)"
+    else
+      record kokoro 1 "${#kokoro_ids[@]} Kokoro voices listed, model and voices file match the pinned sha256"
+    fi
+  fi
+fi
 
 # 4. a fake event arrives on kitt's announcement stream. The stream is opened first and the event is sent once its snapshot
 # has arrived (an update before that is part of the snapshot). The event is a test event: it is never spoken, counted or sent

@@ -235,6 +235,38 @@ class SentenceTest(unittest.TestCase):
         self.assertEqual(engine.split_sentences(" ... \n "), [])
 
 
+class KokoroConfigTest(unittest.TestCase):
+    """H-037: Kokoro voices are English only, Piper keeps Dutch, and each voice reaches its own engine."""
+
+    def test_kokoro_voices_are_english_and_name_a_kokoro_voice(self):
+        kokoro = [v for v in CFG["tts"]["voices"] if v.get("engine") == "kokoro"]
+        self.assertGreaterEqual(len(kokoro), 3)
+        for v in kokoro:
+            self.assertTrue(v["language"].startswith("en_"), v["id"])
+            self.assertTrue(v["id"].startswith("kokoro-") and v["kokoro_voice"], v["id"])
+        self.assertTrue(any(v["language"].startswith("nl_") and v.get("engine", "piper") == "piper" for v in CFG["tts"]["voices"]))
+        for key in ("model_sha256", "voices_sha256"):
+            self.assertRegex(CFG["tts"]["kokoro"][key], r"^[0-9a-f]{64}$")
+
+    def test_the_piper_voices_keep_their_pins(self):
+        for v in CFG["tts"]["voices"]:
+            if v.get("engine", "piper") == "piper":
+                self.assertRegex(v["sha256"], r"^[0-9a-f]{64}$")
+
+    def test_each_voice_goes_to_its_engine(self):
+        piper, kokoro = FakePiper(), FakePiper()
+        switch = engine.EngineSwitch(piper, kokoro)
+        switch.synthesize({"id": "en_GB-alan-medium"}, "one")
+        switch.synthesize({"id": "kokoro-bm_george", "engine": "kokoro"}, "two")
+        switch.synthesize({"id": "nl_NL-pim-medium", "language": "nl_NL"}, "drie")
+        self.assertEqual(piper.calls, [("en_GB-alan-medium", "one"), ("nl_NL-pim-medium", "drie")])
+        self.assertEqual(kokoro.calls, [("kokoro-bm_george", "two")])
+
+    def test_the_default_voice_stays_piper_alan_in_the_inbox_conf(self):
+        conf = (Path(__file__).resolve().parent.parent / "config/inbox.conf").read_text()
+        self.assertIn('VOICE_DEFAULT_EN="en_GB-alan-medium"', conf)
+
+
 class HttpTest(unittest.TestCase):
     def setUp(self):
         self.httpd, self.speaker = make_server(FakeWhisper())

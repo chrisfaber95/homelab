@@ -4,6 +4,7 @@
   homelab-voice-bench turns [--runs 10] [--kinds home,status] [--json FILE]
   homelab-voice-bench llm   [--runs 10] [--json FILE]
   homelab-voice-bench all   [--runs 10]
+  homelab-voice-bench tts   [--runs 10] [--voices en_GB-alan-medium,kokoro-bm_george] [--python PY] [--data DIR] [--json FILE]
 
 `turns` plays the part of kitt and of the backend's VoiceTurns, one turn at a time, and times each step from the moment
 the button is released (t0): upload, speech-to-text, intent, action or answer, first sound. The clips are the recorded
@@ -23,6 +24,13 @@ is never written to a file, as in the voice service). Every step calls the real 
 `llm` measures the local model alone: typed home commands (no voice involved) once while voice is idle and once while a
 background loop keeps doing voice work (speech-to-text and speech, back to back), and reports the difference in the model's
 generation speed (tokens per second from Ollama's own counters) and in the wall time of a request.
+
+`tts` (H-037) measures the delay to first sound of each voice: the time of one POST /v1/speak for the fixed sentences in
+voice/latency-sentences.json (a short one, a medium one and the first sentence of a long reply). Playback start in the
+browser is not included. It starts its own voice service on a free loopback port (config and data as given, the venv's
+python), so it never touches the running one. Cold = the first request to a service just started (the model loads in it),
+one fresh service per run; warm = after one warm-up request, the model loaded. Medians, min and max per voice, condition
+and sentence, as a table for the PR.
 
 Needs the voice service (127.0.0.1:8132), Ollama and, for status turns, the private search API and the inbox's task
 script. Only the Python standard library. Nothing is switched, written or kept.
@@ -298,9 +306,101 @@ def run_llm(args):
             "speed_drop_pct": rate_drop, "wall_rise_pct": wall_rise}
 
 
+def free_port():
+    import socket
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class PrivateVoice:
+    """A throwaway voice service on a free loopback port, started from this repo's code (not the installed one)."""
+
+    def __init__(self, python, data, config):
+        self.port = free_port()
+        env = {**os.environ, "VOICE_HOST": "127.0.0.1", "VOICE_PORT": str(self.port), "VOICE_CONFIG": config,
+               "VOICE_DATA": data, "HF_HUB_OFFLINE": "1", "OMP_NUM_THREADS": "4"}
+        self.proc = subprocess.Popen([python, str(ROOT / "voice/voice_server.py")], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            if http_ok(f"http://127.0.0.1:{self.port}/health"):
+                return
+            time.sleep(0.1)
+        self.stop()
+        raise SystemExit("the private voice service did not start")
+
+    def first_sound(self, voice, text):
+        """Seconds for one POST /v1/speak to return its audio (the first sentence of a reply, one WAV)."""
+        t = time.monotonic()
+        post_json(f"http://127.0.0.1:{self.port}/v1/speak", {"text": text, "voice": voice}, 120)
+        return time.monotonic() - t
+
+    def rss_mb(self):
+        for line in Path(f"/proc/{self.proc.pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS"):
+                return int(line.split()[1]) / 1024
+        return 0.0
+
+    def stop(self):
+        self.proc.terminate()
+        self.proc.wait(timeout=20)
+
+
+def http_ok(url):
+    try:
+        return http("GET", url, timeout=2)[0] == 200
+    except OSError:
+        return False
+
+
+def run_tts(args):
+    sentences = {k: v for k, v in json.loads((ROOT / "voice/latency-sentences.json").read_text()).items() if not k.startswith("_")}
+    result, rows = {}, []
+    for voice in args.voices.split(","):
+        result[voice] = {}
+        for cond in ("cold", "warm"):
+            result[voice][cond] = {}
+            if cond == "warm":
+                svc = PrivateVoice(args.python, args.data, args.config)
+                svc.first_sound(voice, "Warm up.")  # loads the model
+            for name, text in sentences.items():
+                times = []
+                for i in range(args.runs):
+                    if cond == "cold":
+                        svc = PrivateVoice(args.python, args.data, args.config)
+                    times.append(svc.first_sound(voice, text))
+                    if cond == "cold":
+                        svc.stop()
+                    print(f"{voice} {cond} {name} {i + 1}/{args.runs}: {times[-1]:.2f}s", flush=True)
+                result[voice][cond][name] = {"runs": args.runs, "median_s": statistics.median(times), "min_s": min(times),
+                                             "max_s": max(times), "all_s": times}
+                rows.append((voice, cond, name, args.runs, statistics.median(times), min(times), max(times)))
+            if cond == "warm":
+                result[voice]["rss_mb"] = round(svc.rss_mb())
+                svc.stop()
+    print("\n| voice | condition | sentence | runs | median (s) | min (s) | max (s) |\n|---|---|---|---|---|---|---|")
+    for v, c, n, r, med, lo, hi in rows:
+        print(f"| {v} | {c} | {n} | {r} | {med:.2f} | {lo:.2f} | {hi:.2f} |")
+    voices = args.voices.split(",")
+    if len(voices) == 2:
+        base, other = voices
+        gaps = {n: result[other]["warm"][n]["median_s"] - result[base]["warm"][n]["median_s"] for n in sentences}
+        for n, gap in gaps.items():
+            print(f"warm median, {other} minus {base}, {n}: {gap:+.2f} s")
+        worst = max(gaps.values())
+        print(f"{other} warm median is " + ("at most" if worst <= 1.0 else "MORE than") + f" 1 s slower than {base} on every sentence "
+              f"(worst {worst:+.2f} s)")
+        result["warm_gap_s"] = gaps
+    return result
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("mode", choices=["turns", "llm", "all"])
+    ap.add_argument("mode", choices=["turns", "llm", "all", "tts"])
+    ap.add_argument("--voices", default="en_GB-alan-medium,kokoro-bm_george", help="tts: the baseline first, then the voice to compare")
+    ap.add_argument("--python", default="/var/lib/homelab-voice/venv/bin/python", help="tts: python of a venv with the voice engines")
+    ap.add_argument("--data", default="/var/lib/homelab-voice", help="tts: VOICE_DATA of the private service (models and voices)")
+    ap.add_argument("--config", default=str(ROOT / "config/voice.json"), help="tts: voice config")
     ap.add_argument("--runs", type=int, default=10)
     ap.add_argument("--kinds", default="home,status", help="turns: home, status or both")
     ap.add_argument("--voice-pause", type=float, default=0.0,
@@ -312,6 +412,8 @@ def main():
         out["turns"] = run_turns(args)
     if args.mode in ("llm", "all"):
         out["llm"] = run_llm(args)
+    if args.mode == "tts":
+        out["tts"] = run_tts(args)
     if args.json:
         Path(args.json).write_text(json.dumps(out, indent=1))
 

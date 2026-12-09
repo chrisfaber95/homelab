@@ -135,7 +135,8 @@ def make_handler(transcriber, speaker, cfg):
 def build(cfg, data_dir):
     stt = cfg["stt"]
     transcriber = engine.Transcriber(engine.WhisperBackend(stt, data_dir), stt)
-    speaker = engine.Speaker(engine.PiperBackend(data_dir), cfg["tts"]["voices"], cfg["tts"]["default_voice"],
+    tts = engine.EngineSwitch(engine.PiperBackend(data_dir), engine.KokoroBackend(data_dir, cfg["tts"]["kokoro"]))
+    speaker = engine.Speaker(tts, cfg["tts"]["voices"], cfg["tts"]["default_voice"],
                              cfg["tts"]["sample_text"], cfg["tts"].get("sample_text_nl"))
     return transcriber, speaker
 

@@ -1,5 +1,6 @@
 """Speech engine of the voice service (H-033): audio decoding, the "was there speech" check, speech-to-text with a
-Whisper-family model (faster-whisper, CPU) and text-to-speech with Piper. docs/voice.md.
+Whisper-family model (faster-whisper, CPU) and text-to-speech with Piper or, for the English voices that say so, Kokoro-82M
+(H-037). docs/voice.md.
 
 Audio is only ever held in memory: an upload is decoded from bytes, never written to a file, so there is nothing to
 delete afterwards (the unit also has no writable path). The heavy engines are imported lazily, so the rest of the module
@@ -245,6 +246,45 @@ class PiperBackend:
         if not chunks:
             return voice.config.sample_rate, b""
         return chunks[0].sample_rate, b"".join(c.audio_int16_bytes for c in chunks)
+
+
+class KokoroBackend:
+    """Kokoro-82M through kokoro-onnx (onnxruntime on the CPU, no torch). The model loads on first use and stays loaded.
+    Its threads are capped (`threads` in config/voice.json) so it cannot starve the box's other services."""
+
+    def __init__(self, data_dir, cfg):
+        self.data_dir, self.cfg, self._kokoro = data_dir, cfg, None
+
+    def _load(self):
+        if self._kokoro is None:
+            import onnxruntime
+            from kokoro_onnx import Kokoro
+            opts = onnxruntime.SessionOptions()
+            opts.intra_op_num_threads = self.cfg.get("threads", 2)
+            opts.inter_op_num_threads = 1
+            folder = f"{self.data_dir}/kokoro"
+            session = onnxruntime.InferenceSession(f"{folder}/{self.cfg['model_file']}", sess_options=opts,
+                                                   providers=["CPUExecutionProvider"])
+            self._kokoro = Kokoro.from_session(session, f"{folder}/{self.cfg['voices_file']}")
+        return self._kokoro
+
+    def synthesize(self, voice_cfg, text):
+        """-> (sample_rate, int16 bytes) of one piece of text."""
+        import numpy as np
+        lang = "en-gb" if voice_cfg["language"] == "en_GB" else "en-us"
+        audio, rate = self._load().create(text, voice=voice_cfg["kokoro_voice"], speed=1.0, lang=lang)
+        return rate, (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+
+
+class EngineSwitch:
+    """Sends a voice to its engine: voices with `"engine": "kokoro"` go to Kokoro, all others (Dutch, and any language
+    Kokoro lacks) to Piper."""
+
+    def __init__(self, piper, kokoro):
+        self.engines = {"piper": piper, "kokoro": kokoro}
+
+    def synthesize(self, voice_cfg, text):
+        return self.engines[voice_cfg.get("engine", "piper")].synthesize(voice_cfg, text)
 
 
 class Speaker:

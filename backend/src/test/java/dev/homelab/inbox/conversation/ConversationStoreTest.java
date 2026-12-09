@@ -276,6 +276,9 @@ class ConversationStoreTest {
     @org.springframework.beans.factory.annotation.Autowired
     dev.homelab.inbox.voice.VoiceSettings voice;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    ConversationStore defaultStore;
+
     @Test
     @Order(9)
     void kittsVoiceSettingsAreReadFreshAndApprovingByVoiceIsOffByDefault() throws Exception {
@@ -301,5 +304,18 @@ class ConversationStoreTest {
         switchTo("kitt", true);
         voice.setApproveByVoice(false);
         assertThat(voice.approveByVoice()).isFalse();
+    }
+
+    @Test
+    @Order(10)
+    void theEnglishDefaultIsOneSettingAndAChosenVoiceStillWins() {
+        var kokoro = new dev.homelab.inbox.voice.VoiceSettings(defaultStore, "kokoro-bm_george");
+        assertThat(kokoro.voice("en")).as("the configured default").isEqualTo("kokoro-bm_george");
+        assertThat(kokoro.voice("nl")).as("Dutch stays on Piper").isEqualTo("nl_NL-pim-medium");
+        assertThat(new dev.homelab.inbox.voice.VoiceSettings(defaultStore, " ").voice("en")).as("blank: Alan")
+                .isEqualTo("en_GB-alan-medium");
+        kokoro.setVoice("en", "en_US-ryan-medium");
+        assertThat(kokoro.voice("en")).as("a chosen voice beats the default").isEqualTo("en_US-ryan-medium");
+        kokoro.setVoice("en", null);
     }
 }

@@ -65,7 +65,7 @@ public class VoiceController {
             chosen = voice.voices();
         } catch (ConversationDb.Unavailable e) {
             LOG.warn("voice settings: {}", e.getMessage());  // the page still shows the defaults and the voices
-            chosen = Map.of(Languages.EN, VoiceSettings.DEFAULT_EN, Languages.NL, VoiceSettings.DEFAULT_NL);
+            chosen = Map.of(Languages.EN, voice.defaultEn(), Languages.NL, VoiceSettings.DEFAULT_NL);
         }
         view.put("enabled", enabled);
         view.put("approve", approve);

@@ -22,9 +22,12 @@ ExecStart=/var/lib/homelab-voice/venv/bin/python /usr/local/lib/homelab/voice/vo
 Restart=on-failure
 RestartSec=3
 # Recognition shares the CPU with the local model: it runs at a lower priority and under a memory ceiling
-# (the small model in int8 plus the loaded voices take about 1 GB).
+# (the small model in int8 plus the loaded voices take about 1 GB; Kokoro's fp32 model adds about 0.5 GB).
 Nice=5
 MemoryMax=3G
+# Kokoro (H-037) is the heaviest speech engine: at most 3 of the 8 threads' worth of CPU for the whole service, so the box's other
+# services still pass their health checks while it speaks (tts.kokoro.threads in config/voice.json caps its own threads).
+CPUQuota=300%
 # Hardening. No MemoryDenyWriteExecute: onnxruntime and ctranslate2 need executable memory.
 NoNewPrivileges=yes
 ProtectSystem=strict

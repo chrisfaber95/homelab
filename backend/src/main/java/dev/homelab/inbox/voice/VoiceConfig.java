@@ -28,8 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
 class VoiceConfig {
 
     @Bean
-    VoiceSettings voiceSettings(ConversationStore conversation) {
-        return new VoiceSettings(conversation);
+    VoiceSettings voiceSettings(ConversationStore conversation, Settings conf) {
+        return new VoiceSettings(conversation, conf.conf("VOICE_DEFAULT_EN", VoiceSettings.DEFAULT_EN));
     }
 
     @Bean

@@ -28,6 +28,9 @@ zin of alles in orde is, wat er nu draait en welke job hierna komt. De tabs **Ta
 - **Kitt voice** (H-033): a **Voice** switch for kitt (off hides kitt's mic button), an **Approve by voice** switch (off by
   default) and a voice picker: the English voices of the voice service, each with a **Play sample** button; picking one is
   kitt's voice from the next voice turn. Nothing needs a restart. Details in `docs/voice.md`.
+- **Kitt conversations** (H-037): the idle period (minutes of quiet after which the next message starts a fresh
+  conversation, default 45, saved with `POST /kitt/idle`, no restart) and the summaries kitt saved of ended conversations:
+  date, first line and whether the vault processed the note (`docs/conversation.md`, "Summaries of ended conversations").
 - **Services**: the address of every service on the box (from `config/services.conf`: `name | address | what it is`;
   http(s) addresses are links, SSH commands are shown as code) and how to start the designer (`docs/briefs.md`).
 - **Gezondheid** (alleen lezen, uit F-020): de checks die niet in orde zijn, alle checks onder "Alle checks", de

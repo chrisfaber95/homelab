@@ -44,7 +44,7 @@ only by that class). An ended conversation is not deleted: it is the range of en
 - **Idle rule.** A message from Chris that comes `CONVERSATION_IDLE_MINUTES` or more after the last said entry (his or
   the box's answer) starts a fresh conversation: 44 minutes continues, 45 starts fresh. The default is 45. The value is
   read on every message from `kv` `conversation:idle_minutes` (`ConversationSessions.setIdleMinutes`; the homelab page's
-  Kitt section will edit it), else `CONVERSATION_IDLE_MINUTES` in `config/inbox.conf`, else 45. A box answer arriving late
+  "Kitt conversations" section edits it: `POST /kitt/idle`, field `minutes`), else `CONVERSATION_IDLE_MINUTES` in `config/inbox.conf`, else 45. A box answer arriving late
   never starts a conversation. A conversation begins with its first message, so the start time is that of the first message.
 - **New conversation.** `POST /api/conversations/new` on kitt's door (permission `write`) and the Discord command
   `!new` / `/new` (action `new_conversation`) end the current conversation and start a fresh one: the next message has no
@@ -54,11 +54,43 @@ only by that class). An ended conversation is not deleted: it is the range of en
   `GET /api/conversations/<id>` the conversation with its `entries` (everything said, approvals included);
   `GET /api/clients/kitt` also carries `conversation` (the current one), so kitt can show when it began.
 - **When one ends** (idle or manual) `ConversationSessions` calls every `ConversationSessions.Listener` bean once with the
-  `Ended` record: id, start, end, reason and its full messages. Nothing summarises it here; a listener does that. A listener
-  that fails is logged and does not stop the fresh conversation.
+  `Ended` record: id, start, end, reason and its full messages. Nothing summarises it here; a listener does that
+  (`ConversationSummaries`, next section). A listener that fails is logged and does not stop the fresh conversation.
 - **Effect on Claude usage.** See the PR of this change; in short, the quick answer prompt grows with the conversation
   (Haiku, short messages), a resumed lookup session grows in context but each lookup after the first is told only the
   new messages, and the idle rule is what bounds both: after 45 quiet minutes the next message starts from nothing.
+
+## Summaries of ended conversations (H-037)
+
+`ConversationSummaries` is the listener that summarises every ended conversation, however short (one message is enough;
+only a conversation with no messages has nothing to summarise).
+
+- **One summary, by Claude, once.** The end hook makes a record at once (so nothing is skipped), then one Claude run
+  (`RouteClaude.route`, no tools, share id from 800000) turns the scrubbed transcript into JSON with `decisions`, `facts`,
+  `commands` and `small_talk`. The box renders the note itself, so the order is fixed: **Decisions**, **Facts**,
+  **Commands** (what Chris asked kitt to do, home commands included, and whether it worked), **Small talk**. An empty part is
+  left out. Small talk is headed as such and says it is kept to train kitt's tone and as a note for Chris. The prompt asks for
+  plain sentences with no internal ids, and UUIDs are stripped from the note anyway. If Claude fails the record stays
+  `pending` (shown so on the page) and is tried again at the next end of a conversation; a conversation is never counted
+  as done without a summary.
+- **No secrets.** The transcript is scrubbed with `ConversationStore.scrub` (`SECRET`) before it goes to Claude, and the
+  rendered note again before it is stored or written.
+- **The second brain's inbox.** The note is one new file, `<date>-kitt-conversation-<HHmm>.md` (the conversation's date
+  and start), written with `CREATE_NEW` into `SECOND_BRAIN_INBOX` (default `/srv/obsidian/second-brain/raw/inbox`, the path
+  the global `/ingest` skill writes to; the name fits `second-brain-ingest`'s rule). Nothing else in the vault is read or
+  written, and no wiki page is touched. A vault session picks it up like an `/ingest` note (`tests/test_summary_ingest.py`).
+- **Fallback.** Every summary is also kept in the box's own store, `kv` `conversation:summaries` (JSON). When the write fails
+  (no access, the path missing or read-only) the failure is logged (`the note could not be written to the second brain's
+  inbox`), the record says `kept`, and the fresh conversation has already begun. Access is not widened by this change: see
+  "Can it write?" in `docs/kitt.md`.
+- **Answers.** `ClaudeVoiceAnswerer` adds the newest 10 summaries (small talk too) to the quick answer's prompt and the lookup
+  run's, with the instruction to say the answer comes from an earlier conversation. Discord's answer goes through the same
+  answerer.
+- **The habit pass (H-036).** `ConversationSummaries.forHabitPass(anonymise)` returns the summaries, small talk included,
+  only after each has gone through the `anonymise` step the pass gives it, the same step it applies to its other input. The
+  weekly pass itself is not on `main` yet; it calls this when it is built.
+- **The homelab page.** `GET /api/overview` has `kitt_memory: {idle_minutes, summaries: [{date, first_line, vault}]}`; `vault`
+  is `waiting` (the note is in `raw/inbox`), `processed` (the vault moved it out), `kept` or `pending`.
 
 ## Clients and permissions
 

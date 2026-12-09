@@ -65,10 +65,15 @@ public class OverviewService {
     private final JsonMapper json;
     private final Clock clock;
     private final ConversationStore conversation;
+    private final dev.homelab.inbox.conversation.ConversationSummaries summaries;
+    private final dev.homelab.inbox.conversation.ConversationSessions sessions;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     public OverviewService(Settings settings, InboxDb db, Jobs jobs, Forge forge, JsonMapper json, Clock clock,
-                           ConversationStore conversation) {
+                           ConversationStore conversation, dev.homelab.inbox.conversation.ConversationSummaries summaries,
+                           dev.homelab.inbox.conversation.ConversationSessions sessions) {
+        this.summaries = summaries;
+        this.sessions = sessions;
         this.conversation = conversation;
         this.settings = settings;
         this.db = db;
@@ -530,7 +535,18 @@ public class OverviewService {
                         "discord_on", discord, "kitt", switchOn("kitt"), "kitt_voice", voiceOn("enabled", true),
                         "kitt_voice_approve", voiceOn("approve", false), "kitt_speaks", switchOn("kitt_speaks"),
                         "kitt_claude", switchOn("kitt_claude"), "kitt_assist_acts", switchOn("kitt_assist_acts"), "kitt_acts", ownOn(), "kitt_may", clientMay("kitt")),
+                "kitt_memory", kittMemory(),
                 "usage", usage,
                 "health", map("checks", checks, "last", h.last(), "deploys", deploys, "backup", backup));
+    }
+
+    /** The Kitt section's conversation part (H-037): the idle period and the summaries kitt saved. */
+    private Map<String, Object> kittMemory() {
+        try {
+            return map("idle_minutes", sessions.idleMinutes(), "summaries", summaries.list());
+        } catch (RuntimeException e) {  // the store may be unavailable: the rest of the page still shows
+            return map("idle_minutes", dev.homelab.inbox.conversation.ConversationSessions.DEFAULT_IDLE_MINUTES,
+                    "summaries", new ArrayList<Object>());
+        }
     }
 }

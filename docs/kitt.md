@@ -298,6 +298,17 @@ account`. The same check guards the voice list and samples (`GET /api/voice/voic
 exist so the deployed voice check reaches them as kitt's account; the front door gets no loopback exemption. `GET /api/voice`
 is only the homelab page's voice list; it is not on kitt's door and does not return the voice state.
 
+## Can it write to the second brain's inbox? (H-037)
+
+Checked on 2026-12-09: `/srv/obsidian/second-brain/raw/inbox` is `drwxrwsr-x claude:obsidian`; the backend runs as
+`inbox-runner`, which is not in group `obsidian` (members: `chris`, `claude`), and its unit has `ProtectSystem=strict` with
+`ReadWritePaths` limited to the memory, jobs and home directories. So **as installed it cannot write there**: every summary
+takes the fallback (kept in the box's own store, one warning in the log, the fresh conversation starts), and the homelab
+page shows it as "kept on the box only". This change does not widen that. To let kitt write the notes, Chris would have to
+decide on both: put `inbox-runner` in group `obsidian` (a root change, `changes/`) and add the inbox path to `ReadWritePaths`
+in `systemd/homelab-inbox-backend.service`. Group `obsidian` also covers the rest of the vault, so the backend's own rule
+(it only ever creates one new file in `raw/inbox/`) is what keeps it to that folder.
+
 ## After a rebuild
 
 Merge, then `18-projects.sh` installs the unit and `21-inbox.sh` the inbox (both run by `homelab-admin` after a merge,

@@ -1206,6 +1206,31 @@ paths:
       responses:
         "303": {$ref: "#/components/responses/Redirect"}
         "403": {$ref: "#/components/responses/PageForbiddenCsrf"}
+  /kitt/idle:
+    x-code: ["/kitt/idle"]
+    post:
+      tags: [page]
+      summary: Set the idle period of kitt's continued conversation (H-037)
+      x-access: page
+      description: |
+        Form field `minutes` (a whole number, 1 or more) is stored as `conversation:idle_minutes` in `kv`; read on every message, so no restart.
+        303 to `/#kitt`; 400 when it is not a whole number of minutes.
+      parameters:
+        - {$ref: "#/components/parameters/Origin"}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [csrf, minutes]
+              properties:
+                csrf: {type: string}
+                minutes: {type: integer, minimum: 1}
+      responses:
+        "303": {$ref: "#/components/responses/Redirect"}
+        "400": {description: "Error page", content: {text/html; charset=utf-8: {schema: {type: string}}}}
+        "403": {$ref: "#/components/responses/PageForbiddenCsrf"}
   # ------------------------------------------------------------------------------------------------ chat door
   /api/chat/entries:
     x-code: ["/api/chat/entries"]
@@ -2139,7 +2164,7 @@ components:
         changed_local: {type: string}
     Overview:
       type: object
-      required: [status, live, timeline, changes, services, forge_link, switches, usage, health]
+      required: [status, live, timeline, changes, services, forge_link, switches, kitt_memory, usage, health]
       properties:
         status:
           type: object
@@ -2221,6 +2246,22 @@ components:
             kitt_assist_acts: {type: boolean, description: "Kitt's lookup may act: kitt's lookup run (claude, homelab-kitt-assist) may run commands, change files, start tasks and jobs, restart services and merge PRs; off: read-only tools. On unless turned off"}
             kitt_acts: {type: boolean, description: "Kitt acts on its own (H-036); off until turned on here, never turned on by a build or deploy"}
             kitt_may: {type: array, items: {type: string}, description: "kitt's permissions, sorted"}
+        kitt_memory:
+          type: object
+          required: [idle_minutes, summaries]
+          description: "The Kitt section's conversation part (H-037)"
+          properties:
+            idle_minutes: {type: integer, description: "quiet period after which the next message starts a fresh conversation; default 45, editable on the page"}
+            summaries:
+              type: array
+              description: "the summaries kitt saved of ended conversations, newest first"
+              items:
+                type: object
+                required: [date, first_line, vault]
+                properties:
+                  date: {type: string, format: date, description: "the conversation's date"}
+                  first_line: {type: string}
+                  vault: {type: string, enum: [pending, waiting, processed, kept], description: "pending: not summarised yet; waiting: the note is in the second brain's raw/inbox; processed: the vault took it out of raw/inbox; kept: no note could be written, the summary is only in the box's own store"}
         usage:
           type: object
           required: [days, llm, claude_jobs, inbox, cap, saved_minutes]

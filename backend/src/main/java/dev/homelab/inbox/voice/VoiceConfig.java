@@ -56,14 +56,17 @@ class VoiceConfig {
     @Bean(destroyMethod = "close")
     VoiceTurns voiceTurns(VoiceClient client, VoiceSettings settings, VoiceAnswerer answerer, ChatActions chat,
                           ConversationStore conversation, ConversationNotes notes, ExecutorService coreExecutor,
-                          Clock clock, KittStreams streams, SpokenAudio audio) {
+                          Clock clock, KittStreams streams, SpokenAudio audio,
+                          dev.homelab.inbox.announce.AnnounceSettings announceSettings) {
         ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "voice-timers");
             t.setDaemon(true);
             return t;
         });
-        return new VoiceTurns(client, settings, answerer, chat, conversation, notes, coreExecutor, timers, clock,
+        VoiceTurns turns = new VoiceTurns(client, settings, answerer, chat, conversation, notes, coreExecutor, timers, clock,
                 streams::progress, audio);
+        turns.attachTyped(streams::progressTo, () -> !announceSettings.speaksUp() || announceSettings.quiet());
+        return turns;
     }
 
     @Bean
@@ -76,6 +79,7 @@ class VoiceConfig {
             chat.attachAnswerer((q, lookingUp) -> c.answer(q, lookingUp, false));  // Discord's questions, same conversation
         }
         // Typed questions go to Claude while "Kitt uses Claude" is on (docs/kitt.md, "Which model answers"); KittDoor checks.
+        door.attachTypedSpeech(turns::speakTyped);
         door.answerWith(answerer instanceof ClaudeVoiceAnswerer c ? (q, lookingUp) -> c.answer(q, lookingUp, false)
                 : answerer::answer);
         return new VoiceDoor(door, turns, settings, json, catalogue);

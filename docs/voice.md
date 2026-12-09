@@ -196,7 +196,35 @@ A turn:
      approving is answered in words. Claude's answer only starts the rails below (the setting, a draft brief, the read-back,
      a spoken yes); it never approves by itself.
 5. Speech: the answer is cut into sentences and each is made with `/v1/speak` and announced before the next is made, so a long
-   answer starts at its first sentence. The chosen voice is read on every turn. Typed questions never speak. A voice turn continues the box's conversation like a typed one: Claude gets what was said earlier (`docs/conversation.md`, "Continued conversations").
+   answer starts at its first sentence. The chosen voice is read on every turn. A question typed in kitt speaks too when voice mode is on (below). A voice turn continues the box's conversation like a typed one: Claude gets what was said earlier (`docs/conversation.md`, "Continued conversations").
+
+### Typed questions speak (H-037)
+
+With voice mode on, the answer to a question **typed in kitt** is spoken in the tab where it was typed, and only there. The text
+answer is unchanged (it goes to the conversation and the screen as before). This is the box side; playing the audio is kitt's.
+
+**API for the kitt frontend** (kitt's door, same peer check):
+
+1. Open the chat stream with a tab id: `GET /api/chat/stream?tab=<id>`, where `<id>` is a random string the tab makes once
+   (letters, digits, `-`). A stream without `tab` never gets typed speech.
+2. Send the question with the same id: `POST /api/conversation` with `{"kind": "question", "text": "...", "tab": "<id>"}`.
+   Without `tab` nothing is spoken.
+3. When the answer is ready the box sends `event: voice` on that tab's stream only, in the shape of a spoken turn's
+   (`audio` per sentence, `{"turn": n, "stage": "audio", "index": i, "text": "...", "url": "/api/voice/audio/<n>/<i>", "last": bool}`),
+   each with `"typed": true`, then `{"stage": "done", "outcome": "spoken"}`. Fetch each `url` (WAV, from memory, five minutes) and
+   play them in order. If speaking fails, the event is `speech_failed` and the text answer stands. Typed events have no
+   `heard`/`thinking` stages and make no conversation entry.
+
+**When nothing is spoken:** voice mode off (the Voice switch or kitt's own switch); kitt's mute (the "Kitt speaks up" switch off); quiet
+hours (23:00 to 07:00 by default, `quiet_start`/`quiet_end`) or the quiet control (1 hour, tomorrow); no `tab`; any question typed in
+Discord (Discord's answers go through `ask` and never reach kitt's speech); a task. These are the settings that silence
+announcements (`AnnounceSettings`), read on every answer. A spoken turn's reply is not held back by them (Chris just spoke); kitt's own mute button is a
+client-side control and kitt should simply not play audio while muted.
+
+**Long answers.** An answer of more than 5 sentences or about 60 words is spoken as a short version of at most 3 sentences, made by Claude
+(the quick-answer model, no tools) in kitt's character (`Persona`) and the language of kitt's picker, keeping names, ids and what failed.
+If Claude gives nothing usable or more than 3 sentences, the first 3 sentences of the answer are spoken. The full text is on the screen.
+In Java: `VoiceTurns.speakTyped`, `KittDoor.answerQuestion(question, tab)`, `KittStreams.progressTo`. Tests: `TypedSpeechTest`, `KittStreamsTest`.
 
 ### One voice per language (H-035)
 

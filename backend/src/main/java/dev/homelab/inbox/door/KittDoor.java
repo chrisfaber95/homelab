@@ -247,6 +247,26 @@ public class KittDoor {
         this.sessions = s;
     }
 
+    /** Set by the voice wiring (H-037): speaks the answer to a question typed in a kitt tab, in that tab only. */
+    private volatile java.util.function.BiConsumer<String, String> typedSpeech;
+
+    public void attachTypedSpeech(java.util.function.BiConsumer<String, String> speak) {
+        this.typedSpeech = speak;
+    }
+
+    /** Hands the answer of a typed question to the speech, when the question came from a tab; never fails the answer. */
+    private void speakTyped(String tab, String answer) {
+        java.util.function.BiConsumer<String, String> speak = typedSpeech;
+        if (speak == null || tab == null || tab.isBlank() || answer == null || answer.isBlank()) {
+            return;
+        }
+        try {
+            speak.accept(tab, answer);
+        } catch (RuntimeException e) {
+            LOG.warn("kitt question: the answer could not be spoken: {}", e.toString());
+        }
+    }
+
     KittStreams streams() {
         return streams;
     }
@@ -336,8 +356,14 @@ public class KittDoor {
 
     /** The answer to a question from kitt: a home command read in it is carried out, anything else is answered by Claude ("Kitt uses Claude" on) or the private search; written to the conversation as the box's answer. */
     public void answerQuestion(String question) {
+        answerQuestion(question, null);
+    }
+
+    /** As above; {@code tab} is the kitt tab the question was typed in: its answer is spoken there when voice is on (H-037). */
+    public void answerQuestion(String question, String tab) {
         HomeIntent.Outcome home = chat.plainMessage(CLIENT, question); // read for a home command first (H-019)
         if (home.handled()) {
+            speakTyped(tab, home.reply());
             return;
         }
         java.util.function.BiFunction<String, Runnable, String> byClaude = claudeAnswers;
@@ -350,6 +376,7 @@ public class KittDoor {
             }
             if (said != null && !said.isBlank()) {
                 notes.note("box", CLIENT, "answer", said, null, null);
+                speakTyped(tab, said);
                 return;
             }
         }
@@ -379,6 +406,7 @@ public class KittDoor {
             text = "The search could not answer: " + why + ".";
         }
         notes.note("box", CLIENT, "answer", text, null, null);
+        speakTyped(tab, text);
     }
 
     /**
@@ -386,6 +414,11 @@ public class KittDoor {
      * task is queued exactly as a task from Discord (same queue, cap and PR), with source kitt.
      */
     Result send(String kind, String text) {
+        return send(kind, text, null);
+    }
+
+    /** {@code tab}: the id of the kitt tab that typed it ({@code tab} in the body, the same as {@code ?tab=} of its chat stream). */
+    Result send(String kind, String text, String tab) {
         text = Texts.strip(text);
         if (kind == null || !(kind.equals("question") || kind.equals("task")) || text.isEmpty()) {
             return Result.error(400, "send a question or a task with a text");
@@ -414,7 +447,7 @@ public class KittDoor {
         }
         Map<String, Object> e = conversation.append("chris", CLIENT, "question", text, null, null);
         String question = text;
-        background.execute(() -> answerQuestion(question));
+        background.execute(() -> answerQuestion(question, tab));
         return Result.of(200, "entry", entry(e));
     }
 
@@ -670,7 +703,7 @@ public class KittDoor {
                 return readConversation(number(query, "after"));
             }
             if (post) {
-                return send(str(body, "kind"), str(body, "text"));
+                return send(str(body, "kind"), str(body, "text"), str(body, "tab"));
             }
         }
         if (sessions != null && path.startsWith("/api/conversations")) {

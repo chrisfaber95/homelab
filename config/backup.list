@@ -27,6 +27,8 @@
 /var/lib/forge/.claude
 /var/lib/forge/.claude.json
 /var/lib/forge/.config/gh
+# kitt (H-036): standing permissions, confirmed rules, learned yeses and the action log, one JSON file. A rebuild cannot recreate it.
+/var/lib/private/kitt
 # Obsidian second brain: notes, sources and their git history; also holds its own scripts and systemd units.
 # Not /srv/obsidian/code-map: bin/code-map.sh regenerates it from the repos.
 /srv/obsidian/second-brain

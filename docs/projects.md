@@ -309,8 +309,7 @@ plus the build (the first build compiles every dependency: several minutes; late
 
 The OpenJarvis frontend in KITT colours (`chrisfaber95/kitt`, private): a cockpit for the box. `service` repo:
 `homelab-app-kitt.service` (`deploy/kitt.service`) runs `npm start`, the adapter on `127.0.0.1:8122`. The address is
-**`https://homelab.tail4eb878.ts.net:8121`**, the gate in the inbox, which serves HTTPS with a Tailscale certificate (renewed by a timer, `docs/kitt.md`, "HTTPS") and answers only your own tailnet devices; plain HTTP on that port no longer answers. The app keeps no state,
-so there is nothing to back up and nothing to do after a rebuild. All of it, the permission list and the switch:
+**`https://homelab.tail4eb878.ts.net:8121`**, the gate in the inbox, which serves HTTPS with a Tailscale certificate (renewed by a timer, `docs/kitt.md`, "HTTPS") and answers only your own tailnet devices; plain HTTP on that port no longer answers. Since H-036 it keeps one state file (`/var/lib/kitt`, `StateDirectory=kitt`: its standing permissions, rules and action log; in `config/backup.list`), see `docs/kitt.md`, "Own actions on the box". All of it, the permission list and the switch:
 `docs/kitt.md`.
 
 ## Herbouwen op een lege box

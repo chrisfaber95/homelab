@@ -99,7 +99,7 @@ class VoiceCheck(unittest.TestCase):
         env = {**os.environ, "VOICE_CHECK_BASE": f"http://127.0.0.1:{self.server.server_port}",
                "VOICE_CHECK_OWNER": "chris@example.com",
                "VOICE_CHECK_BACKEND_URL": f"http://127.0.0.1:{self.server.server_port}",
-               "VOICE_CHECK_SECRET_FILE": str(self.secret), "VOICE_CHECK_EVENT_WAIT": "6", "TMPDIR": self.tmp.name, "VOICE_CHECK_TIMEOUT": "10"}
+               "VOICE_CHECK_SECRET_FILE": str(self.secret), "VOICE_CHECK_OWN": "0", "VOICE_CHECK_EVENT_WAIT": "6", "TMPDIR": self.tmp.name, "VOICE_CHECK_TIMEOUT": "10"}
         before = set(os.listdir(self.tmp.name))
         p = subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=env, cwd=self.tmp.name, timeout=60)
         self.assertEqual(set(os.listdir(self.tmp.name)), before, "the check left a file behind")

@@ -284,6 +284,8 @@ python3 -m unittest tests.test_voice_check       # the script against a stand-in
    Chris. It fails with its own message when the stream gives no snapshot (nothing was sent then), when the fake route refuses, and
    when the event is sent but never arrives.
 
+5. `own-*` (H-036): kitt's own actions through the adapter's test-only scope, one action, one announcement, one log entry, then the test permission is removed and the real switch is unchanged. Details and the contract kitt must provide: `docs/kitt.md`, "Own actions on the box". Settings: `VOICE_CHECK_OWN` (0 skips), `VOICE_CHECK_OWN_URL`, `VOICE_CHECK_GATE_SECRET_FILE`.
+
 It records no audio and writes no file: bodies stay in shell variables. Settings (environment): `VOICE_CHECK_BASE` (default
 `http://127.0.0.1:8105`), `VOICE_CHECK_KITT_ACCOUNT`, `VOICE_CHECK_OWNER`, `VOICE_CHECK_TIMEOUT`, `VOICE_CHECK_BACKEND_URL`, `VOICE_CHECK_SECRET_FILE`, `VOICE_CHECK_EVENT_WAIT`.
 

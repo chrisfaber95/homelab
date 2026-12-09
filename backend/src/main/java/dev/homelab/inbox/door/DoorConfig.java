@@ -52,7 +52,8 @@ class DoorConfig {
     LivePorts livePorts(dev.homelab.inbox.core.Briefs briefs, Jobs jobs, dev.homelab.inbox.core.JobRuns runs,
                         dev.homelab.inbox.core.JobEngine engine, dev.homelab.inbox.jobs.JobsWriter writer, Settings conf,
                         tools.jackson.databind.json.JsonMapper json) {
-        return new LivePorts(briefs, jobs, runs, engine, writer, LivePorts.http(conf.searchUrl()), json);
+        return new LivePorts(briefs, jobs, runs, engine, writer, LivePorts.http(conf.searchUrl()),
+                LivePorts.httpFind(conf.searchUrl()), json);
     }
 
     @Bean

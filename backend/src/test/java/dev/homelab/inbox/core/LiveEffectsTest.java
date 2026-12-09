@@ -133,6 +133,29 @@ class LiveEffectsTest {
     }
 
     @Test
+    void kittsLookupRunsAsClaudeWithThePromptOnStdinAndReadsClaudesJson() {
+        runner.answer = c -> new Finished(0, "warning line\n{\"type\":\"result\",\"is_error\":false,\"result\":\"Port 8130 refused.\"}\n", "", false);
+        Effects.RouteAnswer a = fx.assist(900001, "Chris asked: voice logs?", true);
+        assertThat(runner.joined()).containsExactly("sudo -n -u claude /bin/homelab-kitt-assist 900001 act");
+        assertThat(runner.commands.get(0).stdin()).isEqualTo("Chris asked: voice logs?");
+        assertThat(runner.commands.get(0).timeout()).isEqualTo(java.time.Duration.ofSeconds(300));
+        assertThat(a.error()).isFalse();
+        assertThat(a.text()).isEqualTo("Port 8130 refused.");
+        fx.assist(900002, "p", false);
+        assertThat(runner.joined().get(1)).endsWith("900002 read");
+    }
+
+    @Test
+    void aLookupThatTimesOutOrGivesNoJsonIsAnErrorWithTheReason() {
+        runner.answer = c -> new Finished(-1, "", "", true);
+        assertThat(fx.assist(1, "p", true).stderr()).isEqualTo("the lookup took longer than 300 s");
+        runner.answer = c -> new Finished(1, "", "sudo: a password is required", false);
+        Effects.RouteAnswer a = fx.assist(2, "p", true);
+        assertThat(a.error()).isTrue();
+        assertThat(a.stderr()).isEqualTo("sudo: a password is required");
+    }
+
+    @Test
     void mergeUsesGhPrMergeWithTheHeadAndTheTitle() {
         fx.merge("o/r", 7, "abc123", "Merge PR #7: x (build without me)");
         assertThat(runner.joined()).containsExactly(

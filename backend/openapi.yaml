@@ -1189,17 +1189,17 @@ paths:
         "403": {$ref: "#/components/responses/PageForbiddenCsrf"}
         "404": {$ref: "#/components/responses/PageNotFound"}
   /discord/{switch}/{state}:
-    x-code: ["/discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks|kitt_claude)/(on|off)"]
+    x-code: ["/discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks|kitt_claude|kitt_assist_acts)/(on|off)"]
     post:
       tags: [page]
       summary: Switch Discord, Discord approvals, kitt, kitt's voice or approving by voice on or off
       x-access: page
       description: |
         Stores `switch:<name>` in the `kv` table and logs `switch <name> <state> by <device>`. 303 to `/#kitt` for the
-        kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`, `kitt_speaks`, `kitt_claude`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
+        kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`, `kitt_speaks`, `kitt_claude`, `kitt_assist_acts`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
         voice is on unless turned off, approving by voice is off until turned on.
       parameters:
-        - {name: switch, in: path, required: true, schema: {type: string, enum: [discord, discord_approvals, kitt, kitt_voice, kitt_voice_approve, kitt_speaks, kitt_claude]}}
+        - {name: switch, in: path, required: true, schema: {type: string, enum: [discord, discord_approvals, kitt, kitt_voice, kitt_voice_approve, kitt_speaks, kitt_claude, kitt_assist_acts]}}
         - {name: state, in: path, required: true, schema: {type: string, enum: ["on", "off"]}}
         - {$ref: "#/components/parameters/Origin"}
       requestBody: {$ref: "#/components/requestBodies/CsrfForm"}
@@ -2208,7 +2208,7 @@ components:
         forge_link: {type: string, description: "address of the Forge line in config/services.conf, or empty"}
         switches:
           type: object
-          required: [discord, discord_approvals, discord_on, kitt, kitt_voice, kitt_voice_approve, kitt_speaks, kitt_claude, kitt_may]
+          required: [discord, discord_approvals, discord_on, kitt, kitt_voice, kitt_voice_approve, kitt_speaks, kitt_claude, kitt_assist_acts, kitt_may]
           properties:
             discord: {type: boolean, description: "the stored Discord switch"}
             discord_approvals: {type: boolean, description: "the stored approvals switch"}
@@ -2218,6 +2218,7 @@ components:
             kitt_voice_approve: {type: boolean, description: "approving by voice from kitt; off until turned on"}
             kitt_speaks: {type: boolean, description: "Kitt speaks up (H-035): announcements, greeting and briefing; on unless turned off"}
             kitt_claude: {type: boolean, description: "Kitt uses Claude (ANSWER_MODEL, Haiku) to read home commands and answer typed questions; off: the local model and the private search. On unless turned off"}
+            kitt_assist_acts: {type: boolean, description: "Kitt's lookup may act: kitt's lookup run (claude, homelab-kitt-assist) may run commands, change files, start tasks and jobs, restart services and merge PRs; off: read-only tools. On unless turned off"}
             kitt_may: {type: array, items: {type: string}, description: "kitt's permissions, sorted"}
         usage:
           type: object

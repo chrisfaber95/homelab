@@ -77,6 +77,12 @@ public final class Ports {
     /** The private search ({@code search.ask}): {@code found}, {@code answer}, {@code citations}. */
     public interface Search {
         Result ask(String question);
+
+        /** The ranked chunks of the private search for {@code query} ({@code GET /v1/search}, no model: about 2 s):
+         * {@code results}, each with {@code path}, {@code location}, {@code date}, {@code snippet}. */
+        default Result find(String query) {
+            return Result.error(501, "no quick search here");
+        }
     }
 
     /** The monitor's checks ({@code overview.health()["checks"]}): name to {@code {status, text}}. */

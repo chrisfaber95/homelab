@@ -207,6 +207,16 @@ final class DoorFixture {
             asked.add(question);
             return answer;
         }
+
+        /** The quick ranked search; null keeps the port's default (none here: the answerer falls back to ask). */
+        Result found;
+        final List<String> finds = new ArrayList<>();
+
+        @Override
+        public Result find(String query) {
+            finds.add(query);
+            return found != null ? found : Search.super.find(query);
+        }
     }
 
     static final class FakeOwner implements OwnerCheck {
@@ -309,6 +319,8 @@ final class DoorFixture {
         jobs.paused.clear();
         jobs.pauseFails = null;
         search.asked.clear();
+        search.finds.clear();
+        search.found = null;
         search.answer = Result.error(502, "no search here");
         checks.clear();
         logs.clear();

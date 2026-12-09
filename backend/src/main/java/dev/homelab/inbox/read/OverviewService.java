@@ -520,7 +520,7 @@ public class OverviewService {
                 "switches", map("discord", discord, "discord_approvals", switchOn("discord_approvals"),
                         "discord_on", discord, "kitt", switchOn("kitt"), "kitt_voice", voiceOn("enabled", true),
                         "kitt_voice_approve", voiceOn("approve", false), "kitt_speaks", switchOn("kitt_speaks"),
-                        "kitt_claude", switchOn("kitt_claude"), "kitt_may", clientMay("kitt")),
+                        "kitt_claude", switchOn("kitt_claude"), "kitt_assist_acts", switchOn("kitt_assist_acts"), "kitt_may", clientMay("kitt")),
                 "usage", usage,
                 "health", map("checks", checks, "last", h.last(), "deploys", deploys, "backup", backup));
     }

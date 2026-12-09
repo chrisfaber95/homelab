@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# homelab: kitt's lookup run (docs/kitt.md, "Kitt as an assistant"). Runs as `claude`, started by the inbox backend
+# (inbox-runner) through one sudoers line (scripts/21-inbox.sh):
+#   sudo -n -u claude homelab-kitt-assist <id> act|read      the prompt on stdin, Claude's json document on stdout
+# act:  Claude Code with all its tools in auto mode (the switch "Kitt's lookup may act" is on): Bash, file edits,
+#       gh (merges included), homelab-admin, homelab-kitt-door (tasks, jobs).
+# read: only reading tools: Read/Grep/Glob and a fixed list of read-only commands.
+# ASSIST_MODEL comes from config/inbox.conf; the backend bounds the whole run with ASSIST_SECONDS (--max-turns of
+# claude -p does not work, see .claude/rules/inbox.md).
+set -euo pipefail
+
+ROOT="$(dirname "$(dirname "$(readlink -f "$0")")")"
+# shellcheck source=../config/inbox.conf
+source "$ROOT/config/inbox.conf"
+
+id=${1:-}
+mode=${2:-}
+[[ $id =~ ^[0-9]{1,7}$ ]] || { echo "usage: homelab-kitt-assist <id> act|read" >&2; exit 2; }
+[[ $mode == act || $mode == read ]] || { echo "usage: homelab-kitt-assist <id> act|read" >&2; exit 2; }
+
+# sudo resets HOME and PATH; claude's Claude Code is in ~/.local/bin.
+export HOME=${KITT_ASSIST_HOME:-/home/claude}
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export KITT_ASSIST=1   # claude/CLAUDE.md: the merge exception of kitt's lookup run
+work="$HOME/kitt-assist"
+mkdir -p "$work"
+cd "$work"
+
+system="$ROOT/runner/kitt-assist.md"
+[[ -r $system ]] || { echo "$system is missing" >&2; exit 2; }
+
+models=()
+[[ -n ${ASSIST_MODEL:-} ]] && models=(--model "$ASSIST_MODEL")
+[[ -n ${ASSIST_MODEL:-} && -n ${FALLBACK_MODEL:-} ]] && models+=(--fallback-model "$FALLBACK_MODEL")
+
+if [[ $mode == act ]]; then
+  tools=(--permission-mode auto)  # like inbox tasks: auto mode, never bypassPermissions (CLAUDE.md)
+else
+  tools=(--tools "Read,Grep,Glob,Bash" --permission-mode dontAsk --allowedTools
+         "Read" "Grep" "Glob" "mcp__homelab-search__search" "mcp__homelab-search__ask"
+         "Bash(homelab-deploy status:*)" "Bash(homelab-search query:*)" "Bash(homelab-search ask:*)"
+         "Bash(homelab-admin status:*)" "Bash(homelab-admin changes:*)" "Bash(homelab-health:*)"
+         "Bash(homelab-kitt-door state:*)" "Bash(homelab-kitt-door jobs:*)" "Bash(homelab-kitt-door drafts:*)"
+         "Bash(journalctl:*)" "Bash(systemctl status:*)" "Bash(systemctl list-units:*)"
+         "Bash(gh pr list:*)" "Bash(gh pr view:*)" "Bash(gh pr checks:*)" "Bash(gh pr diff:*)"
+         "Bash(gh issue list:*)" "Bash(gh issue view:*)" "Bash(gh run list:*)" "Bash(gh run view:*)"
+         "Bash(git log:*)" "Bash(git show:*)" "Bash(git diff:*)" "Bash(git status:*)")
+fi
+
+# The prompt arrives on stdin (it holds the box notes; as an argument a long one would hit the 128 KiB limit).
+exec claude -p --append-system-prompt "$(cat "$system")" "${models[@]}" "${tools[@]}" --output-format json

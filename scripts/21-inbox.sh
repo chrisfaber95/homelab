@@ -8,7 +8,7 @@
 #   van DATA_REPO, een eigen privé repo (de homelab-repo mag public).
 # Opnieuw draaien na een wijziging aan bin/homelab-inbox-task, runner/, bin/homelab-admin, bin/homelab-health, frontend/ of config/inbox.conf.
 # Draai als: sudo bash /var/lib/homelab/repo/scripts/21-inbox.sh
-# homelab-rerun: root runner bin/homelab-inbox-task bin/homelab-admin bin/homelab-health frontend config/inbox.conf config/services.conf config/clients.json config/admin.conf config/deploy.conf config/llm.conf config/backup.conf
+# homelab-rerun: root runner bin/homelab-inbox-task bin/homelab-kitt-assist bin/homelab-kitt-door bin/homelab-admin bin/homelab-health frontend config/inbox.conf config/services.conf config/clients.json config/admin.conf config/deploy.conf config/llm.conf config/backup.conf
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -112,7 +112,7 @@ fi
 
 echo "== Programma's naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/config"
-for f in homelab-inbox-task homelab-admin homelab-health; do
+for f in homelab-inbox-task homelab-kitt-assist homelab-kitt-door homelab-admin homelab-health; do
   install -m 755 "$REPO/bin/$f" "$DEST/bin/$f"
 done
 for f in inbox.conf services.conf clients.json admin.conf deploy.conf llm.conf backup.conf; do install -m 644 "$REPO/config/$f" "$DEST/config/$f"; done
@@ -172,6 +172,32 @@ EOF
 visudo -cf /etc/sudoers.d/homelab-inbox.tmp
 chmod 440 /etc/sudoers.d/homelab-inbox.tmp
 mv /etc/sudoers.d/homelab-inbox.tmp /etc/sudoers.d/homelab-inbox
+
+echo "== Kitt as an assistant (docs/kitt.md): the lookup run as claude, its door token, the journal for claude"
+# Chris's choice (2026-12-09): kitt's lookup run is Claude Code as `claude` (gh, the repos, homelab-admin's list, the
+# second brain), started by the inbox with exactly one command. The prompt comes on stdin; sudo passes nothing else.
+cat > /etc/sudoers.d/homelab-kitt-assist.tmp <<EOF
+# homelab: the inbox (inbox-runner) starts kitt's lookup run as claude; nothing else.
+inbox-runner ALL=(claude) NOPASSWD: $DEST/bin/homelab-kitt-assist
+EOF
+visudo -cf /etc/sudoers.d/homelab-kitt-assist.tmp
+chmod 440 /etc/sudoers.d/homelab-kitt-assist.tmp
+mv /etc/sudoers.d/homelab-kitt-assist.tmp /etc/sudoers.d/homelab-kitt-assist
+ln -sfn "$DEST/bin/homelab-kitt-door" /usr/local/bin/homelab-kitt-door   # on the lookup run's PATH
+# The door token of the client kitt-assist (config/clients.json): the inbox reads it to check, claude to call.
+KITT_ASSIST_TOKEN=/etc/homelab/chat-kitt-assist-token
+[[ -s $KITT_ASSIST_TOKEN ]] || ( umask 077; openssl rand -hex 32 > "$KITT_ASSIST_TOKEN" )
+chown root:inbox-runner "$KITT_ASSIST_TOKEN"
+chmod 640 "$KITT_ASSIST_TOKEN"
+setfacl -m u:claude:r "$KITT_ASSIST_TOKEN"
+# Logs for the lookup run (journalctl as claude). sudo -u claude picks the group up at once; claude's own login
+# sessions after their next login.
+id -nG claude | tr ' ' '\n' | grep -qx systemd-journal || usermod -aG systemd-journal claude
+sudo -l -U inbox-runner | grep -q "(claude) NOPASSWD: $DEST/bin/homelab-kitt-assist" \
+  || { echo "The sudoers line for homelab-kitt-assist is missing." >&2; exit 1; }
+runuser -u inbox-runner -- test -r "$KITT_ASSIST_TOKEN" || { echo "inbox-runner can't read $KITT_ASSIST_TOKEN." >&2; exit 1; }
+runuser -u claude -- test -r "$KITT_ASSIST_TOKEN" || { echo "claude can't read $KITT_ASSIST_TOKEN." >&2; exit 1; }
+runuser -u claude -- test -x /home/claude/.local/bin/claude || { echo "claude has no Claude Code in ~/.local/bin." >&2; exit 1; }
 
 ask_token() { # ask_token <bestand> <eigenaar> <uitleg> <testfunctie>
   local file=$1 owner=$2 help=$3 test=$4 t

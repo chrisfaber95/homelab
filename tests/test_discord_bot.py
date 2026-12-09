@@ -293,6 +293,16 @@ class Approvals(BotTest):
         await self.bot.on_button(FakeCtx(), cid)
         self.assertEqual(len(self.api.did("confirm")), 1)
 
+    async def test_new_starts_a_fresh_conversation(self):
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "!new")
+        self.assertEqual(self.api.did("new_conversation"), [{}])
+        self.assertIn("fresh conversation", ctx.texts)
+        self.api.replies["new_conversation"] = (403, {"error": "refused: no permission 'write'"})
+        denied = FakeCtx()
+        await self.bot.on_message(denied, "!new")
+        self.assertNotIn("fresh conversation", denied.texts)
+
     async def test_drafts_have_both_buttons_and_each_asks_for_confirm(self):
         self.api.replies["drafts"] = (200, {"briefs": [{"id": "H-016", "title": "Chat"}]})
         ctx = FakeCtx()

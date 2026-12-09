@@ -74,6 +74,38 @@ class Assist(unittest.TestCase):
             self.assertNotRegex(t, r"gh pr merge|homelab-admin service|run_job|kitt-door task|systemctl restart|git push",
                                 t)
 
+    def test_two_consecutive_lookups_of_a_conversation_use_the_same_claude_session(self):
+        sid = "0b8f1c52-6d3e-4f6a-9a51-2f6f0c1d7e11"
+        self.assertEqual(self.run_assist("900003", "act", sid, "new").returncode, 0)
+        first = self.argv()
+        self.assertEqual(first[first.index("--session-id") + 1], sid)
+        self.assertNotIn("--resume", first)
+        self.assertEqual(self.run_assist("900004", "act", sid, "resume", stdin="and the other one?").returncode, 0)
+        second = self.argv()
+        self.assertEqual(second[second.index("--resume") + 1], sid)  # the same session, not a fresh one
+        self.assertNotIn("--session-id", second)
+        self.assertEqual((self.home / "stdin").read_text(), "and the other one?")
+
+    def test_read_mode_resumes_too_and_keeps_its_tools(self):
+        sid = "0b8f1c52-6d3e-4f6a-9a51-2f6f0c1d7e11"
+        self.assertEqual(self.run_assist("900005", "read", sid, "resume").returncode, 0)
+        a = self.argv()
+        self.assertEqual(a[a.index("--resume") + 1], sid)
+        self.assertEqual(a[a.index("--permission-mode") + 1], "dontAsk")
+        self.assertEqual(a[a.index("--tools") + 1], "Read,Grep,Glob,Bash")
+
+    def test_without_a_session_the_run_is_a_one_off(self):
+        self.assertEqual(self.run_assist("900006", "act").returncode, 0)
+        a = self.argv()
+        self.assertNotIn("--resume", a)
+        self.assertNotIn("--session-id", a)
+
+    def test_a_bad_session_starts_nothing(self):
+        sid = "0b8f1c52-6d3e-4f6a-9a51-2f6f0c1d7e11"
+        for args in (["1", "act", "not-a-uuid", "new"], ["1", "act", sid], ["1", "act", sid, "fork"], ["1", "act", "", "new"]):
+            r = self.run_assist(*args)
+            self.assertEqual(r.returncode, 2, args)
+
     def test_bad_arguments_start_nothing(self):
         for args in (["x", "act"], ["1", "root"], ["1"], []):
             r = self.run_assist(*args)

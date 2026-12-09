@@ -253,6 +253,24 @@ public class ChatActions {
         return o;
     }
 
+    /** Set by the wiring of the continued conversation (H-037). */
+    private volatile dev.homelab.inbox.conversation.ConversationSessions sessions;
+
+    public void attachSessions(dev.homelab.inbox.conversation.ConversationSessions s) {
+        this.sessions = s;
+    }
+
+    /** {@code new_conversation}: a fresh conversation; the next message has no earlier context. The old one stays readable. */
+    public Result newConversation(String client) {
+        if (!conversation.allowed(client, "write")) {
+            return refused(client, "write");
+        }
+        if (sessions == null) {
+            return Result.error(503, "the continued conversation is not wired");
+        }
+        return Result.of(200, "conversation", sessions.startNew());
+    }
+
     /** {@code message}: a plain message from a client, read for a home command before it goes to the private search. */
     public Result message(String client, String text) {
         if (!conversation.allowed(client, "ask")) {

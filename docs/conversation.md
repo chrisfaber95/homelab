@@ -23,6 +23,40 @@ Text and link are scrubbed with the memory's secret filter (`config.SECRET_RE`) 
 replaced by `[removed: looks like a secret]`, the rest stays. Entries are cut at 20000 characters. Storing never breaks
 the caller: if it fails, the notification is still sent and the failure is in the journal.
 
+## Continued conversations (H-037)
+
+The one shared conversation is cut into *conversations*, each with a start. Kitt and Discord continue the current one:
+neither keeps history of its own, and a follow-up in either sees what was said in both. Code:
+`backend/.../conversation/ConversationSessions.java`; state: one JSON value in `kv` (`conversation:sessions`, written
+only by that class). An ended conversation is not deleted: it is the range of entries it covered, so it stays readable.
+
+- **What Claude sees.** *Quick answer* (`ClaudeVoiceAnswerer`): every said entry of the current conversation (kinds
+  `message`, `question`, `answer`; notifications are left out), oldest first, with who and from which client, nothing cut
+  to a window, then the question and the box notes. *Lookup run* (`bin/homelab-kitt-assist`, `docs/kitt.md`): one Claude
+  session per conversation. The first lookup starts it (`--session-id <uuid>`) and is told the conversation so far; every
+  later lookup resumes it (`--resume <uuid>`) and is told only what was said since the last one. If Claude no longer has
+  the session ("No conversation found") it is replaced once, started again from the whole conversation.
+- **Discord.** Its messages are in the shared conversation, so kitt sees them. A Discord question is still answered by the
+  private search, and that answer is shown in Discord only, not stored: kitt's later answers do not see it.
+- **Idle rule.** A message from Chris that comes `CONVERSATION_IDLE_MINUTES` or more after the last said entry (his or
+  the box's answer) starts a fresh conversation: 44 minutes continues, 45 starts fresh. The default is 45. The value is
+  read on every message from `kv` `conversation:idle_minutes` (`ConversationSessions.setIdleMinutes`; the homelab page's
+  Kitt section will edit it), else `CONVERSATION_IDLE_MINUTES` in `config/inbox.conf`, else 45. A box answer arriving late
+  never starts a conversation. A conversation begins with its first message, so the start time is that of the first message.
+- **New conversation.** `POST /api/conversations/new` on kitt's door (permission `write`) and the Discord command
+  `!new` / `/new` (action `new_conversation`) end the current conversation and start a fresh one: the next message has no
+  earlier context and the first lookup starts a new Claude session. A conversation with no messages is dropped silently.
+- **Reading them (kitt's door, loopback like the rest, permission `read`).** `GET /api/conversations` gives
+  `{current: {id, started, last, messages}, past: [{id, started, ended, reason: idle|manual, messages}], idle_minutes}`;
+  `GET /api/conversations/<id>` the conversation with its `entries` (everything said, approvals included);
+  `GET /api/clients/kitt` also carries `conversation` (the current one), so kitt can show when it began.
+- **When one ends** (idle or manual) `ConversationSessions` calls every `ConversationSessions.Listener` bean once with the
+  `Ended` record: id, start, end, reason and its full messages. Nothing summarises it here; a listener does that. A listener
+  that fails is logged and does not stop the fresh conversation.
+- **Effect on Claude usage.** See the PR of this change; in short, the quick answer prompt grows with the conversation
+  (Haiku, short messages), a resumed lookup session grows in context but each lookup after the first is told only the
+  new messages, and the idle rule is what bounds both: after 45 quiet minutes the next message starts from nothing.
+
 ## Clients and permissions
 
 `config/clients.json` lists each client with its permissions: `read`, `write`, `ask`, `start_task`, `answer`,
@@ -100,6 +134,7 @@ a plain message read for a home command (`message`, below). Body `{"action": ...
 | `jobs` / `run_job` | `job` | `read` / `run_job` | list jobs / run one now (`jobs.dispatch`, manual) |
 | `research` | `question`, `mode` (`quick` default, or `deep`) | `research` | a read-only research run (`jobs.ask_research`, docs/jobs.md); the report comes back as a conversation entry; 429 with a message above the daily cap for Claude jobs |
 | `message` | `text` | `ask` | a plain message: the local model reads it for a home command (see "Home commands" below). `{"handled": true, "reply": ...}` when it was one (done, or asked which); `{"handled": false}` when the client should answer from the private search; `home_off: true` when the local model is unavailable (then `reply` is the notice) |
+| `new_conversation` | | `write` | starts a fresh conversation (below); `{"conversation": {id, started, ...}}`. The Discord command `!new` (and `/new`) |
 | `drafts` | | `read` | draft briefs |
 | `approve` | `brief`, `mode` (`build` or `without-me`) | `approve` | step one: a pending approval and a `confirm` token |
 | `confirm` | `confirm` | `approve` | step two: approves and starts the build |

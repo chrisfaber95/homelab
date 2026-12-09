@@ -143,7 +143,7 @@ A turn:
      approving is answered in words. Claude's answer only starts the rails below (the setting, a draft brief, the read-back,
      a spoken yes); it never approves by itself.
 5. Speech: the answer is cut into sentences and each is made with `/v1/speak` and announced before the next is made, so a long
-   answer starts at its first sentence. The chosen voice is read on every turn. Typed questions never speak.
+   answer starts at its first sentence. The chosen voice is read on every turn. Typed questions never speak. A voice turn continues the box's conversation like a typed one: Claude gets what was said earlier (`docs/conversation.md`, "Continued conversations").
 
 ### One voice per language (H-035)
 

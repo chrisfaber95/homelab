@@ -21,6 +21,7 @@ TASK_BUTTON_TTL = 3600
 TASK_MARK = re.compile(r"\(task (\d+)\)")
 HELP = ("Send a message to ask a question: the answer comes from your private search, with sources.\n"
         "Commands: `!task <repo|auto> <text>`, `!status`, `!jobs`, `!run <job>`, `!drafts`, "
+        "`!new` (start a fresh conversation: earlier messages are no longer used as context), "
         "`!research [quick|deep] <question>` (a report with sources, one Claude run), `!approve <brief> [without-me]` (also as slash commands). Reply to a question from Claude to answer it. "
         "Approving always asks for a confirm button; a message like \"approve H-016\" does nothing.")
 
@@ -207,6 +208,10 @@ class Bot:
             status, body = await self.call(self.api.action, "task", repo=repo, text=text.strip())
             return await ctx.send(f"Task #{body['task']} started on {repo}: {body['url']}" if status == 200
                                   else failure(status, body))
+        if name == "new":
+            status, body = await self.call(self.api.action, "new_conversation")
+            return await ctx.send("Started a fresh conversation. What was said before stays readable in kitt, "
+                                  "but is no longer used as context." if status == 200 else failure(status, body))
         if name == "status":
             status, body = await self.call(self.api.action, "state")
             if status != 200:

@@ -226,11 +226,14 @@ fi
 # The announcement is a test one (not spoken, not counted, not sent to Discord). The check then reads the log, removes the test
 # permission and reads the log again. The adapter is on loopback and answers only with the gate secret (root reads it).
 own_json() {   # own_json <method> <path> [body]: through kitt's adapter with the gate secret on stdin, never in an argument
-  local method=$1 path=$2 data=${3:-}
+  # The adapter passes the caller's Tailscale identity on to the box, and the box's kitt door answers only the owner, as
+  # the gate would send it for Chris: without it every call is refused ("disconnected", 503).
+  local method=$1 path=$2 data=${3:-} who_hdr=()
+  [[ -z $owner ]] || who_hdr=(-H "Tailscale-User-Login: $owner")
   if [[ -n $data ]]; then
-    call env -- -X "$method" -H @- -H 'Content-Type: application/json' -d "$data" "$OWN_URL$path" <<<"X-Kitt-Gate: $(<"$GATE_SECRET_FILE")"
+    call env -- -X "$method" -H @- "${who_hdr[@]}" -H 'Content-Type: application/json' -d "$data" "$OWN_URL$path" <<<"X-Kitt-Gate: $(<"$GATE_SECRET_FILE")"
   else
-    call env -- -X "$method" -H @- "$OWN_URL$path" <<<"X-Kitt-Gate: $(<"$GATE_SECRET_FILE")"
+    call env -- -X "$method" -H @- "${who_hdr[@]}" "$OWN_URL$path" <<<"X-Kitt-Gate: $(<"$GATE_SECRET_FILE")"
   fi
 }
 own_log_count() {   # own_log_count <id>: sets COUNT to the number of test log entries of that event, or "" when unreadable

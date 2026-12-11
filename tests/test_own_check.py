@@ -17,6 +17,7 @@ class Kitt(http.server.BaseHTTPRequestHandler):
     mode = "ok"        # ok | no-route | two-entries | leaves-entry | flips-switch
     state = {}
     gates = []
+    who = []           # the Tailscale identity each adapter call carried: the adapter passes it on to the box
     switch = {"enabled": False, "switch": "off"}
 
     def send(self, status, body):
@@ -35,14 +36,14 @@ class Kitt(http.server.BaseHTTPRequestHandler):
             return self.send(200, body)
         if not self.path.startswith("/v1/"):
             return self.send(404, {})
-        Kitt.gates.append(self.headers.get("X-Kitt-Gate"))
+        Kitt.gates.append(self.headers.get("X-Kitt-Gate")); Kitt.who.append(self.headers.get("Tailscale-User-Login"))
         if self.path == "/v1/acting/log":
             return self.send(200, {"entries": Kitt.state.get("entries", [])})
         self.send(404, {})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        Kitt.gates.append(self.headers.get("X-Kitt-Gate"))
+        Kitt.gates.append(self.headers.get("X-Kitt-Gate")); Kitt.who.append(self.headers.get("Tailscale-User-Login"))
         if self.path != "/v1/acting/selftest" or Kitt.mode == "no-route":
             return self.send(404, {"error": "not found"})
         n = 2 if Kitt.mode == "two-entries" else 1
@@ -51,7 +52,7 @@ class Kitt(http.server.BaseHTTPRequestHandler):
         self.send(200, {"actions": n, "announcements": 1, "log_entries": n})
 
     def do_DELETE(self):
-        Kitt.gates.append(self.headers.get("X-Kitt-Gate"))
+        Kitt.gates.append(self.headers.get("X-Kitt-Gate")); Kitt.who.append(self.headers.get("Tailscale-User-Login"))
         if Kitt.mode != "leaves-entry":
             Kitt.state["entries"] = []
         self.send(200, {"permission_removed": True})
@@ -62,7 +63,7 @@ class Kitt(http.server.BaseHTTPRequestHandler):
 
 class OwnCheck(unittest.TestCase):
     def setUp(self):
-        Kitt.mode, Kitt.state, Kitt.gates = "ok", {}, []
+        Kitt.mode, Kitt.state, Kitt.gates, Kitt.who = "ok", {}, [], []
         d = Path(tempfile.mkdtemp())
         self.secret = d / "gate"
         self.secret.write_text("gate-s3cret\n")
@@ -87,6 +88,7 @@ class OwnCheck(unittest.TestCase):
         self.assertTrue(all(c["ok"] for c in calls.values()), calls)
         self.assertEqual(Kitt.state["entries"], [], "the test permission and its log entry must be gone")
         self.assertEqual(set(Kitt.gates), {"gate-s3cret"}, "every adapter call carries the gate secret")
+        self.assertEqual(set(Kitt.who), {"chris@example.com"}, "every adapter call names the owner, or the box refuses it")
 
     def test_the_real_switch_stays_off(self):
         calls = self.run_check()

@@ -53,7 +53,7 @@ Notes:
 
 ## The fake feed
 
-`POST /internal/events/fake` (loopback, facade secret like every `/internal` route) injects any kind:
+`POST /internal/events/fake` (loopback, facade secret like every `/internal` route) injects any kind. With the front door on (since the cut-over) the front door refuses loopback calls, so this one route has its own door, `FakeEventDoorFilter`: loopback peer address, `POST`, and the facade secret from `/var/lib/homelab-inbox/backend-secret`; every other `/internal` path stays behind the front door:
 
 ```
 curl -s -H "X-Inbox-Facade: $(cat /var/lib/homelab-inbox/backend-secret)" -H 'Content-Type: application/json' \

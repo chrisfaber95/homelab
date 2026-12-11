@@ -34,10 +34,13 @@ Installed for every session of `claude` from `claude/skills/jira/` in the homela
 | `jira comment SCRUM-96 "..."` | Add a comment. |
 | `jira sprints [--all]` | Sprints of the board with id, state and issue count. |
 | `jira sprint-create "Name" [--goal ..]` / `jira sprint-add 13 SCRUM-1 SCRUM-2` | New future sprint / move issues into a sprint. |
+| `jira sprint-edit 13 [--name ..] [--goal ..] [--start 2027-03-01T09:00:00+01:00] [--end ..]` | Rename a sprint, set its goal or dates. |
+| `jira sprint-move-before 15 3` | Move future sprint 15 up the board to just before sprint 3. |
 | `jira sync-spec <SPEC.md> [--dry-run] [--label lap-journal]` | Add what a spec has and Jira lacks (below). |
 
 Descriptions are plain text: a blank line starts a paragraph, `` `x` `` becomes code, lines starting with `- ` become
-a bullet list. The helper turns that into Jira's document format.
+a bullet list, lines starting with `1. `, `2. ` a numbered list. The helper turns that into Jira's document format.
+`jira get` prints a description back in the same plain-text form, so you can edit it and pass it to `--desc`.
 
 ## Rules
 
@@ -55,10 +58,31 @@ Spec: `/home/claude/learning-project/SPEC.md` (milestones in section 4). The bac
 - Label `lap-journal` on every issue. One Epic per milestone, titled `M<n>: <title>`, plus `Setup: tools, repo and
   sample data` (SCRUM-5).
 - One Task per criterion (`- [ ]` line) under its milestone's epic. The title is the criterion without backticks,
-  cut at about 150 characters; the description holds the full criterion and its source. A ❔ criterion (only Chris
-  can check) also gets the label `chris-only`, and its title starts with `Chris checks:` when the marker led the line.
-- One future sprint per milestone, named `Lap Journal M<n> (week <n>)`, with that milestone's tasks. Sprints have no
-  dates; Chris starts each one himself.
+  cut at about 150 characters. A ❔ criterion (only Chris can check) also gets the label `chris-only`, and its title
+  starts with `Chris checks:` when the marker led the line.
+- Every task's description has this shape (Chris asked for the steps on 2026-12-11):
+
+  ```
+  <the full criterion>
+
+  Steps:
+
+  1. <concrete step, with the command, class, file or setting to use>
+  2. ...
+
+  Done when the check in the first line passes. <"Tick only after running the check above." or "Only Chris can check this one.">
+
+  Source: SPEC.md, section 4, M<n>.
+  ```
+
+  Three to six steps, written for Chris learning Java, Spring and Kubernetes: what to create, which annotation,
+  query or command, and how to run the check. The steps follow the spec (section 2 rules, section 3 API); never
+  contradict it. `sync-spec` creates new tasks without steps: write them right after with `jira edit KEY --desc`.
+- Sprints: one week each, Monday 09:00 to Sunday 23:00 (Europe/Amsterdam), with a one-line goal (the milestone's
+  outcome). `Lap Journal Setup (week 0)` from 2026-12-14, then `Lap Journal M<n> (week <n>)` in order (M1 from
+  2026-12-21, M12 ends 2027-03-14). A new milestone's sprint gets the week after the last sprint (`sprint-edit`).
+  Exceptions: the `oc` install task sits in M9, the SimHub export checks in M3. Chris starts each sprint himself;
+  moving dates of later sprints when one slips is fine when he asks.
 
 **When the spec changed** (a milestone or criteria added): run `jira sync-spec /home/claude/learning-project/SPEC.md
 --dry-run`, show Chris the plan if it is more than a few issues or anything is unclear, then run it without

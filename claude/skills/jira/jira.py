@@ -46,7 +46,8 @@ def api(method, path, body=None, ok404=False):
 # ---------- Atlassian Document Format (descriptions, comments)
 
 def adf(text):
-    """Plain text -> ADF. Blank line = new paragraph, `x` = code mark, lines starting '- ' = bullet list."""
+    """Plain text -> ADF. Blank line = new paragraph, `x` = code mark, lines starting '- ' = bullet list,
+    lines starting '1. ', '2. ' ... = numbered list."""
     def inline(s):
         out = []
         for i, part in enumerate(re.split(r'`([^`]*)`', s)):
@@ -59,7 +60,11 @@ def adf(text):
     content = []
     for block in re.split(r'\n\s*\n', (text or '').strip()):
         lines = block.split('\n')
-        if all(l.startswith('- ') for l in lines):
+        if all(re.match(r'\d+\. ', l) for l in lines):
+            content.append({'type': 'orderedList', 'content': [
+                {'type': 'listItem', 'content': [{'type': 'paragraph', 'content': inline(l.split('. ', 1)[1])}]}
+                for l in lines]})
+        elif all(l.startswith('- ') for l in lines):
             content.append({'type': 'bulletList', 'content': [
                 {'type': 'listItem', 'content': [{'type': 'paragraph', 'content': inline(l[2:])}]} for l in lines]})
         elif block.strip():
@@ -76,8 +81,10 @@ def adf_text(node):
     parts = [adf_text(c) for c in node.get('content', [])]
     if node.get('type') in ('paragraph', 'heading'):
         return ''.join(parts) + '\n'
-    if node.get('type') == 'listItem':
-        return '- ' + ''.join(parts)
+    if node.get('type') == 'orderedList':
+        return ''.join(f'{n}. {p}' for n, p in enumerate(parts, 1)) + '\n'
+    if node.get('type') == 'bulletList':
+        return ''.join('- ' + p for p in parts) + '\n'
     return ''.join(parts)
 
 
@@ -206,6 +213,26 @@ def cmd_sprint_create(a):
     print(s['id'], s['name'])
 
 
+def cmd_sprint_edit(a):
+    body = {k: v for k, v in (('name', a.name), ('goal', a.goal), ('startDate', a.start), ('endDate', a.end)) if v}
+    if not body:
+        sys.exit('Nothing to change.')
+    s = api('POST', f'/rest/agile/1.0/sprint/{a.sprint}', body)
+    print(s['id'], s['state'], s['name'], s.get('startDate', '-'), s.get('endDate', '-'))
+
+
+def cmd_sprint_move_before(a):
+    """Board order of future sprints: swap step by step until SPRINT sits just before TARGET."""
+    order = [s['id'] for s in sprints('future')]
+    if a.sprint not in order or a.target not in order:
+        sys.exit('Both sprints must be future sprints of the board.')
+    while order.index(a.sprint) > order.index(a.target):
+        i = order.index(a.sprint)
+        api('POST', f'/rest/agile/1.0/sprint/{a.sprint}/swap', {'sprintToSwapWith': order[i - 1]})
+        order[i - 1], order[i] = order[i], order[i - 1]
+    print('order:', ' '.join(map(str, order)))
+
+
 def cmd_sprint_add(a):
     sprint_add(a.sprint, a.keys)
     print('added', len(a.keys), 'issues to sprint', a.sprint)
@@ -329,6 +356,11 @@ def main():
     s = sub.add_parser('comment', help='add a comment'); s.add_argument('key'); s.add_argument('text'); s.set_defaults(f=cmd_comment)
     s = sub.add_parser('sprints', help='list sprints of the board with issue counts'); s.add_argument('--all', action='store_true'); s.set_defaults(f=cmd_sprints)
     s = sub.add_parser('sprint-create', help='create a future sprint'); s.add_argument('name'); s.add_argument('--goal'); s.set_defaults(f=cmd_sprint_create)
+    s = sub.add_parser('sprint-edit', help='rename a sprint or set its goal and dates (ISO, e.g. 2026-12-14T09:00:00+01:00)')
+    s.add_argument('sprint', type=int); s.add_argument('--name'); s.add_argument('--goal'); s.add_argument('--start'); s.add_argument('--end')
+    s.set_defaults(f=cmd_sprint_edit)
+    s = sub.add_parser('sprint-move-before', help='move a future sprint up the board, just before another one')
+    s.add_argument('sprint', type=int); s.add_argument('target', type=int); s.set_defaults(f=cmd_sprint_move_before)
     s = sub.add_parser('sprint-add', help='move issues into a sprint'); s.add_argument('sprint', type=int); s.add_argument('keys', nargs='+'); s.set_defaults(f=cmd_sprint_add)
     s = sub.add_parser('sync-spec', help='add missing milestone epics, criterion tasks and sprints from a spec')
     s.add_argument('spec'); s.add_argument('--project', **proj); s.add_argument('--label', default='lap-journal')

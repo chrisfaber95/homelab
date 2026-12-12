@@ -81,8 +81,9 @@ only a conversation with no messages has nothing to summarise).
   written, and no wiki page is touched. A vault session picks it up like an `/ingest` note (`tests/test_summary_ingest.py`).
 - **Fallback.** Every summary is also kept in the box's own store, `kv` `conversation:summaries` (JSON). When the write fails
   (no access, the path missing or read-only) the failure is logged (`the note could not be written to the second brain's
-  inbox`), the record says `kept`, and the fresh conversation has already begun. Access is not widened by this change: see
-  "Can it write?" in `docs/kitt.md`.
+  inbox`), the record says `kept`, and the fresh conversation has already begun. A `kept` summary is written again at
+  every start of the backend and after every ended conversation, without asking Claude again, until the write works.
+  Access: `inbox-runner` is in group `obsidian` (`scripts/21-inbox.sh`); see "Can it write?" in `docs/kitt.md`.
 - **Answers.** `ClaudeVoiceAnswerer` adds the newest 10 summaries (small talk too) to the quick answer's prompt and the lookup
   run's, with the instruction to say the answer comes from an earlier conversation. Discord's answer goes through the same
   answerer.

@@ -300,14 +300,22 @@ is only the homelab page's voice list; it is not on kitt's door and does not ret
 
 ## Can it write to the second brain's inbox? (H-037)
 
-Checked on 2026-12-09: `/srv/obsidian/second-brain/raw/inbox` is `drwxrwsr-x claude:obsidian`; the backend runs as
-`inbox-runner`, which is not in group `obsidian` (members: `chris`, `claude`), and its unit has `ProtectSystem=strict` with
-`ReadWritePaths` limited to the memory, jobs and home directories. So **as installed it cannot write there**: every summary
-takes the fallback (kept in the box's own store, one warning in the log, the fresh conversation starts), and the homelab
-page shows it as "kept on the box only". This change does not widen that. To let kitt write the notes, Chris would have to
-decide on both: put `inbox-runner` in group `obsidian` (a root change, `changes/`) and add the inbox path to `ReadWritePaths`
-in `systemd/homelab-inbox-backend.service`. Group `obsidian` also covers the rest of the vault, so the backend's own rule
-(it only ever creates one new file in `raw/inbox/`) is what keeps it to that folder.
+`/srv/obsidian/second-brain/raw/inbox` is `drwxrwsr-x claude:obsidian`. The backend runs as `inbox-runner`, and
+`scripts/21-inbox.sh` puts that account in group `obsidian` (Chris's choice, 2026-12-12), so it can create the notes. The
+task account `inbox` never joins: the script checks that. Group `obsidian` covers the whole vault, so the backend's own rule
+(`ConversationSummaries` only ever creates one new file in `raw/inbox/`, `CREATE_NEW`, never overwriting) is what keeps it
+to that folder.
+
+No unit change is needed: the base unit `systemd/homelab-inbox-backend.service` has `ProtectSystem=strict` with a short
+`ReadWritePaths`, but the cut-over drop-in `10-cutover.conf` (`changes/0011-inbox-java-cutover`) sets `ProtectSystem=no`
+and `ProtectHome=no`, so the file system is not narrowed and the group is the only gate. (Until 2026-12-12 this section said
+both changes were needed; the drop-in makes the second one moot.)
+
+The running backend sees the new group only after a restart (`scripts/27-backend.sh` restarts it when no task is running).
+At every start, and after every ended conversation, it writes the summaries that were `kept` (only in the box's own store)
+to the inbox, so the ones from before the access are not lost; Claude is not asked again. Check: the homelab page shows
+"waiting" or "processed" instead of "kept on the box only", and the journal has `summary note(s) that were kept on the box
+are now in the second brain's inbox`.
 
 ## After a rebuild
 

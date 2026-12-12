@@ -3,6 +3,7 @@ package dev.homelab.inbox.conversation;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.read.Settings;
+import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,7 +34,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * The box's own store is one JSON list in {@code kv} ({@value #KEY}); it holds every summary, whether or not the vault got
  * a note, so answers and the habit pass can read them. A record is made at once, before Claude is asked, so a conversation
- * is never skipped: when Claude fails, the record stays {@code pending} and is tried again at the next end.
+ * is never skipped: when Claude fails, the record stays {@code pending} and is tried again at the next end. A summary that
+ * is {@code kept} (the write failed) is written to the vault again when the backend starts and at every end, so the notes
+ * arrive once the access is there; it is never summarised again.
  */
 @Component
 public class ConversationSummaries implements ConversationSessions.Listener {
@@ -149,7 +152,10 @@ public class ConversationSummaries implements ConversationSessions.Listener {
                 save(s);
             }
         }
-        executor.execute(this::summarisePending);
+        executor.execute(() -> {
+            summarisePending();
+            retryKept();
+        });
     }
 
     /** Summarises every record that has no summary yet, oldest first; one failing does not stop the others. */
@@ -168,6 +174,52 @@ public class ConversationSummaries implements ConversationSessions.Listener {
             } catch (RuntimeException e) {
                 LOG.warn("conversation {}: the summary could not be made, it stays pending: {}", id, e.toString());
             }
+        }
+    }
+
+    /** At start: the summaries that are only on the box go to the vault now, if they can. Never stops the start. */
+    @PostConstruct
+    void start() {
+        executor.execute(() -> {
+            try {
+                retryKept();
+            } catch (RuntimeException e) {
+                LOG.warn("the summaries kept on the box could not be retried at start: {}", e.toString());
+            }
+        });
+    }
+
+    /**
+     * Writes every {@code kept} summary to the vault's inbox, as the same one new file per conversation; a record whose
+     * write fails again stays {@code kept}. Synchronized as a whole, so two passes never write the same note twice.
+     */
+    public synchronized void retryKept() {
+        Store s = load();
+        int written = 0;
+        int failed = 0;
+        String problem = "";
+        for (Rec r : s.records) {
+            if (!r.status.equals("done") || !r.vault.equals("kept") || r.text.isBlank()) {
+                continue;
+            }
+            try {
+                r.file = writeNote(r, r.text);
+                r.vault = "written";
+                r.error = "";
+                written++;
+            } catch (IOException | RuntimeException e) {
+                r.error = e.toString();
+                problem = r.error;
+                failed++;
+            }
+        }
+        if (written > 0) {
+            save(s);
+            LOG.info("{} summary note(s) that were kept on the box are now in the second brain's inbox", written);
+        }
+        if (failed > 0) {
+            LOG.warn("{} summary note(s) are still kept on the box only, the second brain's inbox cannot be written ({})",
+                    failed, problem);
         }
     }
 

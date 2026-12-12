@@ -206,6 +206,38 @@ class ConversationSummaryTest {
     }
 
     @Test
+    void aKeptSummaryIsWrittenToTheVaultOnceItCanBeWithoutAskingClaudeAgain() throws Exception {
+        assertThat(inbox.toFile().setWritable(false)).isTrue();
+        say("hello");
+        idleEnd();
+        summaries.retryKept();  // still no access: it stays kept, nothing is written
+        assertThat(summaries.list().get(0).get("vault")).isEqualTo("kept");
+        inbox.toFile().setWritable(true);
+        assertThat(notes()).isEmpty();
+        int asked = summaryPrompts.size();
+        summaries.retryKept();  // access is there now, as at a restart after inbox-runner joined group obsidian
+        assertThat(notes()).extracting(p -> p.getFileName().toString()).singleElement().asString()
+                .matches("\\d{4}-\\d{2}-\\d{2}-kitt-conversation-\\d{4}\\.md");
+        assertThat(Files.readString(notes().get(0))).contains("Kitt keeps Piper for Dutch.");
+        assertThat(summaries.list().get(0).get("vault")).isEqualTo("waiting");
+        assertThat(summaryPrompts).hasSize(asked);
+        summaries.retryKept();  // a second pass writes nothing more
+        assertThat(notes()).hasSize(1);
+    }
+
+    @Test
+    void theNextEndAlsoWritesTheSummariesThatWereKept() throws Exception {
+        assertThat(inbox.toFile().setWritable(false)).isTrue();
+        say("first");
+        idleEnd();
+        inbox.toFile().setWritable(true);
+        say("second");
+        idleEnd();
+        assertThat(notes()).hasSize(2);
+        assertThat(summaries.list()).extracting(m -> m.get("vault")).containsOnly("waiting");
+    }
+
+    @Test
     void onlyOneNewFileIsWrittenAndNothingExistingIsTouched() throws Exception {
         Path other = Files.writeString(inbox.resolve("2026-12-09-kitt-conversation-1000.md"), "an earlier note");
         say("hello");

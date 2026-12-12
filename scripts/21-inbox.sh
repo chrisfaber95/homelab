@@ -36,6 +36,21 @@ install -d -m 2750 -o inbox-runner -g inbox-share "$RUNNER_HOME" "$RUNNER_HOME/r
 install -d -m 2750 -o inbox -g inbox-share "$TASK_HOME" "$TASK_HOME/out"
 install -d -m 700 -o inbox -g inbox "$TASK_HOME/work"
 
+echo "== The backend may write kitt's conversation notes into the second brain's inbox (H-037)"
+# The backend (inbox-runner) writes one new note per ended conversation in $SECOND_BRAIN_INBOX (raw/inbox of the vault,
+# drwxrwsr-x claude:obsidian) and nothing else in the vault: that rule is in ConversationSummaries, the group gives write
+# access to the whole vault. Only inbox-runner joins, never the task account inbox. The running backend sees the group
+# after its next restart (scripts/27-backend.sh); notes kept on the box until then are written at that start.
+# No vault yet (a rebuild before the vault is back): skipped; the summaries stay on the box and go out after a rerun.
+if getent group obsidian >/dev/null && [[ -d "$SECOND_BRAIN_INBOX" ]]; then
+  id -nG inbox-runner | tr ' ' '\n' | grep -qx obsidian || usermod -a -G obsidian inbox-runner
+  runuser -u inbox-runner -- test -w "$SECOND_BRAIN_INBOX" \
+    || { echo "inbox-runner cannot write in $SECOND_BRAIN_INBOX (group obsidian, mode 2775 expected)." >&2; exit 1; }
+  if id -nG inbox | tr ' ' '\n' | grep -qx obsidian; then echo "inbox must not be in group obsidian." >&2; exit 1; fi
+else
+  echo "WARNING: no group obsidian or no $SECOND_BRAIN_INBOX: kitt's notes stay on the box for now." >&2
+fi
+
 echo "== claude-dashboard may list inbox sessions (read-only)"
 # The dashboard runs as claude and lists the live sessions in $SESSIONS_COPY/sessions (CLAUDE_EXTRA_DIRS in
 # deploy/claude-dashboard.service). An ACL on $TASK_HOME/.claude/sessions doesn't last: Claude Code chmods that folder

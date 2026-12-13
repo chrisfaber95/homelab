@@ -1,0 +1,12 @@
+# homelab: process a new note in the second brain's inbox as soon as it lands (kitt's conversation summaries, H-037).
+# Push, not polling: systemd watches the folder (inotify) and starts second-brain-inbox.service on a new or moved-in
+# file. Installed by scripts/18-claude.sh as a user unit of claude, from claude/systemd/ in the homelab repo.
+[Unit]
+Description=Second brain: a new note in raw/inbox
+
+[Path]
+PathChanged=/srv/obsidian/second-brain/raw/inbox
+Unit=second-brain-inbox.service
+
+[Install]
+WantedBy=paths.target

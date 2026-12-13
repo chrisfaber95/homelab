@@ -1,0 +1,10 @@
+# homelab: run second-brain-ingest --all, one vault session per note in raw/inbox (claude/bin/second-brain-ingest).
+# Started by second-brain-inbox.path (a new note) and second-brain-inbox.timer (catch-up). Shares the nightly sync's
+# lock, so the two never write the wiki at once. An empty inbox costs no Claude run.
+[Unit]
+Description=Second brain: process the notes in raw/inbox
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sg obsidian -c "%h/.local/bin/second-brain-ingest --all"
+Nice=10

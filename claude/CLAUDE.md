@@ -42,7 +42,9 @@ project, concept and decision, each claim with its source. Start at its `index.m
   started inside the vault (its own skills and nightly job) change it. The one exception is the global `/ingest`
   skill when Chris runs it: it writes one new note in `raw/inbox/` and `second-brain-ingest` has a vault session
   process it. The other exception is kitt's end-of-conversation summary (H-037): the homelab inbox backend writes one new
-  note per ended conversation in `raw/inbox/`, and nowhere else in the vault (no wiki page, no other folder). Found something worth keeping (a decision, a lasting fact)? Mention it in your final answer and offer
+  note per ended conversation in `raw/inbox/`, and nowhere else in the vault (no wiki page, no other folder). A note
+  in `raw/inbox/` is processed by `second-brain-ingest --all`, started by the user unit `second-brain-inbox.path` as soon
+  as it lands (and a daily catch-up timer); that is the same vault session as `/ingest`'s. Found something worth keeping (a decision, a lasting fact)? Mention it in your final answer and offer
   `/ingest`; don't run it unasked.
 - No secrets in there, and don't copy any from it into code, PRs or messages.
 

@@ -78,7 +78,7 @@ only a conversation with no messages has nothing to summarise).
 - **The second brain's inbox.** The note is one new file, `<date>-kitt-conversation-<HHmm>.md` (the conversation's date
   and start), written with `CREATE_NEW` into `SECOND_BRAIN_INBOX` (default `/srv/obsidian/second-brain/raw/inbox`, the path
   the global `/ingest` skill writes to; the name fits `second-brain-ingest`'s rule). Nothing else in the vault is read or
-  written, and no wiki page is touched. A vault session picks it up like an `/ingest` note (`tests/test_summary_ingest.py`).
+  written, and no wiki page is touched. The user unit `second-brain-inbox.path` (claude) sees the new file and runs `second-brain-ingest --all`, the same vault session as an `/ingest` note, which moves it to `raw/sources/` (`tests/test_summary_ingest.py`); the homelab page then shows it as processed. A failed run is retried by the daily `second-brain-inbox.timer`.
 - **Fallback.** Every summary is also kept in the box's own store, `kv` `conversation:summaries` (JSON). When the write fails
   (no access, the path missing or read-only) the failure is logged (`the note could not be written to the second brain's
   inbox`), the record says `kept`, and the fresh conversation has already begun. A `kept` summary is written again at

@@ -11,9 +11,11 @@
 # - Skills (config/claude.conf): frontend-design, web-artifacts-builder (met pnpm) en webapp-testing (met Playwright
 #   en een headless Chromium), plus gitleaks in ~/.local/bin. Hun systeempakketten staan in config/machine.conf (homelab-admin legt ze aan).
 # - graphify (config/claude.conf) in its own venv, for the Obsidian code map.
+# - claude/systemd/: user units second-brain-inbox.{path,service,timer}: a new note in the second brain's raw/inbox is
+#   processed at once by second-brain-ingest --all (kitt's conversation summaries, H-037), with a daily catch-up.
 # - claude/CLAUDE.md as ~/.claude/CLAUDE.md: instructions for every session of claude (second brain, code map).
 # Draai als claude: bash /home/claude/homelab/scripts/18-claude.sh
-# homelab-rerun: claude claude/CLAUDE.md config/claude.conf
+# homelab-rerun: claude claude/CLAUDE.md claude/bin claude/skills claude/systemd config/claude.conf
 set -euo pipefail
 
 if [[ $(id -un) != claude ]]; then
@@ -143,6 +145,20 @@ done
 for f in "$(dirname "$(readlink -f "$0")")"/../claude/bin/*; do
   install -m 755 "$f" ~/.local/bin/
 done
+
+echo "== Second brain inbox: process new notes (claude/systemd)"
+mkdir -p ~/.config/systemd/user
+for f in "$(dirname "$(readlink -f "$0")")"/../claude/systemd/*; do
+  install -m 644 "$f" ~/.config/systemd/user/
+done
+systemctl --user daemon-reload
+if [[ -d /srv/obsidian/second-brain/raw/inbox ]]; then
+  systemctl --user enable -q --now second-brain-inbox.path second-brain-inbox.timer
+  systemctl --user is-active --quiet second-brain-inbox.path || { echo "second-brain-inbox.path is not active." >&2; exit 1; }
+  systemctl --user is-active --quiet second-brain-inbox.timer || { echo "second-brain-inbox.timer is not active." >&2; exit 1; }
+else
+  echo "WARNING: no /srv/obsidian/second-brain/raw/inbox yet: second-brain-inbox.path not started; run this script again once the vault is back." >&2
+fi
 
 echo "== Plugins (${PLUGINS_COMMIT:0:7}): $PLUGINS"
 pl=$(mktemp -d)

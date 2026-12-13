@@ -1,0 +1,13 @@
+# homelab: once a day after the nightly sync (04:15), a catch-up for notes whose run failed (the vault busy, Claude's
+# usage limit). Not polling for new notes: second-brain-inbox.path starts a run as soon as one lands; this only retries
+# what was left behind, since a failed note does not change the folder and so never triggers the path again.
+[Unit]
+Description=Second brain: catch-up run over raw/inbox at 05:30 Amsterdam time
+
+[Timer]
+OnCalendar=*-*-* 05:30 Europe/Amsterdam
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

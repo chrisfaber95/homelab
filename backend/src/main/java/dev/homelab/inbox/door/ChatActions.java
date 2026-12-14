@@ -250,6 +250,14 @@ public class ChatActions {
                 return new HomeIntent.Outcome(HomeIntent.Kind.DONE, said.get());
             }
         }
+        dev.homelab.inbox.meal.MealMarksChat mealChat = this.mealChat;
+        if (mealChat != null) { // "make X a favourite", "never plan X again" (H-039)
+            java.util.Optional<String> said = mealChat.handle(text);
+            if (said.isPresent()) {
+                notes.note("box", client, client.equals("kitt") ? "answer" : "message", said.get(), null, null);
+                return new HomeIntent.Outcome(HomeIntent.Kind.DONE, said.get());
+            }
+        }
         if (homeIntent == null) {
             return new HomeIntent.Outcome(HomeIntent.Kind.NOT_HOME, null);
         }
@@ -266,6 +274,13 @@ public class ChatActions {
 
     public void attachStock(dev.homelab.inbox.stock.StockChat s) {
         this.stockChat = s;
+    }
+
+    /** Set by the meal wiring (H-039): messages that mark a dish as favourite or never are answered by it. */
+    private volatile dev.homelab.inbox.meal.MealMarksChat mealChat;
+
+    public void attachMeals(dev.homelab.inbox.meal.MealMarksChat c) {
+        this.mealChat = c;
     }
 
     /** Set by the wiring of the continued conversation (H-037). */

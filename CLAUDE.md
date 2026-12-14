@@ -90,6 +90,7 @@ part load automatically from `.claude/rules/` when you work on that part.
 | H-001 briefs: build, review, handoff | `backend/.../core/` (`Briefs`, `BriefRounds`) | `config/inbox.conf` | `docs/briefs.md` |
 | H-035 box events (what kitt speaks about: task, build, job, brief, PR merged, deploy, health; fake event feed) | `backend/src/main/java/dev/homelab/inbox/events/` | `events.watch-seconds` | `docs/events.md` |
 | H-039 stock list (what is at home; chat corrections in the one conversation, `GET /api/stock`) | `backend/src/main/java/dev/homelab/inbox/stock/`, `door/ChatActions.java` (`plainMessage` hook) | `kv` key `stock:items` | `docs/stock.md` |
+| H-039 dinner plan (generator, rules, dish marks; model stubbed in tests) | `backend/src/main/java/dev/homelab/inbox/meal/`, `door/ChatActions.java` (`attachMeals` hook), `door/KittDoor.java` (`/api/meals/marks`) | `kv` keys `meal:marks`, `meal:history` | `docs/meals.md` |
 | H-035 announcer (grouping, cap, quiet hours, greeting, Discord routing, offers, the morning briefing and the persona; the stream kitt subscribes to) | `backend/src/main/java/dev/homelab/inbox/announce/`, `door/KittStreams.java`, `discord-bot/bot_core.py` (filter) | `announce.window-seconds`, `KITT_PUBLIC_URL`, `briefing_time` (kitt setting) | `docs/announcer.md` |
 | Claude's skills, agents, plugins, global CLAUDE.md | `scripts/18-claude.sh`, `claude/agents/`, `claude/CLAUDE.md` | `config/claude.conf` | `STATUS.md` |
 

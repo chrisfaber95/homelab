@@ -372,6 +372,23 @@ adds permissions: a message wrongly sent to the idea run can only read the web, 
 lookup run does not change what the lookup may do. Chris can always force an idea run with a trigger word, and stop a
 running one (later task).
 
+## The idea run: prompt, permissions, model, budget (H-038)
+
+`voice/IdeaRun` builds these; it starts nothing (starting, stopping and delivery are later tasks of H-038).
+
+- **Prompt.** Built from the question, the project names, the named project's short description and the roadmap and
+  brief titles only. Health checks, tasks, draft briefs, private search results and earlier conversation summaries are
+  not inputs, so they are never in it. Unless Chris named a project it says no idea may be about the current projects;
+  with a named one (`IntentRouter.project`, kitt for "yourself") it gives that description and says to stay on it. The
+  titles are "don't propose these". It tells the run to research on the web, list many directions before working out a
+  few, and to keep names, email addresses, secrets and private project content out of web searches.
+- **Permissions.** `WebSearch` and `WebFetch` only; no shell, file reads or writes, tasks, jobs, merges, home commands or
+  MCP servers (the private search is one). They do not depend on "Kitt's lookup may act" (no parameter reads it), and
+  the lookup run's tools are unchanged. The runner of the later task must also keep out the global `CLAUDE.md`,
+  `KITT_ASSIST=1` (the merge exception) and MCP config; `IdeaRun.Permissions` states this.
+- **Model.** `claude-opus-5-5` (`IdeaRun.MODEL`).
+- **Budget.** About 5 minutes. A time in the question ("for 10 minutes") is passed on, at most 15 minutes; "deep" means 15.
+
 ## Kitt as an assistant
 
 Chris's choice (2026-12-09): kitt should find the right answer, and do what he asks, instead of saying it can't check.

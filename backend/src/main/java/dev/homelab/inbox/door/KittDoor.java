@@ -233,6 +233,13 @@ public class KittDoor {
         this.dishMarks = m;
     }
 
+    /** Set by the meal wiring (H-039): the plan, approve, swap and the shopping list ticks (card actions). */
+    private volatile dev.homelab.inbox.meal.PlanFlow plan;
+
+    public void attachPlan(dev.homelab.inbox.meal.PlanFlow p) {
+        this.plan = p;
+    }
+
     /** Set by the stock wiring (H-039): {@code GET /api/stock}. */
     private volatile dev.homelab.inbox.stock.Stock stock;
 
@@ -759,6 +766,56 @@ public class KittDoor {
         return new Result(200, dishMarks.snapshot());
     }
 
+    /**
+     * The card actions of the dinner plan (H-039): {@code GET /api/meals/plan} (read); {@code POST /api/meals/plan/approve},
+     * {@code POST /api/meals/plan/swap} {@code {"day": "Tuesday"}} and {@code POST /api/meals/shopping/tick}
+     * {@code {"item": "<id>", "ticked": true|false}} (write). Each action returns the plan as {@code GET} does.
+     */
+    private Result planRoute(String path, boolean get, boolean post, JsonNode body) {
+        if (path.equals("/api/meals/plan") && get) {
+            Result r = need("read");
+            return r != null ? r : new Result(200, plan.snapshot());
+        }
+        if (!post || !(path.equals("/api/meals/plan/approve") || path.equals("/api/meals/plan/swap")
+                || path.equals("/api/meals/shopping/tick"))) {
+            return null;
+        }
+        Result denied = need("write");
+        if (denied != null) {
+            return denied;
+        }
+        try {
+            if (path.endsWith("/approve")) {
+                plan.approve();
+            } else if (path.endsWith("/swap")) {
+                String day = str(body, "day");
+                java.time.DayOfWeek d = null;
+                for (java.time.DayOfWeek x : java.time.DayOfWeek.values()) {
+                    if (day != null && x.name().equalsIgnoreCase(day.strip())) {
+                        d = x;
+                    }
+                }
+                if (d == null) {
+                    return Result.error(400, "day is a weekday name such as Tuesday");
+                }
+                plan.swap(d);
+            } else {
+                String item = str(body, "item");
+                if (item == null || !body.path("ticked").isBoolean()) {
+                    return Result.error(400, "item and ticked (true or false) are needed");
+                }
+                plan.tick(item, body.path("ticked").asBoolean());
+            }
+        } catch (dev.homelab.inbox.meal.PlanFailed e) {
+            return Result.error(503, "no new dinner could be made just now; the plan stays as it is");
+        } catch (IllegalArgumentException e) {
+            return Result.error(400, e.getMessage());
+        } catch (IllegalStateException e) {
+            return Result.error(409, e.getMessage());
+        }
+        return new Result(200, plan.snapshot());
+    }
+
     /** (status, body) for one of kitt's calls, or null when the path is not one of them. */
     Result route(String method, String path, Map<String, String> query, JsonNode body) {
         boolean get = method.equals("GET");
@@ -806,6 +863,12 @@ public class KittDoor {
         }
         if (path.equals("/api/meals/marks") && dishMarks != null && (get || post)) {
             return get ? marksList() : setMark(body);
+        }
+        if (plan != null && path.startsWith("/api/meals/") && !path.equals("/api/meals/marks")) {
+            Result r = planRoute(path, get, post, body);
+            if (r != null) {
+                return r;
+            }
         }
         if (announcer != null) {
             Result a = announceRoute(path, query, body, get, post);

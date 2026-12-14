@@ -1,11 +1,12 @@
 # Dinner plan (H-039)
 
 The weekly dinner plan for kitt: four dinners for one person, built from the stock list, the dish history and Chris's
-dish marks. This part is the generator, its rules and the marks. The Sunday job, approve, the swap buttons, the
-shopping list and the evening question are other tasks of H-039 and build on the functions below.
+dish marks. The first parts of this page are the generator, its rules and the marks; "The weekly flow" at the end is the Sunday job,
+approve, swap and the shopping list. The evening question is another task of H-039.
 
 Code: `backend/src/main/java/dev/homelab/inbox/meal/` (`MealPlanner`, `PlanRules`, `Plan`, `DishMarks`, `PlanHistory`,
-`MealMarksChat`, `MealModel`, `MealConfig`). Tests: `MealPlannerTest`, `MealMarksChatTest`, `door/MealMarksDoorTest`.
+`MealMarksChat`, `MealModel`, `MealConfig`; the flow: `PlanFlow`, `PlanJob`, `PlanChat`). Tests: `MealPlannerTest`, `MealMarksChatTest`,
+`door/MealMarksDoorTest`, `PlanFlowTest`, `door/MealPlanDoorTest`.
 
 ## Plan format
 
@@ -94,3 +95,55 @@ The model is stubbed with a careless one: random dishes, sometimes spicy, on a F
 and the "never" list. So the code's check decides: 5 plans without spicy words, a 3-week history gives no repeats, 5 plans
 without the "never" dishes, a favourite in 10 of 10 plans against fewer for every other dish, a stock of 3 items gives 4 dinners
 flagged big shop, swap changes one dinner, a failing answer is asked for again.
+
+## The weekly flow (job, approve, swap, shopping list)
+
+**The job** (`PlanJob`) is built like the morning briefing: a timer checks every `announce.tick-seconds`, runs once for the
+latest due time (also after downtime, but only on the day it was due), and claims the time before the model is called, so a
+failure is not retried in a loop (the conversation then gets "I could not make the dinner plan ..."). It makes the plan for
+the **coming Monday to Sunday** (the first Monday after the run day) with `MealPlanner.generate`, stores it as the current plan,
+posts it as a card in the conversation and has kitt speak. A week that already has a plan is skipped.
+
+**Setting** (`config/inbox.conf`, `JOB_TIMEZONE` applies): `MEAL_PLAN_DAY` (a weekday name, default `SUNDAY`) and
+`MEAL_PLAN_TIME` (`HH:mm`, default `10:00`). An unreadable value falls back to the default.
+
+**Speech.** `Announcer.speakPlanReady` sends an announcement down kitt's stream, like the briefing outside the daily cap and
+quiet hours: "The dinner plan for next week is ready: Monday X, Tuesday Y, Wednesday Z and Thursday W." (Dutch when kitt's
+language is Dutch). It is spoken only with a kitt tab open, voice on, "Kitt speaks up" on and the quiet control off.
+
+**The current plan** is one JSON value under `meal:plan` in `kv`: the plan, `approved`, the shopping list (after approval) and
+a `version` that grows with every change. `GET /api/meals/plan` gives it to kitt's page:
+
+```json
+{"status": "none" | "proposed" | "approved", "version": 3, "plan": { ...Plan.toMap()... },
+ "shopping": {"count": 8, "ticked_count": 1, "items": [
+   {"id": "tomato|g", "name": "tomatoes", "amount": 500.0, "unit": "g", "text": "500 g tomatoes", "ticked": false}]}}
+```
+
+`shopping` is null until the plan is approved.
+
+**Card actions** on kitt's door (`write` needed; each returns the same body as `GET /api/meals/plan`):
+
+| Call | Effect |
+|---|---|
+| `POST /api/meals/plan/approve` | marks the plan approved, records its 4 dishes in the 3-week history, makes the shopping list; 409 when there is no plan or it is approved already |
+| `POST /api/meals/plan/swap` `{"day": "Tuesday"}` | replaces that day's dinner with a new one under the same rules, the other three stay; 400 for Friday, a free day or an unknown day; 503 when no new dinner could be made (the plan stays) |
+| `POST /api/meals/shopping/tick` `{"item": "<id>", "ticked": true\|false}` | a tick adds the item to the stock list with its amount, an untick takes that amount off again (ticking twice adds once); 409 before approval, 400 for an unknown item |
+
+**Replies** (`PlanChat`, checked first in `ChatActions.plainMessage`, so typed on kitt's page, spoken (the transcript) and
+Discord all work; no model): while a plan exists, "yes" (also "yeah", "ok", "ja") approves it **only while it waits for approval**;
+"approve the plan", "approve", "looks good", "keur het plan goed" approve it at any time (an approved plan answers "already
+approved"); "swap Tuesday", "change Tuesday's dinner", "wissel dinsdag" swap that day's dinner, before or after approval.
+Friday and free days are answered without a swap. Messages with a `?` never match, and with no plan nothing is routed.
+
+**Shopping list.** On approval the list holds every "to buy" ingredient of the 4 dinners. An ingredient that dinners share (same
+name, same unit) is one line with the amounts added up (500 g tomatoes from 200 g and 300 g); the same name in another unit is a
+separate line. It is posted as a notification entry in the conversation (ref `meal:shopping:<monday>:<version>`): kitt shows it as
+a checklist card, reading the tick state from `GET /api/meals/plan`, and the Discord bot relays the same entry as a read-only
+message (it relays every entry kitt did not show itself), within seconds. The plan card is an entry too (ref
+`meal:plan:<monday>:<version>`).
+
+**Swap after approval.** The new dinner is marked against the stock list as it is now; the list is made again from the new plan,
+lines that were ticked and are still needed stay ticked, the history is recorded again with the new dish, and a new entry with the
+new list is posted, so Discord gets the message again. Items ticked earlier stay in the stock list (they were bought). Not
+done in this version: no reminder when the plan is not approved by Monday; it stays unapproved.

@@ -65,8 +65,8 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private final java.util.function.BooleanSupplier mayAct;
     /** The continued conversation (H-037); null gives every question a fresh ask, as before. */
     private final ConversationSessions sessions;
-    /** The summaries of ended conversations (H-037), as a prompt block; empty when there are none. */
-    private final Supplier<String> earlierConversations;
+    /** The summaries of ended conversations (H-037) that fit a question, as a prompt block; empty when none do. */
+    private final java.util.function.Function<String, String> earlierConversations;
 
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search) {
         this(claude, health, chat, search, () -> "en");
@@ -89,13 +89,13 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
                                java.util.function.BooleanSupplier mayAct, ConversationSessions sessions) {
-        this(claude, health, chat, search, language, mayAct, sessions, () -> "");
+        this(claude, health, chat, search, language, mayAct, sessions, q -> "");
     }
 
-    /** {@code earlierConversations}: summaries of ended conversations (small talk too); a question about one is answered from it, and the answer says so. */
+    /** {@code earlierConversations}: gives the summaries of ended conversations that fit a question (none for most); one about them is answered from them, and the answer says so. */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
                                java.util.function.BooleanSupplier mayAct, ConversationSessions sessions,
-                               Supplier<String> earlierConversations) {
+                               java.util.function.Function<String, String> earlierConversations) {
         this.earlierConversations = earlierConversations;
         this.sessions = sessions;
         this.mayAct = mayAct;
@@ -125,7 +125,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         String earlier = sessions == null ? "" : transcript(talk(0), transcript);
         String prompt = (earlier.isEmpty() ? "" : "Conversation so far (every message since it started, from kitt and Discord;"
                 + " Chris's question below may only make sense with it):\n" + earlier + "\n")
-                + "Chris asked: " + transcript + "\n\nBox notes:\n" + notes + earlier();
+                + "Chris asked: " + transcript + "\n\nBox notes:\n" + notes + earlier(transcript);
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         RouteAnswer a;
         try {
@@ -255,13 +255,13 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
                 + (earlier.isEmpty() ? "" : (session.resume()
                         ? "\nWhat was said since your last lookup in this conversation (you know the rest):\n"
                         : "\nThe conversation so far (every message since it started, from kitt and Discord):\n") + earlier)
-                + "\nChris asked: " + transcript + "\n\nBox notes (what the quick answer had):\n" + notes + earlier();
+                + "\nChris asked: " + transcript + "\n\nBox notes (what the quick answer had):\n" + notes + earlier(transcript);
     }
 
     /** The summaries of ended conversations, behind the notes; none when they cannot be read. */
-    private String earlier() {
+    private String earlier(String question) {
         try {
-            String b = earlierConversations.get();
+            String b = earlierConversations.apply(question);
             return b == null || b.isBlank() ? "" : "\n" + b;
         } catch (RuntimeException e) {
             LOG.warn("kitt: the summaries of earlier conversations could not be read: {}", e.toString());

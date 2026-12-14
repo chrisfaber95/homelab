@@ -57,10 +57,11 @@ public class ConversationSummaries implements ConversationSessions.Listener {
 
     static final String SYSTEM = """
             You summarise one finished conversation between Chris and kitt, the voice of his homelab box. Answer with one
-            JSON object and nothing else, with these keys: "decisions", "facts" and "commands" (each a list of short plain
+            JSON object and nothing else, with these keys: "decisions", "facts", "commands" and "ideas" (each a list of short plain
             sentences) and "small_talk" (a short paragraph of plain sentences). Decisions: what was decided, with the why.
             Facts: lasting things that were said about the box or his projects. Commands: what Chris asked kitt to do,
-            home commands included, and for each whether it worked. Small talk: everything else, such as greetings, jokes
+            home commands included, and for each whether it worked. Ideas: when the conversation holds the result of an idea run (marked "idea run result"), one short sentence for
+            each idea in it, so they are not lost; an empty list otherwise. Small talk: everything else, such as greetings, jokes
             and chat, written so Chris can read it later as a note for himself. Use an empty list or an empty string for a
             part with nothing in it. If the conversation is only one short message, put it under the part it belongs to,
             or small_talk. Write plain sentences, no markdown, and never an internal id (task numbers, UUIDs, entry ids,
@@ -277,8 +278,9 @@ public class ConversationSummaries implements ConversationSessions.Listener {
         List<String> decisions = items(j, "decisions");
         List<String> facts = items(j, "facts");
         List<String> commands = items(j, "commands");
+        List<String> ideas = items(j, "ideas");
         String talk = text(j, "small_talk");
-        if (decisions.isEmpty() && facts.isEmpty() && commands.isEmpty() && talk.isEmpty()) {
+        if (decisions.isEmpty() && facts.isEmpty() && commands.isEmpty() && ideas.isEmpty() && talk.isEmpty()) {
             talk = "Nothing of lasting value was said.";  // however short, a conversation always gets a summary
         }
         StringBuilder b = new StringBuilder("# Kitt conversation, ").append(rec.date).append("\n\n");
@@ -287,6 +289,7 @@ public class ConversationSummaries implements ConversationSessions.Listener {
         section(b, "Decisions", decisions);
         section(b, "Facts", facts);
         section(b, "Commands", commands);
+        section(b, "Ideas", ideas);
         if (!talk.isEmpty()) {
             b.append("\n## Small talk\n\n").append(SMALL_TALK_NOTE).append("\n\n").append(talk).append('\n');
         }
@@ -382,7 +385,8 @@ public class ConversationSummaries implements ConversationSessions.Listener {
         for (Map<String, Object> e : messages) {
             String kind = String.valueOf(e.get("kind"));
             String who = "chris".equals(e.get("author")) ? "Chris (" + e.get("client") + ")" : "Kitt";
-            String label = kind.startsWith("approval") ? " [approval]" : "";
+            String label = kind.startsWith("approval") ? " [approval]"
+                    : String.valueOf(e.get("ref")).startsWith("idea:") ? " (idea run result)" : "";
             b.append(who).append(label).append(": ").append(String.valueOf(e.get("text")).strip()).append('\n');
         }
         String t = ConversationStore.scrub(b.toString());  // scrubbed before it goes to Claude

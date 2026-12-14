@@ -47,7 +47,9 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             question about approving ("should I approve H-033?", "what is waiting for approval?") is answered in words.
             When Chris asks an open, creative or research question (new ideas, "what could we build", "what do other
             assistants have", "how could you improve"), answer with exactly IDEA and nothing else. Factual questions about
-            the box, and orders to act, are never IDEA.
+            the box, and orders to act, are never IDEA. When the conversation so far holds the result of an idea run
+            (marked "idea run result") and Chris asks about it ("tell me more about the second one"), answer from that
+            result in words; that is never IDEA or LOOKUP.
             Questions that only mention lights or briefs are just questions: answer them, do not act.
             When Chris asks about something said in an earlier, ended conversation ("what did we decide about the voice?"),
             answer from the summaries of earlier conversations below the notes and say it comes from an earlier
@@ -312,9 +314,17 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         StringBuilder b = new StringBuilder();
         for (Map<String, Object> e : said) {
             String who = "chris".equals(e.get("author")) ? "Chris (" + e.get("client") + ")" : "Kitt";
+            if (isIdeaResult(e)) {
+                who = "Kitt (idea run result)";
+            }
             b.append(who).append(": ").append(String.valueOf(e.get("text")).strip()).append('\n');
         }
         return b.toString();
+    }
+
+    /** The entry {@code IdeaDelivery} wrote: the full result of an idea run. */
+    public static boolean isIdeaResult(Map<String, Object> e) {
+        return String.valueOf(e.get("ref")).startsWith("idea:");
     }
 
     private static String firstLine(String s) {

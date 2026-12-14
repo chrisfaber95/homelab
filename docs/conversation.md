@@ -62,6 +62,8 @@ only by that class). An ended conversation is not deleted: it is the range of en
 
 ## Summaries of ended conversations (H-037)
 
+A conversation that holds an idea run's result (H-038, `docs/kitt.md`) gets an `ideas` part in its summary.
+
 `ConversationSummaries` is the listener that summarises every ended conversation, however short (one message is enough;
 only a conversation with no messages has nothing to summarise).
 

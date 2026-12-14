@@ -2,7 +2,7 @@
 
 The weekly dinner plan for kitt: four dinners for one person, built from the stock list, the dish history and Chris's
 dish marks. The first parts of this page are the generator, its rules and the marks; "The weekly flow" at the end is the Sunday job,
-approve, swap and the shopping list. The evening question is another task of H-039.
+approve, swap and the shopping list. "The evening question" at the end is the cooked-or-not job.
 
 Code: `backend/src/main/java/dev/homelab/inbox/meal/` (`MealPlanner`, `PlanRules`, `Plan`, `DishMarks`, `PlanHistory`,
 `MealMarksChat`, `MealModel`, `MealConfig`; the flow: `PlanFlow`, `PlanJob`, `PlanChat`). Tests: `MealPlannerTest`, `MealMarksChatTest`,
@@ -147,3 +147,28 @@ message (it relays every entry kitt did not show itself), within seconds. The pl
 lines that were ticked and are still needed stay ticked, the history is recorded again with the new dish, and a new entry with the
 new list is posted, so Discord gets the message again. Items ticked earlier stay in the stock list (they were bought). Not
 done in this version: no reminder when the plan is not approved by Monday; it stays unapproved.
+
+## The evening question
+
+**The job** (`EveningJob`, ticked by the same timer as the plan job) asks "Did you make the <dish>?" on each day of the
+**approved** plan that has a dinner, once, from the set time on (also after downtime on the same day). It is posted in the
+conversation (kitt shows it, the Discord bot relays it; ref `meal:evening:<date>`) and spoken through
+`Announcer.speakPlanReady` (only with a kitt tab open, voice on, "Kitt speaks up" on). Nothing is asked on Friday, on the free
+days, for a plan that is not approved, or outside the plan's week.
+
+**Setting** (`config/inbox.conf`, `JOB_TIMEZONE` applies): `MEAL_EVENING_TIME` (`HH:mm`, default `20:00`); an unreadable value
+falls back to the default.
+
+**Answers** (no model; typed or spoken on kitt's page, or Discord; checked first in `PlanChat`, only while a question is open,
+messages with `?` never match):
+
+| Answer | Effect |
+|---|---|
+| "yes", "yeah", "ja", "yes I did" | every ingredient of that dinner comes off the stock list in the planned amount (`Stock.remove`); state `cooked` |
+| "no", "nope", "nee", "no I didn't" | stock list unchanged; state `skipped`; the dish is taken out of the 3-week history of that week, so later plans may use it again |
+
+A skipped dinner is dropped, not moved to another day. A new question replaces an unanswered one.
+
+**On the page.** `GET /api/meals/plan` gives each dinner day in `plan.days` a `state`: `"cooked"`, `"skipped"` or `null`
+(not answered yet). State is kept under `meal:evening` in `kv` (outcomes per day for the plan's week, the open question, the
+date it was asked). Tests: `EveningJobTest`.

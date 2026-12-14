@@ -54,7 +54,7 @@ class MealConfig {
     /** Where the weekly flow posts: cards into the conversation (Discord relays them), speech through the announcer. */
     @Bean
     PlanFlow planFlow(MealPlanner planner, PlanHistory history, Stock stock, ConversationDb db, ConversationStore conversation,
-                      Announcer announcer, KittDoor kitt, ChatActions chat) {
+                      Announcer announcer, KittDoor kitt, ChatActions chat, Settings conf, Clock clock) {
         PlanFlow.Out out = new PlanFlow.Out() {
             @Override
             public void card(String text, String ref) {
@@ -67,10 +67,18 @@ class MealConfig {
             }
         };
         PlanFlow flow = new PlanFlow(planner, history, stock, new KvPersist((ConnectionSource) db::open, PlanFlow.KEY), out);
-        chat.attachPlan(new PlanChat(flow));
+        PlanChat planChat = new PlanChat(flow);
+        chat.attachPlan(planChat);
         kitt.attachPlan(flow);
+        evening = new EveningJob(flow, stock, history, new KvPersist((ConnectionSource) db::open, EveningJob.KEY),
+                () -> conf.conf("MEAL_EVENING_TIME", EveningJob.DEFAULT_TIME), conf.tz(), clock,
+                (text, ref) -> conversation.append("box", "meal", "notification", text, null, ref), announcer::speakPlanReady);
+        flow.attachEvening(evening);
+        planChat.withEvening(evening);
         return flow;
     }
+
+    private EveningJob evening;
 
     /** The weekly job (H-039): checked every {@code announce.tick-seconds}, like the morning briefing. */
     @Bean
@@ -88,6 +96,9 @@ class MealConfig {
         timer.scheduleWithFixedDelay(() -> {
             try {
                 job.tick();
+                if (evening != null) {
+                    evening.tick();
+                }
             } catch (RuntimeException e) {
                 log.error("meal plan: tick failed: {}", e.toString());
             }

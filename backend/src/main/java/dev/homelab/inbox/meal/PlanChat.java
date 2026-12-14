@@ -39,14 +39,29 @@ public class PlanChat {
 
     private final PlanFlow flow;
 
+    private volatile EveningJob evening;
+
     public PlanChat(PlanFlow flow) {
         this.flow = flow;
+    }
+
+    /** The evening question's answers ("yes", "no") are read before the plan's own "yes". */
+    public PlanChat withEvening(EveningJob e) {
+        this.evening = e;
+        return this;
     }
 
     /** The reply when {@code message} was about the plan, empty when it was not. */
     public Optional<String> handle(String message) {
         if (message == null || message.contains("?")) {
             return Optional.empty();
+        }
+        EveningJob ev = evening;
+        if (ev != null) {
+            Optional<String> said = ev.answer(message);
+            if (said.isPresent()) {
+                return said;
+            }
         }
         PlanFlow.State s = flow.current().orElse(null);
         if (s == null) {

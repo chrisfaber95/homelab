@@ -45,6 +45,9 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             order like "approve H-033", not a question about approving), answer with exactly APPROVE and the brief's id,
             for example APPROVE H-033, and nothing else: the box then reads the brief back and asks him to say yes. A
             question about approving ("should I approve H-033?", "what is waiting for approval?") is answered in words.
+            When Chris asks an open, creative or research question (new ideas, "what could we build", "what do other
+            assistants have", "how could you improve"), answer with exactly IDEA and nothing else. Factual questions about
+            the box, and orders to act, are never IDEA.
             Questions that only mention lights or briefs are just questions: answer them, do not act.
             When Chris asks about something said in an earlier, ended conversation ("what did we decide about the voice?"),
             answer from the summaries of earlier conversations below the notes and say it comes from an earlier
@@ -54,6 +57,9 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     /** Haiku's answer when the notes are not enough: the lookup run ({@link RouteClaude#assist}) takes over. */
     static final String LOOKUP = "LOOKUP";
     static final String LOOKING_UP = "Looking it up…";
+    private final IntentRouter router = new IntentRouter();
+    /** The route of the last message, for the later task that starts the idea run (H-038); nothing reads it yet. */
+    private volatile IntentRouter.Decision lastDecision;
 
 
     private final Supplier<String> language;
@@ -122,6 +128,9 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      */
     public String answer(String transcript, Runnable lookingUp, boolean spoken) {
         String notes = notes(transcript);
+        if (IntentRouter.hasTrigger(transcript)) {
+            return idea(router.decide(transcript, null), transcript, lookingUp, spoken, null);
+        }
         String earlier = sessions == null ? "" : transcript(talk(0), transcript);
         String prompt = (earlier.isEmpty() ? "" : "Conversation so far (every message since it started, from kitt and Discord;"
                 + " Chris's question below may only make sense with it):\n" + earlier + "\n")
@@ -139,10 +148,28 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             return null;
         }
         String text = a.text().strip();
-        if (!text.toUpperCase(java.util.Locale.ROOT).startsWith(LOOKUP)) {
-            return text;
-        }
-        return lookUp(id, transcript, notes, lookingUp, spoken);
+        IntentRouter.Decision d = router.decide(transcript, text);
+        return switch (d.route()) {
+            case QUICK -> text;
+            case LOOKUP -> lookUp(id, transcript, notes, lookingUp, spoken);
+            case IDEA -> idea(d, transcript, lookingUp, spoken, notes);
+        };
+    }
+
+    /**
+     * The idea route (H-038): only the choice is made here. Starting the run is a later task, so for now the question
+     * goes to the lookup run as an open question did before; the decision is kept for that task.
+     */
+    private String idea(IntentRouter.Decision d, String transcript, Runnable lookingUp, boolean spoken, String notes) {
+        lastDecision = d;
+        long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
+        LOG.info("kitt route: idea run (project {}), not started yet", d.project());
+        return lookUp(id, transcript, notes == null ? notes(transcript) : notes, lookingUp, spoken);
+    }
+
+    /** The route chosen for the last message that took the idea route; null before one did. */
+    IntentRouter.Decision lastDecision() {
+        return lastDecision;
     }
 
     /**

@@ -354,6 +354,24 @@ local model was too slow and made big mistakes. It is read on every message, so 
   runs the box.
 - Claude calls count against Chris's Claude usage. The ids of the home-command calls are `share/r800000` and up.
 
+## Routing: quick answer, lookup run, idea run (H-038)
+
+`voice/IntentRouter` decides the route for a message that is not a home command, typed or spoken (a transcript). The
+trigger words "brainstorm", "think freely", "brainstormen" and "denk vrij" always mean the idea run. Otherwise the quick
+answer's model answers in words (quick answer), `LOOKUP` (lookup run) or `IDEA` (idea run: open, creative or research
+questions); factual box questions and orders to act are never `IDEA`. The decision also holds the project the question
+names (a name from `IntentRouter.PROJECTS`, or `kitt` for "yourself"); it is null when none is named.
+
+This only decides. The idea run is not started yet (a later task of H-038): until then an idea route is handled by the
+lookup run, as before, and the decision is logged. Recorded English and Dutch phrases per route are in
+`backend/src/test/resources/voice/routes.json` (`IntentRouterTest`); they test the fake model's markers, not whether a real model
+chooses well.
+
+**Wrong guess.** Anything that is not exactly a marker is the quick answer, so a garbled reply gains no run. A route never
+adds permissions: a message wrongly sent to the idea run can only read the web, and an open question wrongly sent to the
+lookup run does not change what the lookup may do. Chris can always force an idea run with a trigger word, and stop a
+running one (later task).
+
 ## Kitt as an assistant
 
 Chris's choice (2026-12-09): kitt should find the right answer, and do what he asks, instead of saying it can't check.

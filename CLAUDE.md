@@ -157,3 +157,25 @@ Added for brief H-037 (Kitt converses and always speaks):
 Added for brief H-038 (Kitt idea mode):
 - `idea-runs` (skill, written for H-038): the idea run's prompt (what is left out and put in), web-only permissions, Opus, time budget, stop, delivery, earlier summaries only when they matter, tests with a fake model and clock.
 - `intent-routing` (skill, written for H-038): quick answer, lookup run or idea run, the trigger words, English and Dutch test phrases per route, wrong guesses.
+
+Added for brief H-039 (Kitt plans dinner):
+- `meal-plan-rules` (skill, written for H-039): the weekly plan: 4 dinners and a fixed Friday takeaway, portions for one, nothing spicy, no repeat within 3 weeks, favourites and "never" dishes, the nearly-empty-cupboard flag, what each dinner shows, swap and approve, the shopping list, tests with a fake model.
+- `pantry-stock` (skill, written for H-039): the stock list: typed or spoken corrections, ticked items added, cooked dinners removed, the evening "Did you make the ...?" question, tests with a fake clock.
+- `api-designer` (agent, plugin api) with skills `design-api`, `write-openapi`, `review-api-change`: design and specify the new endpoints (plan, swap, approve, stock, shopping list) before they are implemented; it does not write handlers. Its skills carry the plugin prefix (`api:design-api`); here they are project skills without it.
+
+#### API design (snippet from the api plugin)
+
+Delegate API design (new or changed endpoints, OpenAPI specs, compatibility checks) to the
+`api-designer` agent from the `api` plugin, before implementing. In the delegation prompt,
+include:
+- the feature or endpoint, and who calls it
+- the existing API conventions or spec file to match
+- constraints: auth scheme, versioning rules, anything that must not break
+
+The agent designs and specifies; it does not implement handlers unless you ask. It works on its
+own; if it lists follow-ups (database, backend, tests, client), you decide who does them.
+
+Handoffs: the agent's result may end with Handoffs entries (`to`, `why`, `task`, `context`,
+`needs authorization`). Route an entry to the named agent only if that agent is installed (it is
+in your list of available agents); otherwise do the work yourself or show it to the user. Never
+grant authorization the user has not given; ask first.

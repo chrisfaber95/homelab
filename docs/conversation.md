@@ -86,9 +86,13 @@ only a conversation with no messages has nothing to summarise).
   inbox`), the record says `kept`, and the fresh conversation has already begun. A `kept` summary is written again at
   every start of the backend and after every ended conversation, without asking Claude again, until the write works.
   Access: `inbox-runner` is in group `obsidian` (`scripts/21-inbox.sh`); see "Can it write?" in `docs/kitt.md`.
-- **Answers.** `ClaudeVoiceAnswerer` adds the newest 10 summaries (small talk too) to the quick answer's prompt and the lookup
-  run's, with the instruction to say the answer comes from an earlier conversation. Discord's answer goes through the same
-  answerer.
+- **Answers.** `ClaudeVoiceAnswerer` adds summaries to the quick answer's prompt and the lookup run's only when they are
+  relevant (`ConversationSummaries.promptBlock(question)`), with the instruction to say the answer comes from an earlier
+  conversation. A question that neither points back at an earlier conversation ("last time", "what did we decide",
+  "vorige keer", ...) nor shares at least two distinctive words with a saved summary gets none. One that points back gets
+  the summaries sharing a word with it (best first, at most 10), or the newest 3 when none does, so the answer can say
+  it has nothing. One on the subject of a summary, without "last time", gets that summary. Small talk is included.
+  The idea run's prompt never has summaries. Discord's answer goes through the same answerer.
 - **The habit pass (H-036).** `ConversationSummaries.forHabitPass(anonymise)` returns the summaries, small talk included,
   only after each has gone through the `anonymise` step the pass gives it, the same step it applies to its other input. The
   weekly pass itself is not on `main` yet; it calls this when it is built.

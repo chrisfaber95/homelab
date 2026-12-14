@@ -242,6 +242,14 @@ public class ChatActions {
      * {@link HomeIntent} (tests) nothing is read. The caller has already checked the client's {@code ask} permission.
      */
     public HomeIntent.Outcome plainMessage(String client, String text) {
+        dev.homelab.inbox.meal.PlanChat planChat = this.planChat;
+        if (planChat != null) { // "yes", "approve the plan", "swap Tuesday" while a dinner plan waits or is current (H-039)
+            java.util.Optional<String> said = planChat.handle(text);
+            if (said.isPresent()) {
+                notes.note("box", client, client.equals("kitt") ? "answer" : "message", said.get(), null, null);
+                return new HomeIntent.Outcome(HomeIntent.Kind.DONE, said.get());
+            }
+        }
         dev.homelab.inbox.stock.StockChat stockChat = this.stockChat;
         if (stockChat != null) { // a change to the stock list (H-039) comes before the home command; same path for every client
             java.util.Optional<String> said = stockChat.handle(text);
@@ -267,6 +275,13 @@ public class ChatActions {
             notes.note("box", client, client.equals("kitt") ? "answer" : "message", o.reply(), null, null);
         }
         return o;
+    }
+
+    /** Set by the meal wiring (H-039): replies about the current dinner plan are answered by it. */
+    private volatile dev.homelab.inbox.meal.PlanChat planChat;
+
+    public void attachPlan(dev.homelab.inbox.meal.PlanChat c) {
+        this.planChat = c;
     }
 
     /** Set by the stock wiring (H-039): messages that change the stock list are answered by it. */

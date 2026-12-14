@@ -380,6 +380,38 @@ public class Announcer {
         return true;
     }
 
+    /**
+     * Kitt says the weekly dinner plan is ready (H-039), like the briefing at the time Chris set: with a kitt tab open and
+     * voice on it goes down the stream and is spoken, outside the daily cap and quiet hours (only the quiet control and
+     * "Kitt speaks up" hold it back). The card itself is in the conversation already. Returns whether it was spoken.
+     */
+    public boolean speakPlanReady(String en, String nl) {
+        if (!settings.speaksUp() || settings.quietControlActive() || presence.count() == 0 || !voice.enabled()) {
+            return false;
+        }
+        String lang = settings.effectiveLanguage(null);
+        String id = "m" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("id", id);
+        a.put("at", events.now());
+        a.put("test", false);
+        a.put("meal_plan", true);
+        a.put("language", lang);
+        a.put("kinds", Map.of());
+        a.put("events", List.of());
+        a.put("text", lang.equals("nl") ? nl : en);
+        a.put("remark", null);
+        a.put("needs_now", false);
+        a.put("spoken", true);
+        a.put("target", "kitt");
+        a.put("offers", List.of());
+        a.put("link", kittUrl + "/?announcement=" + id);
+        store.save(a);
+        Delivery d = new Delivery(a, presence.speaker());
+        listeners.forEach(l -> l.accept(d));
+        return true;
+    }
+
     // ---- kitt's own actions (H-036) ----
 
     /**

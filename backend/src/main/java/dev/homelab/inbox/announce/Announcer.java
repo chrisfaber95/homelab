@@ -347,6 +347,39 @@ public class Announcer {
         return target;
     }
 
+    /**
+     * Speaks the short version of an idea run's result (H-038). The full text is in the conversation already
+     * ({@code IdeaDelivery} wrote it), so this makes an announcement only when something is to be spoken: a kitt tab is
+     * open, voice is on, and neither quiet hours nor the quiet control are in force. Like the briefing it is outside the
+     * daily cap (Chris asked for it) and not held back by the "Kitt speaks up" switch. Returns whether it was spoken.
+     */
+    public boolean speakIdea(String runId, String shortText, String lang, boolean cutShort) {
+        if (presence.count() == 0 || !voice.enabled() || settings.quiet()) {
+            return false;
+        }
+        String id = "i" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("id", id);
+        a.put("at", events.now());
+        a.put("test", false);
+        a.put("idea_run", runId);
+        a.put("cut_short", cutShort);
+        a.put("language", lang);
+        a.put("kinds", Map.of());
+        a.put("events", List.of());
+        a.put("text", shortText);
+        a.put("remark", null);
+        a.put("needs_now", false);
+        a.put("spoken", true);
+        a.put("target", "kitt");
+        a.put("offers", List.of());
+        a.put("link", kittUrl + "/?announcement=" + id);
+        store.save(a);
+        Delivery d = new Delivery(a, presence.speaker());
+        listeners.forEach(l -> l.accept(d));
+        return true;
+    }
+
     // ---- kitt's own actions (H-036) ----
 
     /**

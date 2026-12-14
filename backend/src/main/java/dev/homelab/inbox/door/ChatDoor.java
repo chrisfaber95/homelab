@@ -124,6 +124,7 @@ public class ChatDoor {
                 case "state" -> chat.tasksState(client);
                 case "jobs" -> chat.jobsList(client);
                 case "run_job" -> chat.runJob(client, text(body, "job"));
+                case "plan_now" -> chat.planNow(client);
                 case "research" -> chat.research(client, text(body, "question"),
                         body.path("mode").isString() && !body.path("mode").stringValue().isEmpty()
                                 ? body.path("mode").stringValue() : "quick");

@@ -298,6 +298,38 @@ public class ChatActions {
         this.mealChat = c;
     }
 
+    /** Set by the meal wiring (H-039): the weekly job, so that "plan now" makes the same plan the timer would. */
+    private volatile dev.homelab.inbox.meal.PlanJob planJob;
+
+    public void attachPlanJob(dev.homelab.inbox.meal.PlanJob j) {
+        this.planJob = j;
+    }
+
+    /**
+     * {@code plan_now}: makes the dinner plan for the coming week now, as the Sunday timer would. The model takes a while,
+     * so the plan is made on its own thread and the answer comes at once (202); the card and the speech follow in the
+     * conversation, and a failure is a card too. A week that has a plan already is answered with 200 and nothing is made.
+     */
+    public Result planNow(String client) {
+        if (!conversation.allowed(client, "run_job")) {
+            return refused(client, "run_job");
+        }
+        dev.homelab.inbox.meal.PlanJob job = planJob;
+        if (job == null) {
+            return Result.error(503, "the dinner planner is not running");
+        }
+        java.time.LocalDate monday = job.comingMonday();
+        if (job.hasPlan(monday)) {
+            return Result.of(200, "started", false, "monday", monday.toString(),
+                    "reply", "The dinner plan for " + monday + " is already made.");
+        }
+        Thread t = new Thread(() -> job.runMonday(monday), "meal-plan-now");
+        t.setDaemon(true);
+        t.start();
+        return Result.of(202, "started", true, "monday", monday.toString(),
+                "reply", "Making the dinner plan for " + monday + " now.");
+    }
+
     /** Set by the wiring of the continued conversation (H-037). */
     private volatile dev.homelab.inbox.conversation.ConversationSessions sessions;
 

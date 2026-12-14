@@ -86,10 +86,24 @@ public class PlanJob {
         }
     }
 
+    /** The Monday the plan is made for when it is made now: the first Monday after today (the timer's rule). */
+    public LocalDate comingMonday() {
+        return LocalDate.now(clock.withZone(zone)).with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+    }
+
+    /** True when the week of {@code monday} already has a plan (any state). */
+    public boolean hasPlan(LocalDate monday) {
+        return flow.current().filter(s -> s.plan().monday().equals(monday)).isPresent();
+    }
+
     /** Makes the plan for the Monday after {@code today}; false when that week already has a plan. */
     public boolean run(LocalDate today) {
-        LocalDate monday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY));
-        if (flow.current().filter(s -> s.plan().monday().equals(monday)).isPresent()) {
+        return runMonday(today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)));
+    }
+
+    /** Makes the plan for the week of {@code monday} (kitt's "plan now" calls this); false when that week has a plan. */
+    public boolean runMonday(LocalDate monday) {
+        if (hasPlan(monday)) {
             return false;
         }
         try {

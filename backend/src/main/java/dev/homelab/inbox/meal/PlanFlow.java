@@ -54,6 +54,13 @@ public class PlanFlow {
     private final Out out;
     private final JsonMapper json = JsonMapper.builder().build();
 
+    private volatile EveningJob evening;
+
+    /** Set by the wiring: the cooked or skipped state of each dinner then shows in {@link #snapshot()}. */
+    public void attachEvening(EveningJob e) {
+        this.evening = e;
+    }
+
     public PlanFlow(MealPlanner planner, PlanHistory history, Stock stock, Stock.Persist persist, Out out) {
         this.planner = planner;
         this.history = history;
@@ -300,7 +307,19 @@ public class PlanFlow {
         State s = current().orElse(null);
         o.put("status", s == null ? "none" : s.approved() ? "approved" : "proposed");
         o.put("version", s == null ? 0 : s.version());
-        o.put("plan", s == null ? null : s.plan().toMap());
+        Map<String, Object> planMap = s == null ? null : s.plan().toMap();
+        EveningJob ev = evening;
+        if (planMap != null && ev != null) {
+            Map<DayOfWeek, String> outcomes = ev.outcomes(s.plan().monday());
+            for (Object row : (List<?>) planMap.get("days")) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> r = (Map<String, Object>) row;
+                if ("dinner".equals(r.get("kind"))) {
+                    r.put("state", outcomes.get(DayOfWeek.valueOf(((String) r.get("day")).toUpperCase(Locale.ROOT))));
+                }
+            }
+        }
+        o.put("plan", planMap);
         if (s == null || s.items() == null) {
             o.put("shopping", null);
             return o;

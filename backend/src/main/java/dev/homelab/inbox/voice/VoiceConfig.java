@@ -62,19 +62,14 @@ class VoiceConfig {
                 ? java.util.List.of("sudo", "-n", "-u", "claude", bin) : java.util.List.of(cmd.strip().split("\\s+")));
     }
 
-    @Bean(destroyMethod = "shutdownNow")
-    ScheduledExecutorService ideaTimers() {
-        return Executors.newSingleThreadScheduledExecutor(r -> {
+    @Bean
+    IdeaRuns ideaRuns(Clock clock, ExecutorService coreExecutor, IdeaModel model, dev.homelab.inbox.own.ClaudeLimit limit,
+                      Settings conf, JsonMapper json, ConversationNotes notes) {
+        ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "idea-timers");
             t.setDaemon(true);
             return t;
         });
-    }
-
-    @Bean
-    IdeaRuns ideaRuns(Clock clock, ExecutorService coreExecutor, @org.springframework.beans.factory.annotation.Qualifier("ideaTimers")
-                      ScheduledExecutorService timers, IdeaModel model, dev.homelab.inbox.own.ClaudeLimit limit,
-                      Settings conf, JsonMapper json, ConversationNotes notes) {
         IdeaRuns.Timer timer = (delay, task) -> {
             java.util.concurrent.ScheduledFuture<?> f = timers.schedule(task, delay.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
             return () -> f.cancel(false);

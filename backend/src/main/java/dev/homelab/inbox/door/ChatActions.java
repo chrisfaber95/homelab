@@ -242,6 +242,14 @@ public class ChatActions {
      * {@link HomeIntent} (tests) nothing is read. The caller has already checked the client's {@code ask} permission.
      */
     public HomeIntent.Outcome plainMessage(String client, String text) {
+        dev.homelab.inbox.stock.StockChat stockChat = this.stockChat;
+        if (stockChat != null) { // a change to the stock list (H-039) comes before the home command; same path for every client
+            java.util.Optional<String> said = stockChat.handle(text);
+            if (said.isPresent()) {
+                notes.note("box", client, client.equals("kitt") ? "answer" : "message", said.get(), null, null);
+                return new HomeIntent.Outcome(HomeIntent.Kind.DONE, said.get());
+            }
+        }
         if (homeIntent == null) {
             return new HomeIntent.Outcome(HomeIntent.Kind.NOT_HOME, null);
         }
@@ -251,6 +259,13 @@ public class ChatActions {
             notes.note("box", client, client.equals("kitt") ? "answer" : "message", o.reply(), null, null);
         }
         return o;
+    }
+
+    /** Set by the stock wiring (H-039): messages that change the stock list are answered by it. */
+    private volatile dev.homelab.inbox.stock.StockChat stockChat;
+
+    public void attachStock(dev.homelab.inbox.stock.StockChat s) {
+        this.stockChat = s;
     }
 
     /** Set by the wiring of the continued conversation (H-037). */

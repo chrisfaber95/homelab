@@ -254,6 +254,15 @@ public class Settings {
         }
     }
 
+    /** {@code config/idea-context.json} as text (what an idea run is told about the projects), or null when it cannot be read. */
+    public String ideaContextJson() {
+        try {
+            return Files.readString(configDir.resolve("idea-context.json"));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /** {@code config/services.conf}: one {@code name | address | what it is} per line. */
     public List<Service> services() {
         List<Service> out = new ArrayList<>();

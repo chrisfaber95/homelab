@@ -48,6 +48,41 @@ class VoiceConfig {
                 () -> conversation.switchOn(dev.homelab.inbox.conversation.ConversationStore.KITT_ASSIST_ACTS), sessions, summaries::promptBlock);
     }
 
+    /** The real idea run only with {@code core.effects=live}; in shadow (tests, staging) a run fails saying there is none. */
+    @Bean
+    IdeaModel ideaModel(dev.homelab.inbox.core.CommandRunner commands, Settings conf, JsonMapper json,
+                        @org.springframework.beans.factory.annotation.Value("${core.effects:shadow}") String effects) {
+        if (!"live".equals(effects)) {
+            return (request, partial) -> IdeaModel.Outcome.failed("idea runs are not switched on here (core.effects is shadow)");
+        }
+        String cmd = conf.env("IDEA_CMD");
+        String bin = java.nio.file.Path.of(conf.env("RUNNER_DIR") == null || conf.env("RUNNER_DIR").isBlank()
+                ? "/usr/local/lib/homelab/runner" : conf.env("RUNNER_DIR")).resolveSibling("bin").resolve("homelab-kitt-idea").toString();
+        return new LiveIdeaModel(commands, json, cmd == null || cmd.isBlank()
+                ? java.util.List.of("sudo", "-n", "-u", "claude", bin) : java.util.List.of(cmd.strip().split("\\s+")));
+    }
+
+    @Bean(destroyMethod = "shutdownNow")
+    ScheduledExecutorService ideaTimers() {
+        return Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "idea-timers");
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    @Bean
+    IdeaRuns ideaRuns(Clock clock, ExecutorService coreExecutor, @org.springframework.beans.factory.annotation.Qualifier("ideaTimers")
+                      ScheduledExecutorService timers, IdeaModel model, dev.homelab.inbox.own.ClaudeLimit limit,
+                      Settings conf, JsonMapper json, ConversationNotes notes) {
+        IdeaRuns.Timer timer = (delay, task) -> {
+            java.util.concurrent.ScheduledFuture<?> f = timers.schedule(task, delay.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+            return () -> f.cancel(false);
+        };
+        return new IdeaRuns(clock, coreExecutor, timer, model, limit, IdeaContext.fromJson(conf::ideaContextJson, json),
+                text -> notes.note("box", "kitt", "notification", text, null, null));
+    }
+
     @Bean
     SpokenAudio spokenAudio(Clock clock) {
         return new SpokenAudio(clock);
@@ -72,7 +107,13 @@ class VoiceConfig {
     @Bean
     VoiceDoor voiceDoor(KittDoor door, VoiceTurns turns, VoiceSettings settings, JsonMapper json,
                         dev.homelab.inbox.proxy.VoiceController catalogue, VoiceAnswerer answerer, Settings conf,
-                        ChatActions chat, dev.homelab.inbox.conversation.ConversationSessions sessions) {
+                        ChatActions chat, dev.homelab.inbox.conversation.ConversationSessions sessions, IdeaRuns ideaRuns) {
+        dev.homelab.inbox.door.IdeaControl control = ideaRuns.control();
+        door.attachIdeaControl(control);
+        chat.attachIdeaControl(control);
+        if (answerer instanceof ClaudeVoiceAnswerer c) {
+            c.attachIdeaRuns(ideaRuns);
+        }
         door.attachSessions(sessions);
         chat.attachSessions(sessions);
         if (answerer instanceof ClaudeVoiceAnswerer c) {

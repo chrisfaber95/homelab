@@ -1,0 +1,29 @@
+{
+  "_comment": "What an idea run (H-038, docs/kitt.md) is told about the current projects: a short description per project (used only for the project Chris names) and the titles of what is planned or built already (\"don't propose these\"). Public text only, no private details. Read on every run. A project without a description is still named as a current project.",
+  "described": {
+    "kitt": "Kitt is the voice and chat cockpit of the homelab box: it answers questions, runs lookups, speaks up on events, controls the home and acts on its own within permissions.",
+    "homelab": "Homelab is the headless Ubuntu box for a local LLM, projects and Claude Code, with a task inbox, a homelab page, search, a Discord bot and a voice service.",
+    "forge": "Forge starts and stops the build machine from the homelab page.",
+    "f1-dashboard": "A live Formula 1 dashboard with lights that follow the race, served on the tailnet.",
+    "claude-dashboard": "A dashboard for Claude Code sessions and usage on the box."
+  },
+  "planned": [
+    "H-012 LLM router and private search",
+    "H-015 Forge",
+    "H-016 Chat with the box and the Discord bot",
+    "H-017 Agents: deep research, delivery and a catalogue",
+    "H-018 Kitt cockpit app",
+    "H-019 Home control through Home Assistant",
+    "H-023 Spring Boot backend and inbox database",
+    "H-024 Reads and stores moved to Java",
+    "H-026 Inbox core in Java",
+    "H-028 Built UI served by the Java inbox",
+    "H-030 GitHub webhook through Tailscale Funnel",
+    "H-031 Live data pushed instead of polled",
+    "H-033 Voice mode in kitt",
+    "H-035 Kitt speaks first: events, announcements, morning briefing",
+    "H-036 Kitt acts on its own: standing permissions, habit patterns, standing orders",
+    "H-037 Kitt converses and always speaks: continued conversation, summaries, Kokoro voice",
+    "H-038 Kitt idea mode"
+  ]
+}

@@ -319,6 +319,17 @@ class Approvals(BotTest):
         await self.bot.on_message(denied, "!new")
         self.assertNotIn("fresh conversation", denied.texts)
 
+    async def test_stop_stops_the_idea_run(self):
+        self.api.replies["idea_stop"] = (200, {"stopped": True, "say": "The idea run is stopped. No result will come from it."})
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "!stop")
+        self.assertEqual(self.api.did("idea_stop"), [{}])
+        self.assertIn("The idea run is stopped. No result will come from it.", ctx.texts)
+        self.api.replies["idea_stop"] = (403, {"error": "refused: no permission 'write'"})
+        denied = FakeCtx()
+        await self.bot.on_message(denied, "!stop")
+        self.assertNotIn("stopped", " ".join(denied.texts))
+
     async def test_drafts_have_both_buttons_and_each_asks_for_confirm(self):
         self.api.replies["drafts"] = (200, {"briefs": [{"id": "H-016", "title": "Chat"}]})
         ctx = FakeCtx()

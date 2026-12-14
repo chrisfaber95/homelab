@@ -362,8 +362,7 @@ answer's model answers in words (quick answer), `LOOKUP` (lookup run) or `IDEA` 
 questions); factual box questions and orders to act are never `IDEA`. The decision also holds the project the question
 names (a name from `IntentRouter.PROJECTS`, or `kitt` for "yourself"); it is null when none is named.
 
-This only decides. The idea run is not started yet (a later task of H-038): until then an idea route is handled by the
-lookup run, as before, and the decision is logged. Recorded English and Dutch phrases per route are in
+This only decides; the idea route starts an idea run ("Running idea runs"). Without the runner wired (shadow, tests) an idea route is handled by the lookup run, as before. Recorded English and Dutch phrases per route are in
 `backend/src/test/resources/voice/routes.json` (`IntentRouterTest`); they test the fake model's markers, not whether a real model
 chooses well.
 
@@ -374,7 +373,7 @@ running one (later task).
 
 ## The idea run: prompt, permissions, model, budget (H-038)
 
-`voice/IdeaRun` builds these; it starts nothing (starting, stopping and delivery are later tasks of H-038).
+`voice/IdeaRun` builds these; `voice/IdeaRuns` starts, stops and time-limits the run (next section). Delivery is a later task of H-038.
 
 - **Prompt.** Built from the question, the project names, the named project's short description and the roadmap and
   brief titles only. Health checks, tasks, draft briefs, private search results and earlier conversation summaries are
@@ -388,6 +387,29 @@ running one (later task).
   `KITT_ASSIST=1` (the merge exception) and MCP config; `IdeaRun.Permissions` states this.
 - **Model.** `claude-opus-5-5` (`IdeaRun.MODEL`).
 - **Budget.** About 5 minutes. A time in the question ("for 10 minutes") is passed on, at most 15 minutes; "deep" means 15.
+
+## Running idea runs: start, stop, time limit (H-038)
+
+`voice/IdeaRuns` runs the idea route in the background, so chat keeps working: messages typed or said meanwhile are
+answered as usual. The Claude call is an `IdeaModel` (tests use a fake; `LiveIdeaModel` runs `bin/homelab-kitt-idea` as
+`claude` through one sudoers line from `scripts/21-inbox.sh`, with Claude's `stream-json` so the text so far is kept).
+`config/idea-context.json` holds the project descriptions and the planned titles the prompt needs.
+
+- **Start.** kitt says it is going into idea mode and about how long it takes (5 minutes by default, see the budget).
+- **One at a time.** A second request while one runs is answered ("already working ... stop it first") and starts nothing.
+- **Usage limit.** There is no daily cap. When Chris's Claude usage limit is reached (`ClaudeLimit`), kitt says so and starts
+  no run; a run that meets the limit fails saying so.
+- **States.** `running`, `stopped`, `done`, `cut_short`, `failed`. `IdeaRuns.current()` gives the status with `result` (text,
+  only for done and cut short; null after a stop), `why` (failed) and `marker()` (the cut-short note). `onEnd(listener)` is
+  called once per ended run: the delivery of a later task builds on it.
+- **Time limit.** At the budget the run ends `cut_short` with the text it had so far; the process is killed. With nothing
+  yet it is `failed` and says why. Tests use a fake clock whose timers fire when it advances.
+- **Failure.** A failed run says why in kitt's chat ("The idea run failed: ...").
+- **Stop.** After a stop the state is `stopped`, no result is delivered, a late result is dropped.
+  - kitt (loopback, kitt's door, needs `write`): `POST /api/idea/stop` answers `{stopped, say, idea}`; `GET /api/idea`
+    answers `{running, idea}` (the running run, else the last one; needs `read`). The kitt frontend calls these.
+  - Discord: the chat action `idea_stop` (needs `write`), as the bot command `!stop`.
+  Nothing new listens: both ride the existing loopback doors.
 
 ## Kitt as an assistant
 

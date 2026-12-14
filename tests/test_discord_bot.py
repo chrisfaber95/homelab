@@ -628,6 +628,17 @@ class Relay(BotTest):
         self.assertIn("The deploy of kitt failed.", text)
         self.assertIn("<https://h/?announcement=a2-2>", text)
 
+    async def test_an_idea_run_result_is_posted_complete_and_split_whatever_the_hour(self):
+        # H-038: IdeaDelivery writes the full result as a kitt answer, ref idea:<run>; kitt's announcement filter
+        # (client announcer, ref :kitt) does not touch it, and the bot has no quiet hours of its own.
+        self.cursor.save(0)
+        body = "\n".join(f"{i}. An idea with its reasons " + "x" * 80 for i in range(1, 41))  # over 3k characters
+        self.srv.data = [entry(1, body, kind="answer", client="kitt", ref="idea:r1")]
+        await self.run_until(lambda: self.cursor.load() == 1)
+        self.assertGreater(len(self.out), 1)
+        self.assertIn(body, "".join(t for t, _ in self.out))
+        self.assertTrue(all(len(t) <= core.LIMIT for t, _ in self.out))
+
     async def test_relayed_text_is_scrubbed(self):
         self.cursor.save(0)
         self.srv.data = [entry(1, f"leaked {FAKE_TOKEN}")]

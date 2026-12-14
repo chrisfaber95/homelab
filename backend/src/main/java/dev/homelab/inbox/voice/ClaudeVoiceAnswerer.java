@@ -47,7 +47,9 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             question about approving ("should I approve H-033?", "what is waiting for approval?") is answered in words.
             When Chris asks an open, creative or research question (new ideas, "what could we build", "what do other
             assistants have", "how could you improve"), answer with exactly IDEA and nothing else. Factual questions about
-            the box, and orders to act, are never IDEA.
+            the box, and orders to act, are never IDEA. When the conversation so far holds the result of an idea run
+            (marked "idea run result") and Chris asks about it ("tell me more about the second one"), answer from that
+            result in words; that is never IDEA or LOOKUP.
             Questions that only mention lights or briefs are just questions: answer them, do not act.
             When Chris asks about something said in an earlier, ended conversation ("what did we decide about the voice?"),
             answer from the summaries of earlier conversations below the notes and say it comes from an earlier
@@ -72,8 +74,8 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private final java.util.function.BooleanSupplier mayAct;
     /** The continued conversation (H-037); null gives every question a fresh ask, as before. */
     private final ConversationSessions sessions;
-    /** The summaries of ended conversations (H-037), as a prompt block; empty when there are none. */
-    private final Supplier<String> earlierConversations;
+    /** The summaries of ended conversations (H-037) that fit a question, as a prompt block; empty when none do. */
+    private final java.util.function.Function<String, String> earlierConversations;
 
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search) {
         this(claude, health, chat, search, () -> "en");
@@ -96,13 +98,13 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
                                java.util.function.BooleanSupplier mayAct, ConversationSessions sessions) {
-        this(claude, health, chat, search, language, mayAct, sessions, () -> "");
+        this(claude, health, chat, search, language, mayAct, sessions, q -> "");
     }
 
-    /** {@code earlierConversations}: summaries of ended conversations (small talk too); a question about one is answered from it, and the answer says so. */
+    /** {@code earlierConversations}: gives the summaries of ended conversations that fit a question (none for most); one about them is answered from them, and the answer says so. */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
                                java.util.function.BooleanSupplier mayAct, ConversationSessions sessions,
-                               Supplier<String> earlierConversations) {
+                               java.util.function.Function<String, String> earlierConversations) {
         this.earlierConversations = earlierConversations;
         this.sessions = sessions;
         this.mayAct = mayAct;
@@ -135,7 +137,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         String earlier = sessions == null ? "" : transcript(talk(0), transcript);
         String prompt = (earlier.isEmpty() ? "" : "Conversation so far (every message since it started, from kitt and Discord;"
                 + " Chris's question below may only make sense with it):\n" + earlier + "\n")
-                + "Chris asked: " + transcript + "\n\nBox notes:\n" + notes + earlier();
+                + "Chris asked: " + transcript + "\n\nBox notes:\n" + notes + earlier(transcript);
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         RouteAnswer a;
         try {
@@ -294,13 +296,13 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
                 + (earlier.isEmpty() ? "" : (session.resume()
                         ? "\nWhat was said since your last lookup in this conversation (you know the rest):\n"
                         : "\nThe conversation so far (every message since it started, from kitt and Discord):\n") + earlier)
-                + "\nChris asked: " + transcript + "\n\nBox notes (what the quick answer had):\n" + notes + earlier();
+                + "\nChris asked: " + transcript + "\n\nBox notes (what the quick answer had):\n" + notes + earlier(transcript);
     }
 
     /** The summaries of ended conversations, behind the notes; none when they cannot be read. */
-    private String earlier() {
+    private String earlier(String question) {
         try {
-            String b = earlierConversations.get();
+            String b = earlierConversations.apply(question);
             return b == null || b.isBlank() ? "" : "\n" + b;
         } catch (RuntimeException e) {
             LOG.warn("kitt: the summaries of earlier conversations could not be read: {}", e.toString());
@@ -324,9 +326,17 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         StringBuilder b = new StringBuilder();
         for (Map<String, Object> e : said) {
             String who = "chris".equals(e.get("author")) ? "Chris (" + e.get("client") + ")" : "Kitt";
+            if (isIdeaResult(e)) {
+                who = "Kitt (idea run result)";
+            }
             b.append(who).append(": ").append(String.valueOf(e.get("text")).strip()).append('\n');
         }
         return b.toString();
+    }
+
+    /** The entry {@code IdeaDelivery} wrote: the full result of an idea run. */
+    public static boolean isIdeaResult(Map<String, Object> e) {
+        return String.valueOf(e.get("ref")).startsWith("idea:");
     }
 
     private static String firstLine(String s) {

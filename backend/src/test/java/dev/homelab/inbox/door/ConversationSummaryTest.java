@@ -63,6 +63,8 @@ class ConversationSummaryTest {
     final List<String> quickPrompts = new ArrayList<>();
     String summaryAnswer = SUMMARY;
     boolean summaryFails;
+    boolean lookup;
+    final List<String> assistPrompts = new ArrayList<>();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -78,7 +80,13 @@ class ConversationSummaryTest {
                     return summaryFails ? new RouteAnswer("", true, "limit") : new RouteAnswer(summaryAnswer, false, "");
                 }
                 quickPrompts.add(prompt);
-                return new RouteAnswer("From the summary.", false, "");
+                return new RouteAnswer(lookup ? "LOOKUP" : "From the summary.", false, "");
+            }
+
+            @Override
+            public RouteAnswer assist(long id, String prompt, boolean mayAct) {
+                assistPrompts.add(prompt);
+                return new RouteAnswer("Looked up.", false, "");
             }
         };
         summaries = new ConversationSummaries(new ConversationSummaries.Kv() {
@@ -199,7 +207,7 @@ class ConversationSummaryTest {
         assertThat(list).hasSize(1);
         assertThat(list.get(0).get("vault")).isEqualTo("kept");
         assertThat(list.get(0).get("first_line")).isEqualTo("Kitt keeps Piper for Dutch.");
-        assertThat(broken.promptBlock()).contains("Kitt keeps Piper for Dutch.");  // still usable from the box's own store
+        assertThat(broken.promptBlock("what did we decide last time?")).contains("Kitt keeps Piper for Dutch.");  // still usable from the box's own store
         assertThat(sessions.current().get("id")).isEqualTo(2L);
         inbox.toFile().setWritable(true);
         assertThat(notes()).isEmpty();
@@ -282,6 +290,48 @@ class ConversationSummaryTest {
                 .contains("Chris said good morning.");  // small talk too
         assertThat(prompt).contains("say it comes from an earlier conversation");
         assertThat(answerer.system().replaceAll("\\s+", " ")).contains("say it comes from an earlier conversation");
+    }
+
+    @Test
+    void aQuestionThatNeitherLooksBackNorMatchesASummaryGetsNoSummaries() {
+        say("let's pick the voice");
+        idleEnd();
+        for (String q : new String[] {"is everything green?", "why did the deploy fail?", "restart the search service", "hoe laat is het?"}) {
+            answerer.answer(q, () -> { }, false);
+            String prompt = quickPrompts.get(quickPrompts.size() - 1);
+            assertThat(prompt).as(q).doesNotContain("Summaries of earlier conversations").doesNotContain("Kitt keeps Piper")
+                    .doesNotContain("Chris said good morning.");
+        }
+        lookup = true;
+        answerer.answer("is everything green?", () -> { }, false);
+        assertThat(assistPrompts).hasSize(1);
+        assertThat(assistPrompts.get(0)).doesNotContain("Summaries of earlier conversations").doesNotContain("Kitt keeps Piper");
+    }
+
+    @Test
+    void aQuestionAboutLastTimeGetsTheMatchingSummariesAndSaysSo() {
+        say("let's pick the voice");
+        idleEnd();
+        String q = "What did we decide about Piper last time?";
+        answerer.answer(q, () -> { }, false);
+        assertThat(quickPrompts.get(quickPrompts.size() - 1)).contains("Summaries of earlier conversations")
+                .contains("Kitt keeps Piper for Dutch.").contains("say it comes from an earlier conversation");
+        lookup = true;
+        answerer.answer(q, () -> { }, false);
+        assertThat(assistPrompts.get(0)).contains("Kitt keeps Piper for Dutch.").contains("say it comes from an earlier conversation");
+        assertThat(ConversationSummaries.refersToEarlier("Wat hebben we vorige keer afgesproken?")).isTrue();
+    }
+
+    @Test
+    void aQuestionOnTheSubjectOfASummaryGetsItWithoutSayingLastTime() {
+        say("let's pick the voice");
+        idleEnd();
+        answerer.answer("Which Piper voice does kitt use for Dutch?", () -> { }, false);
+        assertThat(quickPrompts.get(quickPrompts.size() - 1)).contains("Kitt keeps Piper for Dutch.");
+        lookup = true;
+        answerer.answer("Which Piper voice does kitt use for Dutch?", () -> { }, false);
+        assertThat(assistPrompts.get(0)).contains("Kitt keeps Piper for Dutch.");
+        assertThat(summaries.promptBlock("Which Piper voice is that?")).isEmpty();  // one shared word is not enough
     }
 
     @Test

@@ -57,10 +57,11 @@ public class ConversationSummaries implements ConversationSessions.Listener {
 
     static final String SYSTEM = """
             You summarise one finished conversation between Chris and kitt, the voice of his homelab box. Answer with one
-            JSON object and nothing else, with these keys: "decisions", "facts" and "commands" (each a list of short plain
+            JSON object and nothing else, with these keys: "decisions", "facts", "commands" and "ideas" (each a list of short plain
             sentences) and "small_talk" (a short paragraph of plain sentences). Decisions: what was decided, with the why.
             Facts: lasting things that were said about the box or his projects. Commands: what Chris asked kitt to do,
-            home commands included, and for each whether it worked. Small talk: everything else, such as greetings, jokes
+            home commands included, and for each whether it worked. Ideas: when the conversation holds the result of an idea run (marked "idea run result"), one short sentence for
+            each idea in it, so they are not lost; an empty list otherwise. Small talk: everything else, such as greetings, jokes
             and chat, written so Chris can read it later as a note for himself. Use an empty list or an empty string for a
             part with nothing in it. If the conversation is only one short message, put it under the part it belongs to,
             or small_talk. Write plain sentences, no markdown, and never an internal id (task numbers, UUIDs, entry ids,
@@ -277,8 +278,9 @@ public class ConversationSummaries implements ConversationSessions.Listener {
         List<String> decisions = items(j, "decisions");
         List<String> facts = items(j, "facts");
         List<String> commands = items(j, "commands");
+        List<String> ideas = items(j, "ideas");
         String talk = text(j, "small_talk");
-        if (decisions.isEmpty() && facts.isEmpty() && commands.isEmpty() && talk.isEmpty()) {
+        if (decisions.isEmpty() && facts.isEmpty() && commands.isEmpty() && ideas.isEmpty() && talk.isEmpty()) {
             talk = "Nothing of lasting value was said.";  // however short, a conversation always gets a summary
         }
         StringBuilder b = new StringBuilder("# Kitt conversation, ").append(rec.date).append("\n\n");
@@ -287,6 +289,7 @@ public class ConversationSummaries implements ConversationSessions.Listener {
         section(b, "Decisions", decisions);
         section(b, "Facts", facts);
         section(b, "Commands", commands);
+        section(b, "Ideas", ideas);
         if (!talk.isEmpty()) {
             b.append("\n## Small talk\n\n").append(SMALL_TALK_NOTE).append("\n\n").append(talk).append('\n');
         }
@@ -382,7 +385,8 @@ public class ConversationSummaries implements ConversationSessions.Listener {
         for (Map<String, Object> e : messages) {
             String kind = String.valueOf(e.get("kind"));
             String who = "chris".equals(e.get("author")) ? "Chris (" + e.get("client") + ")" : "Kitt";
-            String label = kind.startsWith("approval") ? " [approval]" : "";
+            String label = kind.startsWith("approval") ? " [approval]"
+                    : String.valueOf(e.get("ref")).startsWith("idea:") ? " (idea run result)" : "";
             b.append(who).append(label).append(": ").append(String.valueOf(e.get("text")).strip()).append('\n');
         }
         String t = ConversationStore.scrub(b.toString());  // scrubbed before it goes to Claude
@@ -418,16 +422,79 @@ public class ConversationSummaries implements ConversationSessions.Listener {
         return Files.exists(dir.resolve(r.file)) ? "waiting" : "processed";
     }
 
-    /** What the answers may use: the newest summaries (small talk too) as one block for a prompt, empty when there are none. */
-    public String promptBlock() {
+    /** Words that point at an earlier, ended conversation (English and Dutch). */
+    private static final Pattern REFERS_BACK = Pattern.compile("(?i)\\b(last time|earlier conversation|previous conversation|"
+            + "last conversation|(we|you|i) (decide|decided|discuss|discussed|talked|agreed|said|mentioned|spoke)|remember when|"
+            + "yesterday|the other day|vorige keer|laatste keer|eerder gesprek|vorig gesprek|vorige gesprek|"
+            + "(we|jij|ik) (besloten|bespraken|spraken|zeiden|spraken af|hebben besproken|hadden besproken)|"
+            + "afgesproken|gisteren|laatst)\\b");
+    private static final java.util.Set<String> STOP = java.util.Set.of("what", "that", "this", "with", "from", "have", "about",
+            "which", "when", "where", "does", "were", "your", "they", "them", "then", "than", "will", "would", "could", "should",
+            "there", "their", "time", "last", "kitt", "chris", "said", "like", "some", "into", "just", "also", "been",
+            "wat", "het", "een", "van", "voor", "met", "niet", "maar", "zijn", "heeft", "hebben", "deze", "naar", "over",
+            "ook", "dat", "die", "dit", "wij", "ons", "onze", "waar", "wanneer", "welke");
+    private static final int MIN_SHARED_WORDS = 2;
+    private static final int FALLBACK_COUNT = 3;
+
+    /** True when the question points back at an earlier conversation ("last time", "what did we decide", "vorige keer"). */
+    public static boolean refersToEarlier(String question) {
+        return question != null && REFERS_BACK.matcher(question).find();
+    }
+
+    /** The distinctive words of a text: lower case, four letters or more, no stop words, a plural "s" dropped. */
+    static java.util.Set<String> words(String text) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (text == null) {
+            return out;
+        }
+        for (String w : text.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() >= 4 && !STOP.contains(w)) {
+                out.add(w.length() > 4 && w.endsWith("s") ? w.substring(0, w.length() - 1) : w);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * What an answer may use for this question, as one block for a prompt, empty when nothing applies. A question that
+     * neither points back at an earlier conversation nor shares at least two distinctive words with a saved summary gets
+     * nothing. One that points back gets the summaries that share a word (best first, at most 10); when none does, the
+     * newest few, so the answer can say whether they hold it. One on the subject of a summary gets that summary.
+     */
+    public String promptBlock(String question) {
         List<Rec> done = done();
-        if (done.isEmpty()) {
+        if (done.isEmpty() || question == null || question.isBlank()) {
             return "";
         }
-        StringBuilder b = new StringBuilder("Summaries of earlier conversations, newest first. They are from conversations that"
+        boolean refers = refersToEarlier(question);
+        java.util.Set<String> asked = words(question);
+        int need = refers ? 1 : MIN_SHARED_WORDS;
+        List<Rec> chosen = new ArrayList<>();
+        List<Integer> scores = new ArrayList<>();
+        for (int i = done.size() - 1; i >= 0; i--) {  // newest first; the stable sort below keeps that order on ties
+            java.util.Set<String> shared = words(done.get(i).text);
+            shared.retainAll(asked);
+            if (shared.size() >= need) {
+                int at = 0;
+                while (at < scores.size() && scores.get(at) >= shared.size()) {
+                    at++;
+                }
+                chosen.add(at, done.get(i));
+                scores.add(at, shared.size());
+            }
+        }
+        if (chosen.isEmpty() && refers) {
+            for (int i = done.size() - 1; i >= 0 && chosen.size() < FALLBACK_COUNT; i--) {
+                chosen.add(done.get(i));
+            }
+        }
+        if (chosen.isEmpty()) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder("Summaries of earlier conversations that fit the question. They are from conversations that"
                 + " have ended: if your answer uses one, say it comes from an earlier conversation.\n");
-        for (int i = done.size() - 1, n = 0; i >= 0 && n < MAX_FOR_ANSWERS; i--, n++) {
-            b.append("\n--- earlier conversation of ").append(done.get(i).date).append('\n').append(done.get(i).text).append('\n');
+        for (int i = 0; i < chosen.size() && i < MAX_FOR_ANSWERS; i++) {
+            b.append("\n--- earlier conversation of ").append(chosen.get(i).date).append('\n').append(chosen.get(i).text).append('\n');
         }
         return b.toString();
     }

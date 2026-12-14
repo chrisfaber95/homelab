@@ -373,7 +373,7 @@ running one (later task).
 
 ## The idea run: prompt, permissions, model, budget (H-038)
 
-`voice/IdeaRun` builds these; `voice/IdeaRuns` starts, stops and time-limits the run (next section). Delivery is a later task of H-038.
+`voice/IdeaRun` builds these; `voice/IdeaRuns` starts, stops and time-limits the run (next section). Delivery is below.
 
 - **Prompt.** Built from the question, the project names, the named project's short description and the roadmap and
   brief titles only. Health checks, tasks, draft briefs, private search results and earlier conversation summaries are
@@ -410,6 +410,31 @@ answered as usual. The Claude call is an `IdeaModel` (tests use a fake; `LiveIde
     answers `{running, idea}` (the running run, else the last one; needs `read`). The kitt frontend calls these.
   - Discord: the chat action `idea_stop` (needs `write`), as the bot command `!stop`.
   Nothing new listens: both ride the existing loopback doors.
+
+## Delivering an idea run's result (H-038)
+
+`voice/IdeaDelivery.deliver(runId, end, text)` is what the runner calls when an idea run ends (`End.COMPLETE`,
+`CUT_SHORT` or `STOPPED`); it runs no model or clock itself. Test: `IdeaDeliveryTest` (fake run, fake model).
+
+- **Conversation.** The full text, scrubbed, as one `answer` entry: author `claude`, client `kitt`, ref `idea:<run>`. A run
+  cut short starts the entry with a line saying so (first, so the store's 20000-character bound cannot drop it). Because it
+  is a said entry, a follow-up ("tell me more about the second one") gets it in the conversation so far, labelled "Kitt
+  (idea run result)", for the quick answer and the lookup run; the quick answer's prompt tells it to answer such a question
+  from the result and never to start another run for it.
+- **Voice.** With a kitt tab open, voice on, and neither quiet hours nor the quiet control (mute) in force,
+  `Announcer.speakIdea` puts a short version on the announcement stream, spoken in one tab. The short version is the
+  answerer's `shorten` (at most three sentences, kitt's voice); if that fails, the first sentences of the result (at most
+  55 words). It ends "The full text is in the chat." and, for a cut run, says time ran out. It is not counted in the daily
+  cap of 8 and not held back by "Kitt speaks up". Otherwise nothing is spoken and nothing is put on the stream: the chat
+  entry is the delivery.
+- **Discord.** The same entry reaches Discord because the bot relays every entry except its own echoes and announcer
+  entries ending `:kitt`; this one is neither. The bot splits a long text over messages (an attachment past 5) and has no
+  quiet hours, so it arrives at night too.
+- **Stopped.** Nothing is written, spoken or sent, not even a partial result.
+- **Summary.** The ended conversation's transcript marks the entry "(idea run result)"; the summary prompt has an `ideas`
+  list (one sentence per idea) and the note an "Ideas" section. No separate vault note per run.
+
+A run that fails is not delivered here; the runner says why in kitt (a later task of H-038, with starting and stopping).
 
 ## Kitt as an assistant
 

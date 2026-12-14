@@ -226,6 +226,13 @@ public class KittDoor {
         this.voice = voice;
     }
 
+    /** Set by the stock wiring (H-039): {@code GET /api/stock}. */
+    private volatile dev.homelab.inbox.stock.Stock stock;
+
+    public void attachStock(dev.homelab.inbox.stock.Stock s) {
+        this.stock = s;
+    }
+
     /** Set by the announcer's wiring (H-035): the routes of announcements, the greeting and offers are answered with it. */
     private volatile dev.homelab.inbox.announce.Announcer announcer;
 
@@ -725,6 +732,10 @@ public class KittDoor {
         m = APPROVAL_PATH.matcher(path);
         if (m.matches() && post) {
             return decide(m.group(1), str(body, "decision"));
+        }
+        if (path.equals("/api/stock") && get && stock != null) {
+            Result r = need("read");
+            return r != null ? r : new Result(200, stock.snapshot());
         }
         if (announcer != null) {
             Result a = announceRoute(path, query, body, get, post);

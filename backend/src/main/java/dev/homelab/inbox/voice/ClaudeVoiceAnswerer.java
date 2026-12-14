@@ -60,8 +60,9 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     static final String LOOKUP = "LOOKUP";
     static final String LOOKING_UP = "Looking it up…";
     private final IntentRouter router = new IntentRouter();
-    /** The route of the last message, for the later task that starts the idea run (H-038); nothing reads it yet. */
+    /** The route of the last message that took the idea route (H-038), for tests. */
     private volatile IntentRouter.Decision lastDecision;
+    private volatile IdeaRuns ideas;
 
 
     private final Supplier<String> language;
@@ -159,14 +160,25 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     }
 
     /**
-     * The idea route (H-038): only the choice is made here. Starting the run is a later task, so for now the question
-     * goes to the lookup run as an open question did before; the decision is kept for that task.
+     * The idea route (H-038): the run starts in the background and the answer is what kitt says at once (idea mode and
+     * about how long), or why none started (one runs already, the usage limit). Without the runner wired (shadow, tests)
+     * the question goes to the lookup run as an open question did before.
      */
     private String idea(IntentRouter.Decision d, String transcript, Runnable lookingUp, boolean spoken, String notes) {
         lastDecision = d;
+        IdeaRuns runs = ideas;
+        if (runs != null) {
+            LOG.info("kitt route: idea run (project {})", d.project());
+            return runs.start(transcript, d.project()).say();
+        }
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
-        LOG.info("kitt route: idea run (project {}), not started yet", d.project());
+        LOG.info("kitt route: idea run (project {}), no runner wired", d.project());
         return lookUp(id, transcript, notes == null ? notes(transcript) : notes, lookingUp, spoken);
+    }
+
+    /** The idea runs behind the idea route (H-038); without them an idea question is a lookup. */
+    public void attachIdeaRuns(IdeaRuns runs) {
+        this.ideas = runs;
     }
 
     /** The route chosen for the last message that took the idea route; null before one did. */

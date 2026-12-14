@@ -130,6 +130,7 @@ public class ChatDoor {
                 case "message" -> chat.message(client, text(body, "text"));
                 case "ask" -> chat.ask(client, text(body, "text"));
                 case "new_conversation" -> chat.newConversation(client);
+                case "idea_stop" -> chat.ideaStop(client);
                 case "drafts" -> chat.drafts(client);
                 case "approve" -> chat.approvalRequest(client, text(body, "brief"), text(body, "mode"));
                 case "confirm" -> chat.approvalConfirm(client, text(body, "confirm"));

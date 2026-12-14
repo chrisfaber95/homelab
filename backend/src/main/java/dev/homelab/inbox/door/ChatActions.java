@@ -313,6 +313,24 @@ public class ChatActions {
         return Result.of(200, "answered", true, "answer", ConversationStore.scrub(said.strip()));
     }
 
+    private volatile IdeaControl ideas;
+
+    public void attachIdeaControl(IdeaControl c) {
+        this.ideas = c;
+    }
+
+    /** {@code idea_stop}: stops the running idea run (H-038), e.g. from Discord's {@code !stop}; no result is delivered after it. */
+    public Result ideaStop(String client) {
+        if (!conversation.allowed(client, "write")) {
+            return refused(client, "write");
+        }
+        IdeaControl c = ideas;
+        if (c == null) {
+            return Result.error(503, "idea runs are not wired");
+        }
+        return new Result(200, c.stop());
+    }
+
     /** {@code new_conversation}: a fresh conversation; the next message has no earlier context. The old one stays readable. */
     public Result newConversation(String client) {
         if (!conversation.allowed(client, "write")) {

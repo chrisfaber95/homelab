@@ -458,6 +458,34 @@ public class KittDoor {
         return Result.of(200, "entry", entry(e));
     }
 
+    // --- idea runs (H-038) ------------------------------------------------------------------------------------------
+
+    private volatile IdeaControl ideas;
+
+    public void attachIdeaControl(IdeaControl c) {
+        this.ideas = c;
+    }
+
+    /** {@code GET /api/idea}: the running idea run, else the last one that ended (state, result text, cut-short mark). */
+    Result ideaState() {
+        Result r = need("read");
+        if (r != null) {
+            return r;
+        }
+        IdeaControl c = ideas;
+        return c == null ? Result.error(503, "idea runs are not wired") : new Result(200, c.state());
+    }
+
+    /** {@code POST /api/idea/stop}: stops the running idea run; after it no result is delivered. Loopback, like every call of this door. */
+    Result ideaStop() {
+        Result r = need("write");
+        if (r != null) {
+            return r;
+        }
+        IdeaControl c = ideas;
+        return c == null ? Result.error(503, "idea runs are not wired") : new Result(200, c.stop());
+    }
+
     // --- logs -------------------------------------------------------------------------------------------------------
 
     private static String taskState(String status) {
@@ -718,6 +746,12 @@ public class KittDoor {
             if (c != null) {
                 return c;
             }
+        }
+        if (path.equals("/api/idea") && get) {
+            return ideaState();
+        }
+        if (path.equals("/api/idea/stop") && post) {
+            return ideaStop();
         }
         if (path.equals("/api/logs") && get) {
             return logsList();

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# homelab: kitt's idea run (H-038, docs/kitt.md, "The idea run"). Runs as `claude`, started by the inbox backend
+# (inbox-runner) through one sudoers line (scripts/21-inbox.sh):
+#   sudo -n -u claude homelab-kitt-idea <id> <model>      the prompt on stdin, Claude's stream-json on stdout
+# Claude gets the web and nothing else: WebSearch and WebFetch. No shell, no files, no tasks, no MCP servers (the private
+# search is one), no merge exception (KITT_ASSIST is not set), no global CLAUDE.md. The backend bounds the run in time and
+# kills this process when the run is stopped or its time is up.
+set -euo pipefail
+
+usage="usage: homelab-kitt-idea <id> <model>"
+id=${1:-}
+model=${2:-}
+[[ $id =~ ^[0-9]{1,9}$ ]] || { echo "$usage" >&2; exit 2; }
+[[ $model =~ ^claude-[a-z0-9.-]{1,40}$ ]] || { echo "$usage" >&2; exit 2; }
+
+# sudo resets HOME and PATH; claude's Claude Code is in ~/.local/bin.
+export HOME=${KITT_IDEA_HOME:-/home/claude}
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+unset KITT_ASSIST
+export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1   # no ~/.claude/CLAUDE.md or project CLAUDE.md in the run
+work="$HOME/kitt-idea"
+mkdir -p "$work"
+cd "$work"
+
+system="You are kitt's idea run. You can only search and read the web; you have no other tool and change nothing. Write \
+your findings in plain text as you go, so that if you are stopped at the time limit, what you have written is used."
+
+# The prompt arrives on stdin. --strict-mcp-config without --mcp-config: no MCP server at all.
+exec claude -p --model "$model" --system-prompt "$system" \
+  --tools "WebSearch,WebFetch" --permission-mode dontAsk --allowedTools "WebSearch" "WebFetch" \
+  --disallowedTools "Bash" "Write" "Edit" "NotebookEdit" "Read" "Grep" "Glob" "Task" \
+  --strict-mcp-config --setting-sources project \
+  --output-format stream-json --verbose

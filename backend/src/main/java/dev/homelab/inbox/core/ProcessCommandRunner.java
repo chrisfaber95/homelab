@@ -27,6 +27,7 @@ public class ProcessCommandRunner implements CommandRunner {
             throw new IllegalStateException("real commands are not allowed in tests: " + c.args().get(0));
         }
         Path err = null;
+        Process p = null;
         try {
             err = Files.createTempFile("inbox-cmd", ".err");
             ProcessBuilder pb = new ProcessBuilder(c.args());
@@ -35,7 +36,8 @@ public class ProcessCommandRunner implements CommandRunner {
                 pb.directory(c.dir().toFile());
             }
             pb.redirectError(err.toFile());
-            Process p = pb.start();
+            p = pb.start();
+            final Process proc = p;
             if (c.stdin() != null) {
                 try (var out = p.getOutputStream()) {
                     out.write(c.stdin().getBytes(StandardCharsets.UTF_8));
@@ -47,7 +49,7 @@ public class ProcessCommandRunner implements CommandRunner {
             }
             StringBuilder stdout = new StringBuilder();
             CompletableFuture<Void> reader = CompletableFuture.runAsync(() -> {
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
                     String line;
                     while ((line = r.readLine()) != null) {
                         stdout.append(line).append('\n');
@@ -73,6 +75,9 @@ public class ProcessCommandRunner implements CommandRunner {
         } catch (IOException e) {
             return new Finished(-1, "", String.valueOf(e.getMessage()), false);
         } catch (InterruptedException e) {
+            if (p != null) { // stopped from outside (an idea run that is stopped or cut short): the process goes with it
+                p.destroyForcibly();
+            }
             Thread.currentThread().interrupt();
             return new Finished(-1, "", "interrupted", false);
         } finally {

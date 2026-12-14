@@ -107,6 +107,11 @@ posts it as a card in the conversation and has kitt speak. A week that already h
 **Setting** (`config/inbox.conf`, `JOB_TIMEZONE` applies): `MEAL_PLAN_DAY` (a weekday name, default `SUNDAY`) and
 `MEAL_PLAN_TIME` (`HH:mm`, default `10:00`). An unreadable value falls back to the default.
 
+**Plan now.** The chat door's `plan_now` action (`run_job` needed; `homelab-kitt-door plan_now` from kitt's lookup run) makes
+the same plan for the coming Monday to Sunday at once, on its own thread: it answers `202` with `started: true`, or `200` with
+`started: false` when that week already has a plan. The card and the speech follow as with the timer; a failure posts the same
+"I could not make the dinner plan" card. `ChatActions.planNow`, `PlanJob.runMonday`; tests `MealPlanNowTest`.
+
 **Speech.** `Announcer.speakPlanReady` sends an announcement down kitt's stream, like the briefing outside the daily cap and
 quiet hours: "The dinner plan for next week is ready: Monday X, Tuesday Y, Wednesday Z and Thursday W." (Dutch when kitt's
 language is Dutch). It is spoken only with a kitt tab open, voice on, "Kitt speaks up" on and the quiet control off.

@@ -83,11 +83,12 @@ class MealConfig {
     /** The weekly job (H-039): checked every {@code announce.tick-seconds}, like the morning briefing. */
     @Bean
     PlanJob planJob(PlanFlow flow, ConversationDb db, ConversationStore conversation, Settings conf, Clock clock,
-                    @Value("${announce.tick-seconds:5}") long tickSeconds) {
+                    ChatActions chat, @Value("${announce.tick-seconds:5}") long tickSeconds) {
         PlanJob job = new PlanJob(flow, () -> conf.conf("MEAL_PLAN_DAY", PlanJob.DEFAULT_DAY),
                 () -> conf.conf("MEAL_PLAN_TIME", PlanJob.DEFAULT_TIME), conf.tz(), clock,
                 new KvPersist((ConnectionSource) db::open, "meal:job"),
                 (text, ref) -> conversation.append("box", "meal", "notification", text, null, ref));
+        chat.attachPlanJob(job);
         timer = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "meal-plan");
             t.setDaemon(true);

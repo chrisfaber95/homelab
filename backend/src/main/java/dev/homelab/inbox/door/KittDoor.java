@@ -226,6 +226,13 @@ public class KittDoor {
         this.voice = voice;
     }
 
+    /** Set by the meal wiring (H-039): {@code GET} and {@code POST /api/meals/marks}. */
+    private volatile dev.homelab.inbox.meal.DishMarks dishMarks;
+
+    public void attachMeals(dev.homelab.inbox.meal.DishMarks m) {
+        this.dishMarks = m;
+    }
+
     /** Set by the stock wiring (H-039): {@code GET /api/stock}. */
     private volatile dev.homelab.inbox.stock.Stock stock;
 
@@ -698,6 +705,32 @@ public class KittDoor {
         return v == null || v.isNull() ? null : v.isString() ? v.stringValue() : v.toString();
     }
 
+    private Result marksList() {
+        Result r = need("read");
+        return r != null ? r : new Result(200, dishMarks.snapshot());
+    }
+
+    /** {@code POST /api/meals/marks} with {@code {"name", "mark": "favourite"|"never"|"none"}}. */
+    private Result setMark(JsonNode body) {
+        Result r = need("write");
+        if (r != null) {
+            return r;
+        }
+        String name = str(body, "name");
+        String mark = str(body, "mark");
+        if (name == null || name.isBlank() || name.length() > 80) {
+            return Result.error(400, "name is needed (at most 80 characters)");
+        }
+        if ("none".equals(mark)) {
+            dishMarks.clear(name);
+        } else if ("favourite".equals(mark) || "never".equals(mark)) {
+            dishMarks.set(name, dev.homelab.inbox.meal.DishMarks.Mark.valueOf(mark.toUpperCase(java.util.Locale.ROOT)));
+        } else {
+            return Result.error(400, "mark must be favourite, never or none");
+        }
+        return new Result(200, dishMarks.snapshot());
+    }
+
     /** (status, body) for one of kitt's calls, or null when the path is not one of them. */
     Result route(String method, String path, Map<String, String> query, JsonNode body) {
         boolean get = method.equals("GET");
@@ -736,6 +769,9 @@ public class KittDoor {
         if (path.equals("/api/stock") && get && stock != null) {
             Result r = need("read");
             return r != null ? r : new Result(200, stock.snapshot());
+        }
+        if (path.equals("/api/meals/marks") && dishMarks != null && (get || post)) {
+            return get ? marksList() : setMark(body);
         }
         if (announcer != null) {
             Result a = announceRoute(path, query, body, get, post);

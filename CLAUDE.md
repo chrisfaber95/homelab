@@ -153,3 +153,7 @@ Added for brief H-036 (Kitt acts on its own):
 Added for brief H-037 (Kitt converses and always speaks):
 - `conversation-sessions` (skill, written for H-037): one continued Claude session per conversation, the idle rule (45 minutes, editable), summary into the second brain inbox with a fallback, the New conversation control, tests with a fake clock.
 - `voice-latency` (skill, written for H-037): measuring delay to first sound for Piper and Kokoro (cold and warm, 10 runs or more, medians) and how to report it in the PR.
+
+Added for brief H-038 (Kitt idea mode):
+- `idea-runs` (skill, written for H-038): the idea run's prompt (what is left out and put in), web-only permissions, Opus, time budget, stop, delivery, earlier summaries only when they matter, tests with a fake model and clock.
+- `intent-routing` (skill, written for H-038): quick answer, lookup run or idea run, the trigger words, English and Dutch test phrases per route, wrong guesses.

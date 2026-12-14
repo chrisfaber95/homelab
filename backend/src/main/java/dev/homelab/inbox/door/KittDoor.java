@@ -770,11 +770,16 @@ public class KittDoor {
      * The card actions of the dinner plan (H-039): {@code GET /api/meals/plan} (read); {@code POST /api/meals/plan/approve},
      * {@code POST /api/meals/plan/swap} {@code {"day": "Tuesday"}} and {@code POST /api/meals/shopping/tick}
      * {@code {"item": "<id>", "ticked": true|false}} (write). Each action returns the plan as {@code GET} does.
+     * {@code POST /api/meals/plan/now} makes the coming week's plan (run_job, like the chat door's {@code plan_now}); it
+     * answers 202 at once, the plan follows as a card.
      */
     private Result planRoute(String path, boolean get, boolean post, JsonNode body) {
         if (path.equals("/api/meals/plan") && get) {
             Result r = need("read");
             return r != null ? r : new Result(200, plan.snapshot());
+        }
+        if (path.equals("/api/meals/plan/now") && post) {
+            return chat.planNow(CLIENT);  // checks run_job itself and logs a refusal
         }
         if (!post || !(path.equals("/api/meals/plan/approve") || path.equals("/api/meals/plan/swap")
                 || path.equals("/api/meals/shopping/tick"))) {

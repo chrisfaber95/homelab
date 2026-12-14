@@ -7,6 +7,7 @@ import dev.homelab.inbox.meal.PlanJob;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.ZoneId;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,6 +66,21 @@ class MealPlanNowTest {
         assertThat(r.status()).isEqualTo(202);
         awaitPlan();
         assertThat(meals.flow.current()).isPresent();
+    }
+
+    @Test
+    void kittsPageMakesThePlanOnlyWithRunJob() throws Exception {
+        f.kitt.attachPlan(meals.flow);
+        f.reset("{\"clients\": {\"kitt\": {\"permissions\": [\"read\",\"write\",\"ask\"]}}}");
+        assertThat(f.kitt.route("POST", "/api/meals/plan/now", Map.of(), DoorFixture.JSON.createObjectNode()).status())
+                .isEqualTo(403);
+        assertThat(meals.modelCalls).hasValue(0);
+
+        f.reset("{\"clients\": {\"kitt\": {\"permissions\": [\"read\",\"write\",\"ask\",\"run_job\"]}}}");
+        Result r = f.kitt.route("POST", "/api/meals/plan/now", Map.of(), DoorFixture.JSON.createObjectNode());
+        assertThat(r.status()).isEqualTo(202);
+        awaitPlan();
+        assertThat(meals.flow.current().orElseThrow().plan().monday()).isEqualTo(job.comingMonday());
     }
 
     @Test

@@ -107,6 +107,11 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
     private final LiveSkills skills;
     private dev.homelab.inbox.push.ChangeBus changes = dev.homelab.inbox.push.ChangeBus.NONE;
 
+    /** Where kitt's lookup runs write their records (H-040). */
+    void runs(RunRecords runs) {
+        claude.runs(runs);
+    }
+
     /** Where a written log line says so (the push streams listen); none until the service wires it. */
     void changes(dev.homelab.inbox.push.ChangeBus changes) {
         this.changes = changes;
@@ -651,6 +656,12 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
     @Override
     public Effects.RouteAnswer assist(long id, String prompt, boolean mayAct) {
         return claude.assist(id, prompt, mayAct);
+    }
+
+    /** The session variant must reach {@link LiveClaude} too: the default would drop the session (and its record's id). */
+    @Override
+    public Effects.RouteAnswer assist(long id, String prompt, boolean mayAct, String session, boolean resume) {
+        return claude.assist(id, prompt, mayAct, session, resume);
     }
 
     @Override

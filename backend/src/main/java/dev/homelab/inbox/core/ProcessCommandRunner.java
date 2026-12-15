@@ -17,6 +17,19 @@ import java.util.concurrent.TimeUnit;
 public class ProcessCommandRunner implements CommandRunner {
 
     private static final long KILL_AFTER_SECONDS = 10;
+    /** How long a killed tree gets to disappear from the process table. */
+    private static final long GONE_WITHIN_SECONDS = 5;
+
+    private final long killAfterSeconds;
+
+    public ProcessCommandRunner() {
+        this(KILL_AFTER_SECONDS);
+    }
+
+    /** {@code killAfterSeconds}: the grace between SIGTERM and SIGKILL at the deadline (tests use a short one). */
+    public ProcessCommandRunner(long killAfterSeconds) {
+        this.killAfterSeconds = killAfterSeconds;
+    }
 
     /** Set by the Maven test run: the suite must never start a real process through this class. */
     public static final String DENY_PROPERTY = "inbox.commands.deny";
@@ -64,11 +77,7 @@ public class ProcessCommandRunner implements CommandRunner {
             boolean timedOut = false;
             if (!p.waitFor(c.timeout().toMillis(), TimeUnit.MILLISECONDS)) {
                 timedOut = true;
-                p.destroy();
-                if (!p.waitFor(KILL_AFTER_SECONDS, TimeUnit.SECONDS)) {
-                    p.destroyForcibly();
-                    p.waitFor();
-                }
+                killTree(p);
             }
             reader.join();
             return new Finished(p.exitValue(), stdout.toString(), Files.readString(err, StandardCharsets.UTF_8), timedOut);
@@ -76,7 +85,7 @@ public class ProcessCommandRunner implements CommandRunner {
             return new Finished(-1, "", String.valueOf(e.getMessage()), false);
         } catch (InterruptedException e) {
             if (p != null) { // stopped from outside (an idea run that is stopped or cut short): the process goes with it
-                p.destroyForcibly();
+                killTree(p);
             }
             Thread.currentThread().interrupt();
             return new Finished(-1, "", "interrupted", false);
@@ -89,5 +98,49 @@ public class ProcessCommandRunner implements CommandRunner {
                 }
             }
         }
+    }
+
+    /**
+     * The process and everything it started must be gone (H-040): a plain {@code destroy} reached only the {@code sudo}
+     * wrapper and left Claude running. The tree is listed first (children are re-parented once their parent dies), the
+     * root gets SIGTERM (sudo relays it, and {@code homelab-kitt-assist} takes its process group down), and after the
+     * grace period every process still left gets SIGKILL. Processes of another user cannot be signalled from here; those
+     * that remain are reported through the log.
+     */
+    void killTree(Process root) {
+        java.util.Set<ProcessHandle> tree = new java.util.LinkedHashSet<>();
+        root.descendants().forEach(tree::add);
+        root.destroy();
+        try {
+            if (!root.waitFor(killAfterSeconds, TimeUnit.SECONDS)) {
+                root.descendants().forEach(tree::add);
+                root.destroyForcibly();
+                root.waitFor();
+            }
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(killAfterSeconds);
+            while (System.nanoTime() < until && tree.stream().anyMatch(ProcessHandle::isAlive)) {
+                Thread.sleep(50); // the trap of the wrapper is still working through its group
+            }
+            for (int round = 0; round < 3; round++) {
+                tree.stream().filter(ProcessHandle::isAlive).forEach(h -> {
+                    h.descendants().forEach(tree::add);
+                    h.destroyForcibly();
+                });
+                long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(GONE_WITHIN_SECONDS);
+                while (System.nanoTime() < gone && tree.stream().anyMatch(ProcessHandle::isAlive)) {
+                    Thread.sleep(50);
+                }
+                if (tree.stream().noneMatch(ProcessHandle::isAlive)) {
+                    return;
+                }
+            }
+        } catch (InterruptedException e) {
+            root.destroyForcibly();
+            tree.forEach(ProcessHandle::destroyForcibly);
+            Thread.currentThread().interrupt();
+            return;
+        }
+        org.slf4j.LoggerFactory.getLogger(ProcessCommandRunner.class).warn("still running after the kill: {}",
+                tree.stream().filter(ProcessHandle::isAlive).map(h -> String.valueOf(h.pid())).toList());
     }
 }

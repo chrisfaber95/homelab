@@ -461,6 +461,8 @@ was kept in memory and never shown.
 
 A run that fails is not delivered here; the runner says why in kitt (a later task of H-038, with starting and stopping).
 
+Run records and the 300 s limit (H-040): `docs/kitt-runs.md`.
+
 ## Kitt as an assistant
 
 Chris's choice (2026-12-09): kitt should find the right answer, and do what he asks, instead of saying it can't check.

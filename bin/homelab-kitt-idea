@@ -26,8 +26,23 @@ system="You are kitt's idea run. You can only search and read the web; you have 
 your findings in plain text as you go, so that if you are stopped at the time limit, what you have written is used."
 
 # The prompt arrives on stdin. --strict-mcp-config without --mcp-config: no MCP server at all.
-exec claude -p --model "$model" --system-prompt "$system" \
+# Claude runs in its own process group, not under `exec`: sudo relays the backend's SIGTERM to this script (the backend,
+# `inbox-runner`, can't signal claude's processes itself), and the trap takes the whole group down, so a run that hits its
+# limit leaves no Claude process or tool child behind (H-040, docs/kitt-runs.md).
+stop() {
+  trap '' TERM INT HUP
+  kill -TERM -- "-$child" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" 2>/dev/null || exit 143; sleep 0.2; done
+  kill -KILL -- "-$child" 2>/dev/null || true
+  exit 143
+}
+trap stop TERM INT HUP
+setsid claude -p --model "$model" --system-prompt "$system" \
   --tools "WebSearch,WebFetch" --permission-mode dontAsk --allowedTools "WebSearch" "WebFetch" \
   --disallowedTools "Bash" "Write" "Edit" "NotebookEdit" "Read" "Grep" "Glob" "Task" \
   --strict-mcp-config --setting-sources project \
-  --output-format stream-json --verbose
+  --output-format stream-json --verbose <&0 &
+child=$!
+wait "$child" && code=0 || code=$?
+kill -KILL -- "-$child" 2>/dev/null || true   # anything the run left in its group
+exit "$code"

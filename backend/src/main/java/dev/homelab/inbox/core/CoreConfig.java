@@ -84,7 +84,7 @@ class CoreConfig {
                             org.springframework.beans.factory.ObjectProvider<JobEngine> engine, Jobs jobs,
                             dev.homelab.inbox.memory.MemoryRepo memoryRepo, dev.homelab.inbox.memory.MemoryWriter memoryWriter,
                             dev.homelab.inbox.read.MemoryReader memoryReader, Cancellations cancellations,
-                            CoreSettings settings, dev.homelab.inbox.push.ChangeBus changes) {
+                            CoreSettings settings, dev.homelab.inbox.push.ChangeBus changes, RunRecords runs) {
         Effects.Research[] research = new Effects.Research[1];
         LiveEffects.Late late = new LiveEffects.Late() {
             @Override
@@ -114,7 +114,31 @@ class CoreConfig {
                 (author, client, kind, text, link, ref) -> conversation.append(author, client, kind, text, link, ref), late,
                 cancellations, settings, new MemoryDoor(memoryRepo, memoryWriter, memoryReader), jobs::load);
         effects.changes(changes);
+        effects.runs(runs);
         return effects;
+    }
+
+    /** kitt's run records (H-040, docs/kitt-runs.md): files under {@code <runner home>/kitt-runs}. */
+    @Bean
+    RunRecords runRecords(Settings conf, Clock clock) {
+        java.nio.file.Path claudeHome = java.nio.file.Path.of(conf.conf("KITT_ASSIST_HOME", "/home/claude"));
+        RunRecords runs = new RunRecords(conf.runnerHome().resolve("kitt-runs"), clock, session -> {
+            if (!session.matches("[0-9a-f-]{36}")) {
+                return false;
+            }
+            try (var dirs = java.nio.file.Files.newDirectoryStream(claudeHome.resolve(".claude").resolve("projects"))) {
+                for (java.nio.file.Path d : dirs) {
+                    if (java.nio.file.Files.isRegularFile(d.resolve(session + ".jsonl"))) {
+                        return true;
+                    }
+                }
+            } catch (java.io.IOException | RuntimeException e) {
+                // not readable from here: no transcript is claimed
+            }
+            return false;
+        });
+        runs.failInterrupted();
+        return runs;
     }
 
     @Bean

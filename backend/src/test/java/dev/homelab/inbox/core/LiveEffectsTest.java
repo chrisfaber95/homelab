@@ -156,6 +156,29 @@ class LiveEffectsTest {
     }
 
     @Test
+    void everyLookupRunLeavesARecordWithItsOutcome() {
+        RunRecords runs = new RunRecords(tmp.resolve("kitt-runs"), java.time.Clock.systemUTC(), s -> false);
+        fx.runs(runs);
+        String sid = "aaaaaaaa-0000-0000-0000-000000000000";
+        runner.answer = c -> new Finished(-1, "", "", true);
+        fx.assist(1, "p", true, sid, false);
+        runner.answer = c -> new Finished(0, "{\"result\":\"Merged https://github.com/o/r/pull/3\",\"is_error\":false}\n", "", false);
+        fx.assist(2, "p", false, sid, true);
+        runner.answer = c -> new Finished(1, "", "boom", false);
+        fx.assist(3, "p", true);
+        assertThat(runs.list()).extracting(RunRecords.Run::outcome).containsExactlyInAnyOrder("timed out", "done", "failed");
+        RunRecords.Run timedOut = runs.list().stream().filter(r -> r.outcome().equals("timed out")).findFirst().orElseThrow();
+        assertThat(timedOut.kind()).isEqualTo("lookup");
+        assertThat(timedOut.mode()).isEqualTo("act");
+        assertThat(timedOut.sessionId()).isEqualTo(sid);
+        assertThat(timedOut.limitSeconds()).isEqualTo(300);
+        assertThat(timedOut.endedAt()).isNotNull();
+        RunRecords.Run done = runs.list().stream().filter(r -> r.outcome().equals("done")).findFirst().orElseThrow();
+        assertThat(done.mode()).isEqualTo("read");
+        assertThat(done.prs()).containsExactly("https://github.com/o/r/pull/3");
+    }
+
+    @Test
     void mergeUsesGhPrMergeWithTheHeadAndTheTitle() {
         fx.merge("o/r", 7, "abc123", "Merge PR #7: x (build without me)");
         assertThat(runner.joined()).containsExactly(

@@ -125,7 +125,7 @@ class VoiceConfig {
         door.attachSessions(sessions);
         chat.attachSessions(sessions);
         if (answerer instanceof ClaudeVoiceAnswerer c) {
-            chat.attachAnswerer((q, lookingUp) -> c.answer(q, lookingUp, false));  // Discord's questions, same conversation
+            chat.attachAnswerer(c::answerOneOff);  // Discord's questions, same conversation; its lookup stays a one-off run until Discord uses the working session
         }
         // Typed questions go to Claude while "Kitt uses Claude" is on (docs/kitt.md, "Which model answers"); KittDoor checks.
         door.attachTypedSpeech(turns::speakTyped);

@@ -10,6 +10,7 @@ import dev.homelab.inbox.door.ChatActions;
 import dev.homelab.inbox.door.Ports.Health;
 import dev.homelab.inbox.door.Ports.Search;
 import dev.homelab.inbox.door.Result;
+import dev.homelab.inbox.work.WorkingSessions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -136,9 +137,30 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      * says "Looking it up") and the lookup run answers. Null when no answer could be made at all.
      */
     public String answer(String transcript, Runnable lookingUp, boolean spoken) {
+        return answer(transcript, lookingUp, spoken, true);
+    }
+
+    /**
+     * Discord's questions (H-016): the quick answer, and a lookup in a one-off run until Discord goes through the working
+     * session too. {@link WorkingSessions#HANDED} is never returned.
+     */
+    public String answerOneOff(String transcript, Runnable lookingUp) {
+        return answer(transcript, lookingUp, false, false);
+    }
+
+    /**
+     * {@code viaWork}: a lookup goes into the conversation's working session (H-041) and the result is
+     * {@link WorkingSessions#HANDED}: its answer is stored in the conversation when it comes. A message that arrives while
+     * the session is busy or paused skips the quick answer and goes straight into it.
+     */
+    private String answer(String transcript, Runnable lookingUp, boolean spoken, boolean viaWork) {
         String resumed = answerAsked(transcript);
         if (resumed != null) {
             return resumed;
+        }
+        WorkingSessions w = work;
+        if (viaWork && w != null && sessions != null && w.engaged()) {
+            return toWork(w, transcript, null, spoken);
         }
         String notes = notes(transcript);
         String earlier = sessions == null ? "" : transcript(talk(0), transcript);
@@ -164,7 +186,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         IntentRouter.Decision d = router.decide(transcript, text);
         return switch (d.route()) {
             case QUICK -> text;
-            case LOOKUP -> lookUp(id, transcript, notes, lookingUp, spoken);
+            case LOOKUP -> lookUp(id, transcript, notes, lookingUp, spoken, viaWork);
             case IDEA -> idea(transcript, lookingUp, spoken, notes);
         };
     }
@@ -355,10 +377,18 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     }
 
     private String lookUp(long id, String transcript, String notes, Runnable lookingUp, boolean spoken) {
+        return lookUp(id, transcript, notes, lookingUp, spoken, false);
+    }
+
+    private String lookUp(long id, String transcript, String notes, Runnable lookingUp, boolean spoken, boolean viaWork) {
         try {
             lookingUp.run();
         } catch (RuntimeException e) {
             LOG.warn("kitt lookup {}: the progress note failed: {}", id, e.toString());
+        }
+        WorkingSessions w = work;
+        if (viaWork && w != null && sessions != null) {
+            return toWork(w, transcript, notes, spoken);
         }
         boolean act = mayAct.getAsBoolean();
         RouteAnswer r;
@@ -380,6 +410,21 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         return dev.homelab.inbox.conversation.ConversationStore.scrub(r.text().strip());
     }
 
+    /** The working session (H-041); null: lookups are one-off runs. */
+    private volatile WorkingSessions work;
+
+    public void attachWork(WorkingSessions w) {
+        this.work = w;
+    }
+
+    /** The message goes into the working session: {@link WorkingSessions#HANDED}, or the sentence that says why not (paused). */
+    private String toWork(WorkingSessions w, String transcript, String notes, boolean spoken) {
+        boolean act = mayAct.getAsBoolean();
+        WorkingSessions.Sent sent = w.send(transcript, null, act,
+                s -> assistPrompt(transcript, notes != null ? notes : notes(transcript), spoken, act, s));
+        return sent.handed() ? WorkingSessions.HANDED : sent.say();
+    }
+
     /**
      * The lookup run in the conversation's Claude session: the first lookup of a conversation starts it and is told the
      * conversation so far, every later one resumes it and is told what was said since the last. A session that is gone
@@ -387,6 +432,13 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      */
     private RouteAnswer assistInSession(long id, String transcript, String notes, boolean spoken, boolean act) {
         LookupSession s = sessions.lookupSession();
+        WorkingSessions w = work;
+        if (w != null && w.processOf(s.conversation()) != null) {
+            // The conversation's session is open in the working process: a one-off run must not share it. It gets the
+            // whole conversation instead and leaves the session's record alone.
+            LookupSession once = new LookupSession(java.util.UUID.randomUUID().toString(), false, 0, s.conversation());
+            return claude.assist(id, assistPrompt(transcript, notes, spoken, act, once), act);
+        }
         long told = sessions.lastId();
         RouteAnswer r = claude.assist(id, assistPrompt(transcript, notes, spoken, act, s), act, s.session(), s.resume(),
                 String.valueOf(s.conversation()));

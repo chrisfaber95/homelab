@@ -1,6 +1,7 @@
 package dev.homelab.inbox.door;
 
 import dev.homelab.inbox.sessions.SessionControl;
+import dev.homelab.inbox.work.WorkingSessions;
 import dev.homelab.inbox.conversation.Clients;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
@@ -419,6 +420,9 @@ public class KittDoor {
         if ("voice".equals(e.get("ref"))) {
             out.put("spoken", true);  // the transcript of a voice turn (H-033)
         }
+        if (WorkingSessions.PROGRESS.equals(e.get("ref"))) {
+            out.put("progress", true);  // one tool call of a working session (H-041): not the answer, not spoken, not for Discord
+        }
         return out;
     }
 
@@ -464,6 +468,9 @@ public class KittDoor {
                 said = byClaude.apply(question, () -> notes.note("box", CLIENT, "notification", LOOKING_UP, null, null));
             } catch (RuntimeException e) {
                 LOG.warn("kitt question: Claude's answer failed, the private search answers: {}", e.toString());
+            }
+            if (WorkingSessions.HANDED.equals(said)) {
+                return;  // the message is in the working session: its progress and answer are stored as they come (H-041)
             }
             if (said != null && !said.isBlank()) {
                 notes.note("box", CLIENT, "answer", said, null, null);
@@ -540,6 +547,52 @@ public class KittDoor {
         String question = text;
         background.execute(() -> answerQuestion(question, tab));
         return Result.of(200, "entry", entry(e));
+    }
+
+    // --- the working session (H-041) ---------------------------------------------------------------------------------
+
+    private volatile WorkingSessions work;
+
+    public void attachWork(WorkingSessions w) {
+        this.work = w;
+    }
+
+    /** {@code GET /api/work}: the state of the current conversation's session: none, idle, busy or paused (and when the limit lifts). */
+    Result workState() {
+        Result r = need("read");
+        if (r != null) {
+            return r;
+        }
+        WorkingSessions w = work;
+        return w == null ? Result.error(503, "working sessions are not wired") : new Result(200, w.state());
+    }
+
+    /** {@code POST /api/work/interrupt}: Esc. 200 when a step was stopped, 409 when nothing is busy. */
+    Result workInterrupt() {
+        Result r = need("ask");
+        if (r != null) {
+            return r;
+        }
+        WorkingSessions w = work;
+        if (w == null) {
+            return Result.error(503, "working sessions are not wired");
+        }
+        return w.interrupt() ? Result.of(200, "interrupted", true) : Result.error(409, "nothing is running to interrupt");
+    }
+
+    /** {@code POST /api/work/resume}: goes on after the usage limit; only this call or Chris's "go on" in chat does. */
+    Result workResume(String tab) {
+        Result r = need("ask");
+        if (r != null) {
+            return r;
+        }
+        WorkingSessions w = work;
+        if (w == null) {
+            return Result.error(503, "working sessions are not wired");
+        }
+        boolean act = conversation.switchOn(dev.homelab.inbox.conversation.ConversationStore.KITT_ASSIST_ACTS);
+        WorkingSessions.Sent sent = w.resume(tab, act);
+        return sent.handed() ? Result.of(200, "resumed", true) : Result.error(409, sent.say());
     }
 
     // --- idea runs (H-038) ------------------------------------------------------------------------------------------
@@ -911,6 +964,18 @@ public class KittDoor {
             if (c != null) {
                 return c;
             }
+        }
+        if (path.equals("/api/work") && get) {
+            return workState();
+        }
+        if (path.equals("/api/work/message") && post) {
+            return send("question", str(body, "text"), str(body, "tab"));
+        }
+        if (path.equals("/api/work/interrupt") && post) {
+            return workInterrupt();
+        }
+        if (path.equals("/api/work/resume") && post) {
+            return workResume(str(body, "tab"));
         }
         if (path.equals("/api/idea") && get) {
             return ideaState();

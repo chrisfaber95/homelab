@@ -1,7 +1,7 @@
 # Kitt run records and the run limit (H-040)
 
-Every kitt run (the lookup run, one Claude Code session per conversation in act or read mode, limit `ASSIST_SECONDS`
-= 300 s, and the idea run) leaves a record. `core/RunRecords.java` is the store; `LiveClaude.assist` and
+Every kitt run (the lookup run, one Claude Code session per conversation in act or read mode, and the idea run; a
+working-session run (H-041) has `limit_seconds` 0 = no limit, and a one-off lookup `ASSIST_SECONDS` = 300 s) leaves a record. `core/RunRecords.java` is the store; `LiveClaude.assist` and
 `voice/LiveIdeaModel` write it. The sessions stream and the stop/resume work (later H-040 tasks) read it through the
 same class.
 

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# homelab: kitt's working session (H-041, docs/kitt-work.md). Runs as `claude`, started by the inbox backend
+# (inbox-runner) through one sudoers line (scripts/21-inbox.sh):
+#   sudo -n -u claude homelab-kitt-work <conversation> act|read <session> new|resume
+# One long-lived Claude Code process per kitt conversation in stream-json mode: the backend writes one user message per
+# line to stdin and reads one event per line from stdout. The process has no time limit; it ends when the backend closes
+# stdin or signals this script (the conversation ended, H-040's Stop).
+# act:  Claude Code with all its tools in auto mode (the switch "Kitt's lookup may act" is on).
+# read: only reading tools: Read/Grep/Glob and a fixed list of read-only commands (the same list as homelab-kitt-assist).
+# <session> is the conversation's Claude session (UUID): `new` starts it (--session-id), `resume` continues it (--resume),
+# which is how the next message after a crash or a box restart goes on with the earlier context.
+set -euo pipefail
+
+ROOT="$(dirname "$(dirname "$(readlink -f "$0")")")"
+# shellcheck source=../config/inbox.conf
+source "$ROOT/config/inbox.conf"
+
+usage="usage: homelab-kitt-work <conversation-id> act|read <session-uuid> new|resume"
+conv=${1:-}
+mode=${2:-}
+session=${3:-}
+session_mode=${4:-}
+[[ $conv =~ ^[0-9]{1,18}$ ]] || { echo "$usage" >&2; exit 2; }
+[[ $mode == act || $mode == read ]] || { echo "$usage" >&2; exit 2; }
+[[ $session =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "$usage" >&2; exit 2; }
+case $session_mode in
+  new) sessions=(--session-id "$session") ;;
+  resume) sessions=(--resume "$session") ;;
+  *) echo "$usage" >&2; exit 2 ;;
+esac
+
+# sudo resets HOME and PATH; claude's Claude Code is in ~/.local/bin.
+export HOME=${KITT_ASSIST_HOME:-/home/claude}
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export KITT_ASSIST=1   # claude/CLAUDE.md: the merge exception of kitt's lookup
+export KITT_ASSIST_SESSION=$session   # homelab-kitt-door sends it with stop_session: a session can't stop itself (H-040)
+work="$HOME/kitt-assist"
+mkdir -p "$work"
+cd "$work"
+
+system="$ROOT/runner/kitt-assist.md"
+[[ -r $system ]] || { echo "$system is missing" >&2; exit 2; }
+
+models=()
+[[ -n ${ASSIST_MODEL:-} ]] && models=(--model "$ASSIST_MODEL")
+[[ -n ${ASSIST_MODEL:-} && -n ${FALLBACK_MODEL:-} ]] && models+=(--fallback-model "$FALLBACK_MODEL")
+
+if [[ $mode == act ]]; then
+  tools=(--permission-mode auto)  # like inbox tasks: auto mode, never bypassPermissions (CLAUDE.md)
+else
+  tools=(--tools "Read,Grep,Glob,Bash" --permission-mode dontAsk --allowedTools
+         "Read" "Grep" "Glob" "mcp__homelab-search__search" "mcp__homelab-search__ask"
+         "Bash(homelab-deploy status:*)" "Bash(homelab-search query:*)" "Bash(homelab-search ask:*)"
+         "Bash(homelab-admin status:*)" "Bash(homelab-admin changes:*)" "Bash(homelab-health:*)"
+         "Bash(homelab-kitt-door state:*)" "Bash(homelab-kitt-door sessions:*)" "Bash(homelab-kitt-door jobs:*)" "Bash(homelab-kitt-door drafts:*)"
+         "Bash(journalctl:*)" "Bash(systemctl status:*)" "Bash(systemctl list-units:*)"
+         "Bash(gh pr list:*)" "Bash(gh pr view:*)" "Bash(gh pr checks:*)" "Bash(gh pr diff:*)"
+         "Bash(gh issue list:*)" "Bash(gh issue view:*)" "Bash(gh run list:*)" "Bash(gh run view:*)"
+         "Bash(git log:*)" "Bash(git show:*)" "Bash(git diff:*)" "Bash(git status:*)")
+fi
+
+# Claude runs in its own process group, not under `exec`: sudo relays the backend's SIGTERM to this script (the backend,
+# `inbox-runner`, can't signal claude's processes itself), and the trap takes the whole group down, so a conversation
+# that ends leaves no Claude process or tool child behind (H-040). stdin and stdout are passed through (`<&0`).
+stop() {
+  trap '' TERM INT HUP
+  kill -TERM -- "-$child" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" 2>/dev/null || exit 143; sleep 0.2; done
+  kill -KILL -- "-$child" 2>/dev/null || true
+  exit 143
+}
+trap stop TERM INT HUP
+setsid claude -p --input-format stream-json --output-format stream-json --verbose \
+  --append-system-prompt "$(cat "$system")" "${models[@]}" "${sessions[@]}" "${tools[@]}" <&0 &
+child=$!
+wait "$child" && code=0 || code=$?
+kill -KILL -- "-$child" 2>/dev/null || true   # anything the session left in its group
+exit "$code"

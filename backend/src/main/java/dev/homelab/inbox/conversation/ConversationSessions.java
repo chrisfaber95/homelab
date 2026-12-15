@@ -100,6 +100,9 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     private final Clock clock;
     private final IntSupplier fallbackIdle;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final List<java.util.function.LongConsumer> endHooks = new CopyOnWriteArrayList<>();
+    /** Whether a working session is busy (H-041): a busy conversation is not quiet, whatever the clock says. */
+    private volatile java.util.function.BooleanSupplier busy = () -> false;
     private State state;
 
     @Autowired
@@ -144,6 +147,22 @@ public class ConversationSessions implements ConversationStore.MessageHook {
         listeners.add(l);
     }
 
+    /** Told with the id of every conversation that ends (also an empty one), for the working session to end its process (H-041). */
+    public void onEnd(java.util.function.LongConsumer hook) {
+        endHooks.add(hook);
+    }
+
+    /** The working sessions' busy check (H-041): while it says true, the quiet rule does not end the conversation. */
+    public void busyWhen(java.util.function.BooleanSupplier busy) {
+        this.busy = busy;
+    }
+
+    /** True when the current conversation has been quiet for the idle period and nothing is working in it. */
+    public synchronized boolean quiet() {
+        Conv c = state().current;
+        return c != null && !busy.getAsBoolean() && clock.millis() - c.lastMs >= idleMinutes() * 60_000L;
+    }
+
     // --- the idle setting -----------------------------------------------------------------------------------------
 
     /** Minutes of quiet after which the next message starts fresh: the page's setting, else {@code CONVERSATION_IDLE_MINUTES}, else 45. Read on every message. */
@@ -177,7 +196,7 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     public synchronized void before(boolean fromChris) {
         State s = state();
         Conv c = s.current;
-        if (c != null && fromChris && clock.millis() - c.lastMs >= idleMinutes() * 60_000L) {
+        if (c != null && fromChris && !busy.getAsBoolean() && clock.millis() - c.lastMs >= idleMinutes() * 60_000L) {
             rotate("idle");
         } else if (c == null) {
             begin();
@@ -334,6 +353,15 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     private void rotate(String reason) {
         Conv c = state.current;
         Ended ended = null;
+        if (c != null) {
+            for (java.util.function.LongConsumer h : endHooks) {
+                try {
+                    h.accept(c.id);
+                } catch (RuntimeException e) {
+                    LOG.error("conversation {} ended, but an end hook failed", c.id, e);
+                }
+            }
+        }
         if (c != null && c.messages > 0) {
             Past p = new Past();
             p.id = c.id;

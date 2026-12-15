@@ -8,7 +8,7 @@
 #   van DATA_REPO, een eigen privé repo (de homelab-repo mag public).
 # Opnieuw draaien na een wijziging aan bin/homelab-inbox-task, runner/, bin/homelab-admin, bin/homelab-health, frontend/ of config/inbox.conf.
 # Draai als: sudo bash /var/lib/homelab/repo/scripts/21-inbox.sh
-# homelab-rerun: root runner bin/homelab-inbox-task bin/homelab-kitt-assist bin/homelab-kitt-idea bin/homelab-kitt-session bin/homelab-kitt-door bin/homelab-admin bin/homelab-health frontend config/inbox.conf config/services.conf config/clients.json config/idea-context.json config/admin.conf config/deploy.conf config/llm.conf config/backup.conf
+# homelab-rerun: root runner bin/homelab-inbox-task bin/homelab-kitt-assist bin/homelab-kitt-work bin/homelab-kitt-idea bin/homelab-kitt-session bin/homelab-kitt-door bin/homelab-admin bin/homelab-health frontend config/inbox.conf config/services.conf config/clients.json config/idea-context.json config/admin.conf config/deploy.conf config/llm.conf config/backup.conf
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -127,7 +127,7 @@ fi
 
 echo "== Programma's naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/config"
-for f in homelab-inbox-task homelab-kitt-assist homelab-kitt-idea homelab-kitt-session homelab-kitt-door homelab-admin homelab-health; do
+for f in homelab-inbox-task homelab-kitt-assist homelab-kitt-work homelab-kitt-idea homelab-kitt-session homelab-kitt-door homelab-admin homelab-health; do
   install -m 755 "$REPO/bin/$f" "$DEST/bin/$f"
 done
 for f in inbox.conf services.conf clients.json idea-context.json admin.conf deploy.conf llm.conf backup.conf; do install -m 644 "$REPO/config/$f" "$DEST/config/$f"; done
@@ -198,6 +198,17 @@ EOF
 visudo -cf /etc/sudoers.d/homelab-kitt-assist.tmp
 chmod 440 /etc/sudoers.d/homelab-kitt-assist.tmp
 mv /etc/sudoers.d/homelab-kitt-assist.tmp /etc/sudoers.d/homelab-kitt-assist
+# The working session (H-041, docs/kitt-work.md) is started the same way: one command; stdin and stdout carry stream-json
+# for as long as the conversation lives.
+cat > /etc/sudoers.d/homelab-kitt-work.tmp <<EOF
+# homelab: the inbox (inbox-runner) starts kitt's working session as claude; nothing else.
+inbox-runner ALL=(claude) NOPASSWD: $DEST/bin/homelab-kitt-work
+EOF
+visudo -cf /etc/sudoers.d/homelab-kitt-work.tmp
+chmod 440 /etc/sudoers.d/homelab-kitt-work.tmp
+mv /etc/sudoers.d/homelab-kitt-work.tmp /etc/sudoers.d/homelab-kitt-work
+sudo -l -U inbox-runner | grep -q "(claude) NOPASSWD: $DEST/bin/homelab-kitt-work" \
+  || { echo "The sudoers line for homelab-kitt-work is missing." >&2; exit 1; }
 # The idea run (H-038) is started the same way: one command, the prompt on stdin, web tools only (bin/homelab-kitt-idea).
 cat > /etc/sudoers.d/homelab-kitt-idea.tmp <<EOF
 # homelab: the inbox (inbox-runner) starts kitt's idea run as claude; nothing else.

@@ -107,7 +107,7 @@ public class ProcessCommandRunner implements CommandRunner {
      * grace period every process still left gets SIGKILL. Processes of another user cannot be signalled from here; those
      * that remain are reported through the log.
      */
-    void killTree(Process root) {
+    public void killTree(Process root) {
         java.util.Set<ProcessHandle> tree = new java.util.LinkedHashSet<>();
         root.descendants().forEach(tree::add);
         root.destroy();
@@ -122,10 +122,14 @@ public class ProcessCommandRunner implements CommandRunner {
                 Thread.sleep(50); // the trap of the wrapper is still working through its group
             }
             for (int round = 0; round < 3; round++) {
-                tree.stream().filter(ProcessHandle::isAlive).forEach(h -> {
-                    h.descendants().forEach(tree::add);
-                    h.destroyForcibly();
-                });
+                // A copy: adding the descendants to `tree` while streaming over it threw the
+                // ConcurrentModificationException that failed a stopped run (2026-12-15).
+                for (ProcessHandle h : java.util.List.copyOf(tree)) {
+                    if (h.isAlive()) {
+                        h.descendants().forEach(tree::add);
+                        h.destroyForcibly();
+                    }
+                }
                 long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(GONE_WITHIN_SECONDS);
                 while (System.nanoTime() < gone && tree.stream().anyMatch(ProcessHandle::isAlive)) {
                     Thread.sleep(50);

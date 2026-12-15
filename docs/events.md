@@ -23,6 +23,8 @@ Every event has `id` (stable and unique: the same happening always gets the same
 |---|---|---|---|
 | `task_done` | task row ended in `pr_open`, `merged` or `answered`; a build (repo `brief`) when its handoff is set. Change bus `TASK` | `task:<id>:done` | `task`, `repo`, `build` (true for a build), `status`, `title`, optional `brief`, `summary`, `note`, `pr_url` |
 | `task_failed` | task or build row ended in `failed`, `capped` or `refused`. Change bus `TASK` | `task:<id>:failed` | as `task_done` |
+| `pr_opened` | a task kitt started opened a PR (`work_links`, `results.ResultFollowups`). Change bus `TASK` | `pr-opened:<owner/repo>#<number>` | `repo`, `number`, `title`, `url`, `task`, `conversation` |
+| `ci_green` / `ci_red` | CI finished on a PR kitt or its task opened, repo in `config/repos.conf`; polled every 30 s (`results.watch-seconds`) | `ci:<owner/repo>#<number>:<head sha>` | `repo`, `number`, `title`, `url`, `sha`, `conversation`, optional `task` |
 | `job_failed` | a scheduled (not manual) job run ended `failed`. Change bus `RUN` | `run:<run id>:failed` | `run`, `job`, optional `note` |
 | `brief_waiting` | a brief with status `draft` on main of the product repo ("To approve" on the Briefs tab) | `brief:<brief id>:waiting` | `brief`, `title` |
 | `pr_merged` | a merged PR of any repo in `config/repos.conf` (GitHub, read-only, `GET /repos/<slug>/pulls?state=closed`) | `pr:<owner/repo>#<number>` | `repo`, `number`, `title`, `url`, `author`; `at` is the merge time |

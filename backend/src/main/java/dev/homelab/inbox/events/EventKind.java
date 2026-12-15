@@ -13,7 +13,12 @@ public enum EventKind {
     HEALTH_RED("health_red"),
     HEALTH_GREEN("health_green"),
     BRIEF_WAITING("brief_waiting"),
-    JOB_FAILED("job_failed");
+    JOB_FAILED("job_failed"),
+    /** A task kitt started opened a PR (H-041, {@code results.ResultFollowups}). */
+    PR_OPENED("pr_opened"),
+    /** CI finished on a PR that kitt or its task opened, green or red (H-041). */
+    CI_GREEN("ci_green"),
+    CI_RED("ci_red");
 
     private final String wire;
 

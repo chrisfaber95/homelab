@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,6 +69,7 @@ public class Announcer {
     private final List<BoxEvent> pending = new ArrayList<>();
     private Instant windowStart;
     private volatile Briefings briefings;
+    private volatile Predicate<String> resultPosted = id -> false;
 
     public Announcer(BoxEvents events, AnnounceStore store, AnnounceSettings settings, VoiceSettings voice,
                      ConversationStore conversation, Clock clock, String kittUrl, long windowSeconds) {
@@ -91,6 +93,15 @@ public class Announcer {
 
     public void listen(Consumer<Delivery> l) {
         listeners.add(l);
+    }
+
+    /**
+     * Which events already have their own line in the conversation (task, PR and CI results of work kitt started,
+     * {@code results.ResultFollowups}): they are still grouped, shown on the stream and spoken under the same rules, but
+     * the announcement does not write a second conversation entry for them.
+     */
+    public void results(Predicate<String> posted) {
+        this.resultPosted = posted;
     }
 
     /** The briefing task sets this; see {@link Briefings}. */
@@ -205,10 +216,12 @@ public class Announcer {
         a.put("offers", c.offers().stream().map(Offer::toMap).toList());
         a.put("link", kittUrl + "/?announcement=" + id);
         store.save(a);
-        if (!test) {
+        List<BoxEvent> plain = test ? List.of() : fresh.stream().filter(e -> !resultPosted.test(e.id())).toList();
+        if (!plain.isEmpty()) {
             // the conversation is where it appears on screen; the ref says where it was delivered, which is what the
-            // Discord bot filters on: only ":discord" is posted
-            conversation.append("box", "announcer", "notification", c.text(), a.get("link").toString(),
+            // Discord bot filters on: only ":discord" is posted. A result already has its own line there.
+            String entry = plain.size() == fresh.size() ? c.text() : AnnounceTexts.compose(plain, lang).text();
+            conversation.append("box", "announcer", "notification", entry, a.get("link").toString(),
                     "announce:" + id + ":" + target);
         }
         store.prune(Instant.now(clock).minus(Duration.ofDays(AnnounceStore.KEEP_DAYS)).toString());

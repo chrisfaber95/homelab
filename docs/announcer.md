@@ -77,6 +77,31 @@ A test event whose payload has `"flush": true` is delivered at once, without wai
 the real events that are waiting (`Announcer.flushTests`). The check after every deploy uses it (`docs/voice.md`, "Deployed check").
 Spoken announcements are made with `POST /api/voice/speak` (`docs/voice.md`, "Speech outside a voice turn").
 
+## Results of work kitt started (H-041)
+
+`results/ResultFollowups` posts what became of work kitt started, without Chris asking, into the conversation it came from.
+The link comes from `work_links` (`WorkGate`: task id or PR to conversation id).
+
+| Result | Trigger | Line |
+|---|---|---|
+| PR opened | a task kitt started gets `pr_url` and `pr_number` (change bus `TASK`); event `pr_opened` | "Pull request opened in <repo>#<n>: <title>." and the link |
+| Task done or failed | the existing `task_done` / `task_failed` event of a linked task | "Task #<id>: ..." with the task's `summary` or `note` |
+| CI green or red | a poll every 30 s of each linked PR that is still open (the PR of a linked task, or one kitt's session opened); events `ci_green`, `ci_red`, once per head commit | "CI is green on <repo>#<n>." |
+
+- **Any repo of `config/repos.conf`**, not only brief tasks. A repo outside it is ignored. A linked PR is watched for 3 days.
+  A PR that is no longer open is marked done (`results:ci-closed:<repo>#<n>`) and not read again. CI is read as the poller does
+  (`check-runs`, else the Actions runs of the commit, plus the commit status); pending or no CI posts nothing.
+- **Polled, not pushed:** GitHub reaches the box only through the one webhook path, which nothing here relies on.
+- **Once:** each result is claimed first (`kv` key `results:result:<event id>`, inserted once), so it is posted once with several
+  tabs open and after a restart (`recover()` reads the last 15 minutes; the CI event id carries the head sha).
+- **Where:** a conversation entry (client `results`, kind `notification`, ref `result:<conversation id>:<event id>`, the PR link in `link`).
+  It goes down the existing chat stream, so no tab polls. Discord gets it like any entry: the bot skips only the announcer's `:kitt`
+  entries, its own echoes and progress lines (`ref: progress`), so Discord has results and never progress.
+- **Spoken:** the events also go through the announcer above, so grouping (2 minutes), the daily cap, quiet hours, the quiet control,
+  "Kitt speaks up" and "kitt open" apply unchanged. A red CI or a failed task is not "needs Chris now". The announcer writes no
+  second conversation entry for an event that was posted here (`Announcer.results`); other events in the same group still do.
+- Test events (the fake feed) are never posted. Test: `ResultFollowupsTest` (fake GitHub, fake feed, pixel-quest PR).
+
 ## The morning briefing
 
 Code: `announce/MorningBriefing.java`; test: `MorningBriefingTest`. A daily job of the box's own: it uses the job mechanism's

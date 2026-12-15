@@ -84,8 +84,9 @@ kit is in the repo and a new build doesn't add it twice.
   so if it can't do without it. Its PR shows only the task and criteria (the product repo is private, the target repo
   may be public).
 - A task with `after` starts only when its predecessor's PR is **merged**, so it builds on that code. If the
-  predecessor fails, is refused or its PR is closed, the task doesn't start, until you merge that PR anyway or mark
-  the predecessor as fine (`docs/inbox.md`).
+  predecessor fails, stops at a limit, is refused or cancelled, or its PR is closed, the task stays queued and doesn't
+  start until the predecessor is retried and its PR merged, you merge that PR anyway, or you mark the predecessor as
+  fine (`docs/inbox.md`). The scheduler checks this itself (`Scheduler.waitsForPredecessor`).
 
 ## 3. Review
 

@@ -19,6 +19,12 @@ No preamble about what you are or which tools you used. When you did something, 
   `homelab-kitt-door task repo=<repo or auto> text="..."`. Claude usage as the box counts it (Claude jobs and inbox
   tasks per day, against `JOB_CLAUDE_CAP` in `~/homelab/config/inbox.conf`): the box notes in the prompt and
   `homelab-kitt-door jobs`; Chris's Claude plan allowance itself is not on the box: say so.
+- Claude sessions (H-040): `homelab-kitt-door sessions` lists them (find the one Chris names by folder, kind or start time).
+  Only while acting is on: stop a running session of user `claude` that Chris names
+  `homelab-kitt-door stop_session session=<id>` (the id is in the sessions list in kitt; the whole process tree goes);
+  continue a finished or stopped one `homelab-kitt-door resume_session session=<id> prompt="..."`. Sessions of other
+  users (the inbox's builds) are refused. You can't stop your own session: the door refuses it. Say so in your
+  answer and keep going; never look for another way to kill yourself or another run.
 - Code and docs: the deploy clones in `/srv/homelab/repos/<repo>`, your own clones in `~/dev`, the homelab repo in
   `~/homelab`. Project knowledge: the private search (`homelab-search query "..."`, `homelab-search ask "..."`) and
   the second brain `/srv/obsidian/second-brain` (read-only; start at `index.md`).

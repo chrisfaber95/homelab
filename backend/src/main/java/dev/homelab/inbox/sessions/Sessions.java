@@ -67,7 +67,7 @@ public final class Sessions {
 
     /** A parsed session file. */
     private record File(long pid, String sessionId, String cwd, Instant started, Instant updated, String kind,
-                        String entrypoint, String status, boolean live) {}
+                        String entrypoint, String status, String procStart, boolean live) {}
 
     private final Path claudeSessions;
     private final Path inboxSessions;
@@ -105,7 +105,9 @@ public final class Sessions {
         for (RunRecords.Run r : runs.list()) {
             File f = r.sessionId() == null ? null : bySession.get(r.sessionId());
             String id = r.sessionId() != null ? r.sessionId() : r.id();
-            seen.add(id);
+            if (!seen.add(id)) {
+                continue;  // an older run of a session that was continued: the newest record stands for it
+            }
             boolean live = RunRecords.RUNNING.equals(r.outcome());
             boolean transcript = r.sessionId() != null && transcripts.containsKey(r.sessionId());
             Map<String, Object> s = base(id, "kitt", "claude", r.kind(), f == null ? null : f.cwd(), r.startedAt(),
@@ -150,6 +152,50 @@ public final class Sessions {
                     return when == null ? "" : when.toString();
                 }, Comparator.reverseOrder()));
         return out;
+    }
+
+    /**
+     * What stop and resume need to know about one session (H-040, {@link SessionControl}). {@code pid} and
+     * {@code procStart} come from the session file (null for a run without one); {@code run} is the newest kitt run
+     * record of the session, if kitt started it.
+     */
+    public record Target(String id, String source, String user, String kind, String folder, boolean live, Long pid,
+                         String procStart, boolean transcript, RunRecords.Run run) {}
+
+    /** The session with this id (a Claude session id, or the record id of a kitt run that has none); empty if unknown. */
+    public Optional<Target> find(String id) {
+        if (id == null || !ID.matcher(id).matches()) {
+            return Optional.empty();
+        }
+        boolean transcript = transcriptIndex().containsKey(id);
+        RunRecords.Run run = runs.list().stream()
+                .filter(r -> id.equals(r.sessionId()) || (r.sessionId() == null && id.equals(r.id()))).findFirst().orElse(null);
+        File claude = files(claudeSessions).stream().filter(f -> id.equals(f.sessionId()))
+                .reduce((a, b) -> a.live() ? a : b).orElse(null);
+        if (run != null) {
+            boolean live = RunRecords.RUNNING.equals(run.outcome());
+            return Optional.of(new Target(id, "kitt", "claude", run.kind(), claude == null ? null : claude.cwd(), live,
+                    claude == null || !claude.live() ? null : claude.pid(), claude == null ? null : procStart(claude),
+                    transcript, run));
+        }
+        if (claude != null) {
+            return Optional.of(new Target(id, "claude", "claude", kind(claude), claude.cwd(), claude.live(),
+                    claude.live() ? claude.pid() : null, procStart(claude), transcript, null));
+        }
+        File inbox = files(inboxSessions).stream().filter(f -> id.equals(f.sessionId())).findFirst().orElse(null);
+        if (inbox != null) {
+            return Optional.of(new Target(id, "inbox", "inbox", kind(inbox), inbox.cwd(), inbox.live(), inbox.pid(),
+                    procStart(inbox), false, null));
+        }
+        if (transcript) {  // finished, with no session file: the folder is in the transcript
+            Path file = transcriptIndex().get(id);
+            return Optional.of(new Target(id, "claude", "claude", null, header(file).folder(), false, null, null, true, null));
+        }
+        return Optional.empty();
+    }
+
+    private static String procStart(File f) {
+        return f.procStart();
     }
 
     /** The transcript of a session as a list of {@code {role, time, text}} entries (the last 1000), scrubbed; empty if there is none. */
@@ -250,7 +296,7 @@ public final class Sessions {
             Instant updated = n.has("updatedAt") ? Instant.ofEpochMilli(n.path("updatedAt").asLong()) : mtime(p);
             return new File(pid, ID.matcher(sid).matches() ? sid : null, n.path("cwd").asString(null), started, updated,
                     n.path("kind").asString(null), n.path("entrypoint").asString(null), n.path("status").asString(null),
-                    liveness.alive(pid, procStart));
+                    procStart.isEmpty() ? null : procStart, liveness.alive(pid, procStart));
         } catch (IOException | RuntimeException e) {
             return null;
         }

@@ -1,5 +1,6 @@
 package dev.homelab.inbox.door;
 
+import dev.homelab.inbox.sessions.SessionControl;
 import dev.homelab.inbox.conversation.Clients;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
@@ -78,6 +79,7 @@ public class KittDoor {
         m.put("approvals", List.of("approve"));
         m.put("usage", List.of("read"));
         m.put("logs", List.of("read"));
+        m.put("sessions", List.of("read", "control_sessions"));
         return m;
     }
 
@@ -166,6 +168,7 @@ public class KittDoor {
         String why = identify(req);
         if (why != null) {
             LOG.info("kitt door: refused {} {} ({})", req.method(), req.path(), why);
+            auditRefusedControl(req);
             return Optional.of(Result.error(403, "refused: " + why));
         }
         JsonNode body;
@@ -258,6 +261,41 @@ public class KittDoor {
             return r;
         }
         return Result.of(200, "sessions", boxSessions.list());
+    }
+
+    /** Set by the sessions wiring (H-040): {@code POST /api/sessions/<id>/stop} and {@code .../resume}. */
+    private volatile SessionControl control;
+
+    public void attachControl(SessionControl c) {
+        this.control = c;
+    }
+
+    private static final Pattern CONTROL_PATH = Pattern.compile(
+            "/api/sessions/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(stop|resume)");
+
+    /** A stop or resume that did not come from Chris's app is refused by the door; it still gets its audit line. */
+    private void auditRefusedControl(Req req) {
+        SessionControl c = control;
+        Matcher m = CONTROL_PATH.matcher(req.path());
+        if (c != null && "POST".equals(req.method()) && m.matches()) {
+            if (m.group(2).equals("stop")) {
+                c.stop(null, m.group(1), null);
+            } else {
+                c.resume(null, m.group(1), null);
+            }
+        }
+    }
+
+    /** {@code POST /api/sessions/<id>/stop} and {@code /resume} {@code {"prompt": "..."}}: Chris, from the Sessions tab. */
+    private Result sessionControl(String id, String action, JsonNode body) {
+        Result r = need("control_sessions");
+        if (r != null) {
+            return r;
+        }
+        SessionControl c = control;
+        SessionControl.Reply reply = action.equals("stop") ? c.stop(SessionControl.Caller.CHRIS, id, null)
+                : c.resume(SessionControl.Caller.CHRIS, id, str(body, "prompt"));
+        return new Result(reply.status(), reply.body());
     }
 
     private static final Pattern TRANSCRIPT_PATH =
@@ -893,6 +931,12 @@ public class KittDoor {
         m = APPROVAL_PATH.matcher(path);
         if (m.matches() && post) {
             return decide(m.group(1), str(body, "decision"));
+        }
+        if (control != null && post) {
+            Matcher c = CONTROL_PATH.matcher(path);
+            if (c.matches()) {
+                return sessionControl(c.group(1), c.group(2), body);
+            }
         }
         if (boxSessions != null && get) {
             Matcher t = TRANSCRIPT_PATH.matcher(path);

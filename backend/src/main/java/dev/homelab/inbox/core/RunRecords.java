@@ -79,6 +79,9 @@ public final class RunRecords {
     /** The run is over: sets the outcome, the end time, the summary, the PR links in {@code text} and whether a transcript exists. */
     public synchronized Run finish(String id, String outcome, String text) {
         Run r = require(id);
+        if (STOPPED.equals(r.outcome())) {
+            outcome = STOPPED;  // the stop got here first: the run's own end (exit 143, "interrupted") is not the outcome
+        }
         String summary = summarise(text);
         Run done = new Run(r.id(), r.sessionId(), r.kind(), r.mode(), r.conversation(), r.startedAt(), r.limitSeconds(),
                 clock.instant(), check(outcome), summary, prs(text), r.sessionId() != null && transcripts.test(r.sessionId()));

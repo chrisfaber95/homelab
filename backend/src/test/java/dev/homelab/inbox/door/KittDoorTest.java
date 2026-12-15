@@ -136,7 +136,7 @@ class KittDoorTest {
     @Test
     void theStateFollowsThePermissionListAndTheSwitch() throws Exception {
         assertThat(get("/api/clients/kitt").body().toString()).isEqualTo(
-                "{\"enabled\":true,\"permissions\":{\"chat\":true,\"jobs\":true,\"approvals\":true,\"usage\":true,\"logs\":true}}");
+                "{\"enabled\":true,\"permissions\":{\"chat\":true,\"jobs\":true,\"approvals\":true,\"usage\":true,\"logs\":true,\"sessions\":false}}");
         f.setClients(clients(ALL.stream().filter(p -> !p.equals("approve")).toList()));
         assertThat(get("/api/clients/kitt").body().path("permissions").path("approvals").asBoolean()).isFalse();
         f.store.setSwitch("kitt", false);

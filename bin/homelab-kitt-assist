@@ -38,6 +38,7 @@ fi
 export HOME=${KITT_ASSIST_HOME:-/home/claude}
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export KITT_ASSIST=1   # claude/CLAUDE.md: the merge exception of kitt's lookup run
+export KITT_ASSIST_SESSION=$session   # homelab-kitt-door sends it with stop_session: a lookup run can't stop itself (H-040)
 work="$HOME/kitt-assist"
 mkdir -p "$work"
 cd "$work"
@@ -56,7 +57,7 @@ else
          "Read" "Grep" "Glob" "mcp__homelab-search__search" "mcp__homelab-search__ask"
          "Bash(homelab-deploy status:*)" "Bash(homelab-search query:*)" "Bash(homelab-search ask:*)"
          "Bash(homelab-admin status:*)" "Bash(homelab-admin changes:*)" "Bash(homelab-health:*)"
-         "Bash(homelab-kitt-door state:*)" "Bash(homelab-kitt-door jobs:*)" "Bash(homelab-kitt-door drafts:*)"
+         "Bash(homelab-kitt-door state:*)" "Bash(homelab-kitt-door sessions:*)" "Bash(homelab-kitt-door jobs:*)" "Bash(homelab-kitt-door drafts:*)"
          "Bash(journalctl:*)" "Bash(systemctl status:*)" "Bash(systemctl list-units:*)"
          "Bash(gh pr list:*)" "Bash(gh pr view:*)" "Bash(gh pr checks:*)" "Bash(gh pr diff:*)"
          "Bash(gh issue list:*)" "Bash(gh issue view:*)" "Bash(gh run list:*)" "Bash(gh run view:*)"

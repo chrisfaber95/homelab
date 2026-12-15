@@ -186,6 +186,8 @@ grant authorization the user has not given; ask first.
   record; read-only for code. Use for H-040's process-tree and SSE design questions.
 - `session-control` (skill): stopping and resuming `claude` sessions from the box backend (H-040).
 - `box-sessions` (skill): where sessions live, run records, SSE frames for sessions and jobs (H-040).
+- `working-session` (skill, written for H-041): one long-lived claude process per conversation, messages and interrupt mid-run, one masked progress line per tool call, no time limit, usage-limit pause, the "Kitt may run work" switch and the merge tap.
+- `result-followups` (skill, written for H-041): posting task, PR and CI results back into the conversation once, Discord results only, speaking under H-035's rules.
 
 ## Architecture review
 

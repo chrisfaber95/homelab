@@ -21,7 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class Clients {
 
     public static final List<String> PERMISSIONS =
-            List.of("read", "write", "ask", "start_task", "answer", "approve", "run_job", "research");
+            List.of("read", "write", "ask", "start_task", "answer", "approve", "run_job", "research", "control_sessions");
 
     /** Actions no chat client can ever do, whatever the file says. */
     public static final List<String> FORBIDDEN = List.of("ssh_key", "memory_edit", "merge_homelab");

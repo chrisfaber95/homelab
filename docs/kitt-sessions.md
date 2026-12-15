@@ -79,4 +79,4 @@ read permission, the transcript route).
 
 ## Not here
 
-Stop, resume and the Discord warning are separate H-040 tasks; `can_stop` and `can_resume` only say what is allowed.
+Stop and resume are in `docs/kitt-session-control.md`; `can_stop` and `can_resume` say what is allowed.

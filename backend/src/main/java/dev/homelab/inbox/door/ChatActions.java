@@ -393,6 +393,44 @@ public class ChatActions {
         return new Result(200, c.stop());
     }
 
+    /** Set by the sessions wiring (H-040): stop and resume of Claude sessions for kitt's lookup run. */
+    private volatile dev.homelab.inbox.sessions.SessionControl control;
+
+    public void attachControl(dev.homelab.inbox.sessions.SessionControl c) {
+        this.control = c;
+    }
+
+    /**
+     * {@code stop_session} and {@code resume_session} (H-040): only kitt's lookup run ({@code kitt-assist}) can name them;
+     * the switch "Kitt's lookup may act", the owner of the session and the lookup's own session are checked, and the
+     * audit line written, by {@link dev.homelab.inbox.sessions.SessionControl}. {@code caller} is the lookup run's own
+     * session id, so it can't stop itself; {@code prompt} the follow-up.
+     */
+    /** {@code sessions}: every session of the box as kitt's Sessions tab lists it (read), so the lookup run can find the one named. */
+    public Result sessionsList(String client) {
+        if (!conversation.allowed(client, "read")) {
+            return refused(client, "read");
+        }
+        dev.homelab.inbox.sessions.SessionControl c = control;
+        return c == null ? Result.error(503, "session control is not wired") : Result.of(200, "sessions", c.sessionsList());
+    }
+
+    public Result controlSession(String client, boolean stop, String session, String caller, String prompt) {
+        if (!conversation.allowed(client, "control_sessions")) {
+            return refused(client, "control_sessions");
+        }
+        dev.homelab.inbox.sessions.SessionControl c = control;
+        if (c == null) {
+            return Result.error(503, "session control is not wired");
+        }
+        dev.homelab.inbox.sessions.SessionControl.Caller who = "kitt-assist".equals(client)
+                ? dev.homelab.inbox.sessions.SessionControl.Caller.KITT_LOOKUP : null;
+        String id = session == null ? "" : session.strip();
+        dev.homelab.inbox.sessions.SessionControl.Reply r = stop ? c.stop(who, id, caller == null ? null : caller.strip())
+                : c.resume(who, id, prompt);
+        return new Result(r.status(), r.body());
+    }
+
     /** {@code new_conversation}: a fresh conversation; the next message has no earlier context. The old one stays readable. */
     public Result newConversation(String client) {
         if (!conversation.allowed(client, "write")) {

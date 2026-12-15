@@ -8,6 +8,9 @@ Usage: homelab-kitt-door <action> [field=value ...]
   homelab-kitt-door run_job job=<name>         run a job now
   homelab-kitt-door task repo=auto text="..."  queue an inbox task (same queue, cap and PR as the page)
   homelab-kitt-door research question="..."    a read-only research run
+  homelab-kitt-door sessions                   every Claude session on the box (id, source, kind, folder, live)
+  homelab-kitt-door stop_session session=<id>  stop a running Claude session of user claude (H-040)
+  homelab-kitt-door resume_session session=<id> prompt="..."   continue a finished or stopped one
 
 POST /api/chat/action on the inbox (loopback) as the client `kitt-assist`, with its token in
 /etc/homelab/chat-kitt-assist-token; what it may do is its list in config/clients.json. Prints the JSON answer;
@@ -34,6 +37,9 @@ def main(argv):
             return 2
         k, v = a.split("=", 1)
         body[k] = v
+    if argv[0] == "stop_session" and os.environ.get("KITT_ASSIST_SESSION"):
+        # which session this run is: the inbox refuses a lookup run that asks to stop itself
+        body["caller"] = os.environ["KITT_ASSIST_SESSION"]
     try:
         with open(TOKEN_FILE) as f:
             token = f.read().strip()

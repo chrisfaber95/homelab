@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""homelab-kitt-session: stop or resume a Claude session of user `claude` (H-040, docs/kitt-session-control.md).
+
+Runs as `claude`, started by the inbox backend (inbox-runner) through one sudoers line (scripts/21-inbox.sh); the
+backend can't signal processes of `claude` itself. The backend has already checked who asks and which session it is.
+
+Usage:
+  homelab-kitt-session stop <pid> <proc-start>
+      Stop the process and everything it started. <proc-start> is field 22 of /proc/<pid>/stat as the session file
+      has it: a pid that now belongs to another process is not touched. The tree is the process, its descendants and,
+      when it leads its own process group or session, that group or session. SIGTERM first; what is left after 2.5 s
+      gets SIGKILL; ready (exit 0) only when nothing of it is left, within about 5 s.
+  homelab-kitt-session resume <session-uuid> <folder>      the prompt on stdin
+      `claude -p --resume <session>` in <folder>, detached, in auto permission mode (never bypassPermissions). It
+      writes its session file, so the session shows as live again. Prints {"pid": N} once it is running.
+
+Exit: 0 done, 1 failed (the reason on stderr), 2 bad arguments, 3 not that process / no such session, 5 not ours to
+signal (another user's process, or one this script runs under).
+"""
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+TERM_WAIT = 2.5
+KILL_WAIT = 2.0
+MAX_PROMPT = 64 * 1024
+
+
+def stat(pid):
+    """(ppid, pgrp, sid, state, start) of a process, or None."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            raw = f.read()
+        rest = raw[raw.rindex(")") + 2:].split(" ")
+        return int(rest[1]), int(rest[2]), int(rest[3]), rest[0], rest[19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def table():
+    out = {}
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            s = stat(int(name))
+            if s is not None:
+                out[int(name)] = s
+    return out
+
+
+def mine(pid):
+    try:
+        return os.stat(f"/proc/{pid}").st_uid == os.geteuid()
+    except OSError:
+        return False
+
+
+def tree(root, procs):
+    """Pids (with their start time) of root, its descendants and the group or session it leads, of this user."""
+    ppid, pgrp, sid = procs[root][0], procs[root][1], procs[root][2]
+    found = {root}
+    changed = True
+    while changed:
+        changed = False
+        for pid, s in procs.items():
+            if pid not in found and (s[0] in found or (pgrp == root and s[1] == root) or (sid == root and s[2] == root)):
+                found.add(pid)
+                changed = True
+    return {pid: procs[pid][4] for pid in found if mine(pid)}
+
+
+def alive(pid, start):
+    s = stat(pid)
+    return s is not None and s[4] == start and s[3] != "Z"  # a zombie is dead, only not yet reaped
+
+
+def send(members, sig):
+    for pid, start in members.items():
+        if alive(pid, start):  # the same process still: a reused pid is not signalled
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+
+
+def wait_gone(members, seconds):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        if not any(alive(p, s) for p, s in members.items()):
+            return True
+        time.sleep(0.05)
+    return not any(alive(p, s) for p, s in members.items())
+
+
+def ancestors():
+    out, pid = set(), os.getpid()
+    while pid > 1:
+        s = stat(pid)
+        if s is None:
+            break
+        out.add(pid)
+        pid = s[0]
+    return out
+
+
+def stop(pid, start):
+    procs = table()
+    s = procs.get(pid)
+    if s is None or (start and s[4] != start):
+        sys.stderr.write(f"process {pid} is gone or is not the session's process any more\n")
+        return 3
+    if not mine(pid) or pid in ancestors():
+        sys.stderr.write(f"process {pid} is not one this script may stop\n")
+        return 5
+    members = tree(pid, procs)
+    members = {p: st for p, st in members.items() if p not in ancestors()}
+    send(members, signal.SIGTERM)
+    if wait_gone(members, TERM_WAIT):
+        return 0
+    for _ in range(3):  # what is left, and whatever it started since, gets SIGKILL
+        procs = table()
+        for p, st in list(members.items()):
+            if alive(p, st):
+                for q, qs in tree(p, procs).items():
+                    if q not in ancestors():
+                        members.setdefault(q, qs)
+        send(members, signal.SIGKILL)
+        if wait_gone(members, KILL_WAIT / 3):
+            return 0
+    left = [p for p, st in members.items() if alive(p, st)]
+    sys.stderr.write(f"still running after the kill: {left}\n")
+    return 1
+
+
+def resume(session, folder):
+    if not UUID.match(session) or not os.path.isabs(folder) or not os.path.isdir(folder):
+        sys.stderr.write("usage: homelab-kitt-session resume <session-uuid> <existing absolute folder>\n")
+        return 2
+    prompt = sys.stdin.read(MAX_PROMPT + 1)
+    if not prompt.strip() or len(prompt) > MAX_PROMPT:
+        sys.stderr.write("the prompt is empty or too long\n")
+        return 2
+    home = os.environ.get("KITT_ASSIST_HOME") or "/home/claude"
+    projects = os.path.join(home, ".claude", "projects")
+    known = any(os.path.isfile(os.path.join(projects, d, session + ".jsonl")) for d in
+                (os.listdir(projects) if os.path.isdir(projects) else []))
+    if not known:
+        sys.stderr.write("no transcript for that session\n")
+        return 3
+    env = dict(os.environ, HOME=home, PATH=f"{home}/.local/bin:/usr/local/bin:/usr/bin:/bin")
+    log_dir = os.path.join(home, "kitt-session-resumes")
+    os.makedirs(log_dir, exist_ok=True)
+    log_path = os.path.join(log_dir, session + ".log")
+    claude = os.environ.get("KITT_SESSION_CLAUDE") or "claude"
+    with open(log_path, "ab") as log:
+        # the prompt is data on stdin, never part of a command line or a shell
+        p = subprocess.Popen([claude, "-p", "--resume", session, "--permission-mode", "auto"], cwd=folder, env=env,
+                             stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=True)
+    try:
+        p.stdin.write(prompt.encode())
+        p.stdin.close()
+    except OSError:
+        pass
+    time.sleep(1.0)
+    code = p.poll()
+    if code not in (None, 0):
+        tail = open(log_path, "rb").read()[-500:].decode("utf-8", "replace")
+        sys.stderr.write(f"claude exited with {code}: {tail}\n")
+        return 1
+    sys.stdout.write(json.dumps({"pid": p.pid}) + "\n")
+    return 0
+
+
+def main(argv):
+    if argv[:1] == ["stop"] and len(argv) == 3 and argv[1].isdigit():
+        return stop(int(argv[1]), argv[2] if argv[2].isdigit() else "")
+    if argv[:1] == ["resume"] and len(argv) == 3:
+        return resume(argv[1], argv[2])
+    sys.stderr.write(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

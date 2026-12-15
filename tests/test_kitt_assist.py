@@ -44,6 +44,29 @@ class Assist(unittest.TestCase):
     def argv(self):
         return (self.home / "argv").read_text().splitlines()
 
+    def test_sigterm_takes_claude_and_its_children_down(self):
+        """The limit of a run (H-040): SIGTERM to the script leaves no process of the run behind."""
+        import signal
+        import time
+        claude = self.home / ".local" / "bin" / "claude"
+        claude.write_text('#!/usr/bin/env bash\necho $$ > "$HOME/pids"\nsleep 300 &\necho $! >> "$HOME/pids"\n'
+                          'trap "" TERM\nwait\n')
+        env = {"KITT_ASSIST_HOME": str(self.home), "PATH": "/usr/bin:/bin"}
+        p = subprocess.Popen([str(ASSIST), "900001", "read"], stdin=subprocess.PIPE, env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pids_file = self.home / "pids"
+        for _ in range(50):
+            if pids_file.exists() and len(pids_file.read_text().split()) == 2:
+                break
+            time.sleep(0.1)
+        pids = [int(x) for x in pids_file.read_text().split()]
+        p.send_signal(signal.SIGTERM)
+        p.wait(timeout=10)
+        time.sleep(0.3)
+        for pid in pids:
+            r = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+            self.assertTrue(r.stdout.strip() == "" or r.stdout.startswith("Z"), f"pid {pid} is left: {r.stdout}")
+
     def test_act_runs_claude_in_auto_mode_never_bypass(self):
         r = self.run_assist("900001", "act")
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -21,12 +21,20 @@ public class LiveIdeaModel implements IdeaModel {
     private static final Pattern LIMIT = Pattern.compile("usage limit|limit reached|hit your limit|rate limit",
             Pattern.CASE_INSENSITIVE);
 
+    private final dev.homelab.inbox.core.RunRecords runs;
     private final CommandRunner commands;
     private final JsonMapper json;
     private final List<String> base;
 
     /** {@code base}: the command up to the id, e.g. {@code sudo -n -u claude /srv/.../bin/homelab-kitt-idea}. */
     public LiveIdeaModel(CommandRunner commands, JsonMapper json, List<String> base) {
+        this(commands, json, base, null);
+    }
+
+    /** {@code runs}: where the run leaves its record (H-040); null for none. */
+    public LiveIdeaModel(CommandRunner commands, JsonMapper json, List<String> base,
+                         dev.homelab.inbox.core.RunRecords runs) {
+        this.runs = runs;
         this.commands = commands;
         this.json = json;
         this.base = List.copyOf(base);
@@ -64,8 +72,21 @@ public class LiveIdeaModel implements IdeaModel {
         List<String> args = new ArrayList<>(base);
         args.add(String.valueOf(req.id()));
         args.add(req.model());
-        Finished f = commands.run(Command.of(args).withStdin(req.prompt()).withOnLine(onLine)
-                .withTimeout(req.budget().plusSeconds(30)));
+        var rec = runs == null ? null : runs.start(null, "idea", "read", "kitt", (int) req.budget().toSeconds());
+        Finished f = null;
+        try {
+            f = commands.run(Command.of(args).withStdin(req.prompt()).withOnLine(onLine)
+                    .withTimeout(req.budget().plusSeconds(30)));
+        } finally {
+            if (rec != null) {
+                String out = result[0] != null && !result[0].isBlank() ? result[0] : String.join("\n\n", said);
+                String o = f == null ? dev.homelab.inbox.core.RunRecords.FAILED
+                        : f.timedOut() ? dev.homelab.inbox.core.RunRecords.TIMED_OUT
+                        : error[0] || (f.code() != 0 && result[0] == null) ? dev.homelab.inbox.core.RunRecords.FAILED
+                        : dev.homelab.inbox.core.RunRecords.DONE;
+                runs.finish(rec.id(), o, out);
+            }
+        }
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedException();
         }

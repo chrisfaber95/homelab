@@ -25,6 +25,7 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
     private static final Duration REVIEW_TIMEOUT = Duration.ofSeconds(900);
     private static final Duration DRAFT_TIMEOUT = Duration.ofSeconds(300);
 
+    private RunRecords runs;
     private final CommandRunner commands;
     private final Settings conf;
     private final Runner runner;
@@ -36,6 +37,11 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
         Path runnerDir();
 
         Effects.Result taskCmd(Duration timeout, Object... args);
+    }
+
+    /** Where the lookup runs leave their records (H-040); none: no records. */
+    void runs(RunRecords runs) {
+        this.runs = runs;
     }
 
     LiveClaude(CommandRunner commands, Settings conf, Runner runner) {
@@ -132,18 +138,34 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
             args.add(session);
             args.add(resume ? "resume" : "new");
         }
-        Finished o = commands.run(Command.of(args.toArray(String[]::new)).withStdin(prompt).withTimeout(limit));
-        if (o.timedOut()) {
-            return new RouteAnswer("", true, "the lookup took longer than " + limit.toSeconds() + " s");
+        RunRecords.Run rec = runs == null ? null
+                : runs.start(session, "lookup", mayAct ? "act" : "read", "kitt", (int) limit.toSeconds());
+        RouteAnswer a = null;
+        String outcome = RunRecords.FAILED;
+        try {
+            Finished o = commands.run(Command.of(args.toArray(String[]::new)).withStdin(prompt).withTimeout(limit));
+            if (o.timedOut()) {
+                outcome = RunRecords.TIMED_OUT;
+                a = new RouteAnswer("", true, "the lookup took longer than " + limit.toSeconds() + " s");
+                return a;
+            }
+            JsonNode doc = claudeDocument(o.stdout());
+            if (doc == null) {
+                String err = o.stderr().strip();
+                a = new RouteAnswer("", true, err.isEmpty() ? "the lookup gave no result (exit " + o.code() + ")"
+                        : tail(err, 1000));
+                return a;
+            }
+            a = new RouteAnswer(doc.path("result").asString(""), doc.path("is_error").asBoolean(false) || o.code() != 0,
+                    tail(o.stderr().strip(), 1000));
+            outcome = a.error() ? RunRecords.FAILED : RunRecords.DONE;
+            return a;
+        } finally {
+            if (rec != null) {
+                String text = a == null ? "The run failed." : a.text() == null || a.text().isBlank() ? a.stderr() : a.text();
+                runs.finish(rec.id(), outcome, text);
+            }
         }
-        JsonNode doc = claudeDocument(o.stdout());
-        if (doc == null) {
-            String err = o.stderr().strip();
-            return new RouteAnswer("", true, err.isEmpty() ? "the lookup gave no result (exit " + o.code() + ")"
-                    : tail(err, 1000));
-        }
-        return new RouteAnswer(doc.path("result").asString(""), doc.path("is_error").asBoolean(false) || o.code() != 0,
-                tail(o.stderr().strip(), 1000));
     }
 
     /** The last line of {@code out} that is a JSON object with {@code result} or {@code is_error} (Claude's json output

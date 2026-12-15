@@ -50,7 +50,7 @@ class VoiceConfig {
 
     /** The real idea run only with {@code core.effects=live}; in shadow (tests, staging) a run fails saying there is none. */
     @Bean
-    IdeaModel ideaModel(dev.homelab.inbox.core.CommandRunner commands, Settings conf, JsonMapper json,
+    IdeaModel ideaModel(dev.homelab.inbox.core.CommandRunner commands, Settings conf, JsonMapper json, dev.homelab.inbox.core.RunRecords runs,
                         @org.springframework.beans.factory.annotation.Value("${core.effects:shadow}") String effects) {
         if (!"live".equals(effects)) {
             return (request, partial) -> IdeaModel.Outcome.failed("idea runs are not switched on here (core.effects is shadow)");
@@ -59,7 +59,7 @@ class VoiceConfig {
         String bin = java.nio.file.Path.of(conf.env("RUNNER_DIR") == null || conf.env("RUNNER_DIR").isBlank()
                 ? "/usr/local/lib/homelab/runner" : conf.env("RUNNER_DIR")).resolveSibling("bin").resolve("homelab-kitt-idea").toString();
         return new LiveIdeaModel(commands, json, cmd == null || cmd.isBlank()
-                ? java.util.List.of("sudo", "-n", "-u", "claude", bin) : java.util.List.of(cmd.strip().split("\\s+")));
+                ? java.util.List.of("sudo", "-n", "-u", "claude", bin) : java.util.List.of(cmd.strip().split("\\s+")), runs);
     }
 
     @Bean

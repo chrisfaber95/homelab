@@ -38,7 +38,7 @@ read or a run starts, against the clock, so no timer is needed. A file that is n
 ## Internal interface
 
 `RunRecords`: `start(...)`, `finish(id, outcome, text)`, `markOutcome(id, outcome)`, `get(id)`, `list()` (newest first),
-`failInterrupted()`. No HTTP route yet.
+`failInterrupted()`. The sessions stream and its transcript route read it: `docs/kitt-sessions.md`.
 
 ## The 300 s limit leaves nothing behind
 

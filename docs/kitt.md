@@ -175,8 +175,9 @@ on the homelab page.
 
 ## Live streams
 
-Three server-sent event streams (H-032), next to the routes above, all `GET` with `Content-Type: text/event-stream`:
-`/api/home/stream`, `/api/chat/stream` and `/api/logs/stream` (`KittStreams`). They are behind the same check as every
+Five server-sent event streams (H-032, H-040), next to the routes above, all `GET` with `Content-Type: text/event-stream`:
+`/api/home/stream`, `/api/chat/stream`, `/api/logs/stream`, `/api/sessions/stream` and `/api/jobs/stream` (`KittStreams`; the
+last two feed the Sessions and Jobs tabs of the Agents page, frames in `docs/kitt-sessions.md`). They are behind the same check as every
 other kitt route (`X-Homelab-Client: kitt`, kitt's service account, the gate's `Tailscale-User-Login`): a call without
 the owner identity or from another account gets the same 403 as a normal route, not a stream. The chat and logs streams
 also need kitt's `read` permission and the kitt switch on (else 403 with the reason). Home's stream is served as client
@@ -226,15 +227,19 @@ no nginx or Caddy in front of it and no `tailscale serve`. What it does for `tex
   stream is a `snapshot`, so nothing is lost.
 
 Checked against kitt's merged PRs (`docs/deploy.md` and `docs/adapter.md` in the kitt repo): the adapter passes the box's
-streams through as `/v1/home/stream`, `/v1/chat/stream` and `/v1/logs/stream` (the browser only talks to kitt), sets
+streams through as `/v1/home/stream`, `/v1/chat/stream` and `/v1/logs/stream` (the browser only talks to kitt; the Sessions and
+Jobs tabs (H-040) use the same pass-through for `/api/sessions/stream` and `/api/jobs/stream`: the gate relays any path, so nothing
+in the gate is path-specific. Check in kitt's adapter that these two are passed through unbuffered like the others), sets
 `X-Accel-Buffering: no`, does not compress, and has no overall timeout on an open stream (`KITT_BOX_TIMEOUT_MS`, 10 s,
 only bounds the wait for the first answer). Its older `/v1/conversation/stream` and `/v1/logs/:id/stream` still poll the
 box every `KITT_POLL_MS` (default 1500, optional in `/etc/kitt/env`; the unit does not set it) and use ordinary door
 routes. Kitt's `docs/deploy.md` still names `bin/homelab_inbox/gate.py` for the gate: that Python gate is gone, the gate is
 `KittGate.java`.
 
-There is nothing to change in `config/repos.conf` (the `kitt` `service` line), `deploy/kitt.service` (no new variable,
-port or state directory) or `config/services.conf` (`http://homelab:8121`, the gate); streams use the same address and port
+For the Sessions and Jobs tabs (H-040) the deployment is unchanged: `config/repos.conf` keeps the one `kitt` `service` line (one
+`npm ci` and `npm run build`, the adapter serves the built UI), `deploy/kitt.service` takes host and port from `KITT_HOST` and
+`KITT_PORT` and needs no new variable, port or state directory (run records are the box backend's, `docs/kitt-runs.md`), and
+`config/services.conf` links `https://homelab.tail4eb878.ts.net:8121`, the gate. Streams use the same address and port
 as every other kitt call, and `bin/homelab-exposure` still sees the same listeners.
 
 ### How many streams are open

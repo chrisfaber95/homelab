@@ -22,7 +22,10 @@ It must have:
 - what Chris said in the question itself;
 - the names of the current projects and, unless Chris named one, that no idea may be about them;
 - when Chris names a project ("new ideas for forge"): that project's short description, and that it stays on it. "How
-  could you improve yourself?" counts as naming kitt;
+  could you improve yourself?" and "self-improve" count as naming kitt. The model decides which project, always: a small quick-model call,
+  with the words' patterns only as hints and as the fallback when the call fails; kitt asks Chris when the model is
+  unsure (Chris's choice, 2026-12-15; docs/kitt.md, "Which project"). The same holds for the route: trigger words are a
+  hint to the quick answer's model, not an override;
 - what is already planned or built (roadmap and brief titles) as "don't propose these";
 - research on the web, and list many directions before working out a few;
 - no private details (names, email addresses, secrets, private project content) in web searches.
@@ -49,6 +52,8 @@ It must have:
 - Chris can stop it from kitt and from Discord. After a stop no result is delivered, also not a partial one.
 
 ## Delivery
+- `IdeaDelivery` listens on `IdeaRuns.onEnd` (`VoiceConfig`). Keep `IdeaDeliveryWiringTest` green: it is the only test
+  that sees the two connected (they were not, until 2026-12-15).
 - The full text arrives in the conversation. With voice on and outside quiet hours and mute, kitt speaks a short version.
 - The result also goes to Discord, including when it is too long for one message and during quiet hours.
 - A follow-up ("tell me more about the second one") is answered using the result.

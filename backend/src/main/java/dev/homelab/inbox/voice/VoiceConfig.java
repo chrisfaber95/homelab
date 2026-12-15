@@ -78,6 +78,19 @@ class VoiceConfig {
                 text -> notes.note("box", "kitt", "notification", text, null, null));
     }
 
+    /**
+     * Delivers what an idea run ends with (H-038) to the conversation, kitt's voice and so Discord. Without this hook a
+     * finished run was kept in memory and never shown (2026-12-15).
+     */
+    @Bean
+    IdeaDelivery ideaDelivery(IdeaRuns runs, ConversationStore conversation, dev.homelab.inbox.announce.Announcer announcer,
+                              VoiceAnswerer answerer, dev.homelab.inbox.announce.AnnounceSettings announce) {
+        IdeaDelivery delivery = new IdeaDelivery(conversation, announcer, answerer::shorten,
+                () -> announce.effectiveLanguage(null));
+        runs.onEnd(delivery::deliver);
+        return delivery;
+    }
+
     @Bean
     SpokenAudio spokenAudio(Clock clock) {
         return new SpokenAudio(clock);

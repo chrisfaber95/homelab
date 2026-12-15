@@ -9,8 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Delivers the result of a finished idea run (H-038). Nothing here runs a model or a clock: the run's runner calls
- * {@link #deliver} with what the run ended with.
+ * Delivers the result of a finished idea run (H-038). Nothing here runs a model or a clock: {@code VoiceConfig} hangs
+ * {@link #deliver(IdeaRuns.Status)} on {@link IdeaRuns#onEnd}, so every run that ends comes here with what it ended with.
  * <ul>
  *   <li>The conversation gets the full text as one answer entry (client {@code kitt}, ref {@code idea:<run>}). It is
  *       a said entry, so a follow-up ("tell me more about the second one") and the end-of-conversation summary both see
@@ -54,6 +54,29 @@ public class IdeaDelivery {
         this.announcer = announcer;
         this.shorten = shorten;
         this.language = language;
+    }
+
+    /**
+     * A run as {@link IdeaRuns} ended it: done is delivered whole, cut short with its mark; stopped delivers nothing, and
+     * neither does failed ({@link IdeaRuns} has kitt say why).
+     */
+    public Outcome deliver(IdeaRuns.Status s) {
+        if (s == null) {
+            return new Outcome(false, null, false);
+        }
+        End end = switch (s.state()) {
+            case DONE -> End.COMPLETE;
+            case CUT_SHORT -> End.CUT_SHORT;
+            case STOPPED -> End.STOPPED;
+            case RUNNING, FAILED -> null;
+        };
+        if (end == null) {
+            return new Outcome(false, null, false);
+        }
+        // The run counter starts again when the backend restarts: the start time keeps the ref unique.
+        Outcome o = deliver(s.startedAt().toEpochMilli() + "-" + s.id(), end, s.result());
+        LOG.info("idea run {}: ended {}, delivered {}, spoken {}", s.id(), s.state(), o.delivered(), o.spoken());
+        return o;
     }
 
     public Outcome deliver(String runId, End end, String text) {

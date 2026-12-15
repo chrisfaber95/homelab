@@ -1,6 +1,6 @@
 ---
 name: intent-routing
-description: "Rules for choosing between kitt's quick answer, lookup run and idea run (H-038): what goes where, the words that always start an idea run, recorded English and Dutch test phrases per route, and handling a wrong guess. Use when changing the quick answer's system prompt or routing words, adding an intent or test phrases, or debugging a message that took the wrong route."
+description: "Rules for choosing between kitt's quick answer, lookup run and idea run (H-038): what goes where, the model deciding with word patterns as hints, recorded English and Dutch test phrases per route, and handling a wrong guess. Use when changing the quick answer's system prompt or routing words, adding an intent or test phrases, or debugging a message that took the wrong route."
 ---
 
 # Intent routing: quick answer, lookup run, idea run
@@ -16,7 +16,10 @@ In this repo: the routing and the runs live here: `ClaudeVoiceAnswerer`, `bin/ho
 - Lookup run: requests to act, and factual box questions that need more than the notes (such as "why did the deploy
   fail?"). "Is everything green?" stays with the quick answer or the lookup.
 - Idea run: open, creative or research questions, typed or spoken.
-- "brainstorm", "think freely" and one Dutch equivalent of each always start an idea run.
+- "brainstorm", "think freely" and one Dutch equivalent of each are a strong hint for an idea run, given to the model in
+  its prompt; the model decides and can overrule it ("don't brainstorm, just tell me ..."). They start an idea run on
+  their own only when the model call fails. Brief H-038 said "always"; Chris changed this on 2026-12-15: the model
+  decides, always, and fixed word patterns are hints (docs/kitt.md, "Routing").
 - Factual box questions and requests to act never start an idea run.
 - Home commands, approval and the other spoken intents keep their rules (skills `voice-intents`, `home-chat-intent`); a
   new route must not weaken the approval read-back.
@@ -39,7 +42,8 @@ In this repo: the routing and the runs live here: `ClaudeVoiceAnswerer`, `bin/ho
 
 ## Wrong guess
 The brief sets no rule for recovering from a wrong route. What holds:
-- the two trigger words give Chris a sure way into an idea run;
+- the two trigger words make an idea run very likely (a hint the model follows unless the message says otherwise), and
+  kitt says which project it took or asks when unsure;
 - kitt announces idea mode and its duration, so a wrong idea run is visible at once, and stop ends it with no result;
 - a wrong route must never gain permissions: a message wrongly sent to the idea run can only read the web, and an open
   question wrongly sent to the lookup run does not change what the lookup may do.

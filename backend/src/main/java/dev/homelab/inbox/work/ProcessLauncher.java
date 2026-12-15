@@ -49,6 +49,7 @@ public final class ProcessLauncher implements WorkLauncher {
         args.add(launch.act() ? "act" : "read");
         args.add(launch.session());
         args.add(launch.resume() ? "resume" : "new");
+        args.add(launch.runWork() ? "work" : "nowork");
         Path err = Files.createTempFile("inbox-work", ".err");
         ProcessBuilder pb = new ProcessBuilder(args);
         pb.redirectError(err.toFile());

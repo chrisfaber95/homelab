@@ -417,6 +417,29 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         this.work = w;
     }
 
+    private volatile java.util.function.BooleanSupplier mayRunWork = () -> true;
+
+    /** The switch "Kitt may run work" ({@code kitt_run_work}), read per message: it gates tasks and subagents (H-041). */
+    public void runWorkSwitch(java.util.function.BooleanSupplier s) {
+        this.mayRunWork = s;
+    }
+
+    /** How the session hands work off and what it may merge (H-041); the same words go into every prompt of a working session. */
+    String delegationRules() {
+        boolean run = mayRunWork.getAsBoolean();
+        return (run ? "You may hand big work off (the switch \"Kitt may run work\" is on): start an inbox task with "
+                      + "`homelab-kitt-door task repo=<repo or auto> text=\"...\"` or use a subagent.\n"
+                    : "You may not start inbox tasks or subagents (the switch \"Kitt may run work\" is off): when Chris asks for "
+                      + "big work, refuse in one short sentence saying that switch is off, and start nothing.\n")
+                + "For a request that changes a repo, your first reply says whether you make the change yourself or hand it off, and why, "
+                + "before you do either. When you start an inbox task, reply with its task id within 30 seconds and stay free: a "
+                + "status question while it runs gets an answer from `homelab-kitt-door state`.\n"
+                + "When you open a PR yourself, record where it came from: `homelab-kitt-door link_pr repo=<owner/repo> pr=<number>`.\n"
+                + "Merge a PR with `homelab-kitt-door merge repo=<owner/repo> pr=<number>`, never with `gh pr merge`: on homelab and "
+                + "the data repo it waits for Chris's tap in kitt (or a typed \"yes\") and you tell him it is waiting; on other repos it "
+                + "merges at once. Nothing merges when he cancels.\n";
+    }
+
     /** The message goes into the working session: {@link WorkingSessions#HANDED}, or the sentence that says why not (paused). */
     private String toWork(WorkingSessions w, String transcript, String notes, boolean spoken) {
         boolean act = mayAct.getAsBoolean();
@@ -488,6 +511,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
                           : "Your answer is shown in kitt's chat: short, plain text; a short list or a link is fine.\n")
                 + (act ? "You may act (the switch \"Kitt's lookup may act\" is on).\n"
                        : "Acting is switched off (\"Kitt's lookup may act\" is off): only look things up; say what you would do instead.\n")
+                + (session != null ? delegationRules() : "")
                 + (earlier.isEmpty() ? "" : (session.resume()
                         ? "\nWhat was said since your last lookup in this conversation (you know the rest):\n"
                         : "\nThe conversation so far (every message since it started, from kitt and Discord):\n") + earlier)

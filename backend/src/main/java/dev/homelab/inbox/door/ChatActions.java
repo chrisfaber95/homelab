@@ -157,7 +157,44 @@ public class ChatActions {
             tid = tasks.newTask(repo, text, client);
         }
         notes.note("chris", client, "message", "[" + repo + "] " + text, pageUrl(tid), "task:" + tid);
+        WorkGate g = gate;
+        if (g != null && KITT_ASSIST.equals(client)) {
+            g.linkTask(tid); // the conversation this task came from, so its result can be posted back there (H-041)
+        }
         return Result.of(200, "task", tid, "url", pageUrl(tid));
+    }
+
+    static final String KITT_ASSIST = "kitt-assist";
+    private volatile WorkGate gate;
+
+    WorkGate gate() {
+        return gate;
+    }
+
+    public void attachGate(WorkGate g) {
+        this.gate = g;
+    }
+
+    /** The working session asks to merge a PR: homelab and the data repo wait for Chris's tap, other repos merge now (H-041). */
+    public Result mergePr(String client, String repo, String pr) {
+        if (!conversation.allowed(client, "merge")) {
+            return refused(client, "merge");
+        }
+        if (gate == null || !Texts.digits(pr)) {
+            return Result.error(400, "give repo and pr");
+        }
+        return gate.requestMerge(repo, Integer.parseInt(pr));
+    }
+
+    /** The working session says it opened a PR: remember which conversation it came from (H-041). */
+    public Result linkPr(String client, String repo, String pr) {
+        if (!conversation.allowed(client, "write")) {
+            return refused(client, "write");
+        }
+        if (gate == null || !Texts.digits(pr)) {
+            return Result.error(400, "give repo and pr");
+        }
+        return gate.linkPr(repo, Integer.parseInt(pr));
     }
 
     /** An offer of an announcement (H-035): a task that failed, capped or was refused goes back in the queue, as Retry on the page. */

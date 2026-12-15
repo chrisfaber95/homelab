@@ -66,7 +66,7 @@ const overview = {
   kitt_memory: { idle_minutes: 45, summaries: [
     { date: "2026-12-08", first_line: "Kitt will use the Piper voice for Dutch.", vault: "processed" },
     { date: "2026-12-09", first_line: "Summary pending", vault: "pending" }] },
-  switches: { discord: true, discord_approvals: false, discord_on: true, kitt: true, kitt_voice: true, kitt_voice_approve: false, kitt_speaks: true, kitt_acts: false, kitt_may: ["chat", "agents"] },
+  switches: { discord: true, discord_approvals: false, discord_on: true, kitt: true, kitt_voice: true, kitt_voice_approve: false, kitt_speaks: true, kitt_run_work: true, kitt_acts: false, kitt_may: ["chat", "agents"] },
   usage: {
     days: ["2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"],
     llm: [4, 9, 2, 14, 7, 3, 6], claude_jobs: [1, 0, 2, 3, 1, 4, 2], inbox: [2, 5, 1, 6, 3, 8, 4], cap: 5,

@@ -499,6 +499,12 @@ the mode, read per lookup:
 | Can | run commands, edit files, restart services (`homelab-admin`), start jobs and tasks, open and **merge PRs on any repo** (Chris's choice; `claude/CLAUDE.md`, "Exception: kitt's lookup run") | look things up and say what it would do |
 | Never | push to `main` (pre-push hook), approve a brief, request an SSH key, touch SSH/Tailscale/network/firewall | |
 
+The switch **Kitt may run work** (`kitt_run_work`, next to it on the kitt card, on unless turned off, read on every use)
+gates handing work off: starting inbox tasks (`homelab-kitt-door task`, refused by the door with "no task is started") and
+subagents (the process starts with the Agent tools disallowed; a change while it idles restarts it, same session). Off:
+a request for big work is refused with one short sentence. "May act" keeps gating what the session changes itself,
+merges included (`homelab-kitt-door merge` is refused while it is off). Details: `docs/kitt-work.md`.
+
 This is not H-036's "Kitt acts on its own" (learned home actions, not built): the lookup run only acts on what Chris
 just asked.
 

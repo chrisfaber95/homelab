@@ -2734,7 +2734,7 @@ export interface paths {
         /**
          * Switch Discord, Discord approvals, kitt, kitt's voice or approving by voice on or off
          * @description Stores `switch:<name>` in the `kv` table and logs `switch <name> <state> by <device>`. 303 to `/#kitt` for the
-         *     kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`, `kitt_speaks`, `kitt_claude`, `kitt_assist_acts`, `kitt_acts`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
+         *     kitt switches (`kitt`, `kitt_voice`, `kitt_voice_approve`, `kitt_speaks`, `kitt_claude`, `kitt_assist_acts`, `kitt_run_work`, `kitt_acts`), `/#discord` for the others. `kitt_voice` and `kitt_voice_approve` are the `voice:enabled` and `voice:approve` keys of `kv` (H-033):
          *     voice is on unless turned off, approving by voice is off until turned on. `kitt_acts` ("Kitt acts on its own", H-036) is the `own:enabled` key of `kv`: off until `on` is stored, and nothing but this route turns it on.
          */
         post: {
@@ -2745,7 +2745,7 @@ export interface paths {
                     Origin: components["parameters"]["Origin"];
                 };
                 path: {
-                    switch: "discord" | "discord_approvals" | "kitt" | "kitt_voice" | "kitt_voice_approve" | "kitt_speaks" | "kitt_claude" | "kitt_assist_acts" | "kitt_acts";
+                    switch: "discord" | "discord_approvals" | "kitt" | "kitt_voice" | "kitt_voice_approve" | "kitt_speaks" | "kitt_claude" | "kitt_assist_acts" | "kitt_run_work" | "kitt_acts";
                     state: "on" | "off";
                 };
                 cookie?: never;
@@ -4213,6 +4213,8 @@ export interface components {
                 kitt_speaks: boolean;
                 /** @description Kitt uses Claude (ANSWER_MODEL, Haiku) to read home commands and answer typed questions; off: the local model and the private search. On unless turned off */
                 kitt_claude: boolean;
+                /** @description Kitt may run work (H-041): kitt's working session may start inbox tasks and subagents; off: a request for big work is refused and no task starts. On unless turned off */
+                kitt_run_work: boolean;
                 /** @description Kitt's lookup may act: kitt's lookup run (claude, homelab-kitt-assist) may run commands, change files, start tasks and jobs, restart services and merge PRs; off: read-only tools. On unless turned off */
                 kitt_assist_acts: boolean;
                 /** @description Kitt acts on its own (H-036); off until turned on here, never turned on by a build or deploy */

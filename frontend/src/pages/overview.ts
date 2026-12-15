@@ -301,7 +301,11 @@ function kitt(s: Overview["switches"], csrf: string): HTMLElement {
     el("div", { class: "switch-row" },
       el("div", {}, el("strong", { text: "Kitt's lookup may act" }), " ", el("span", { class: "note", text: "on: kitt's lookup run (Claude on the box) may run commands, change files, start tasks and jobs, restart services and merge PRs; off: it only looks things up" }),
         el("br"), el("span", { id: "switch-kitt_assist_acts", role: "status", text: s.kitt_assist_acts ? "On" : "Off" })),
-      switchForm("kitt_assist_acts", s.kitt_assist_acts, csrf)));
+      switchForm("kitt_assist_acts", s.kitt_assist_acts, csrf)),
+    el("div", { class: "switch-row" },
+      el("div", {}, el("strong", { text: "Kitt may run work" }), " ", el("span", { class: "note", text: "on: kitt's working session may start inbox tasks and subagents; off: a request for big work is refused and no task starts" }),
+        el("br"), el("span", { id: "switch-kitt_run_work", role: "status", text: s.kitt_run_work ? "On" : "Off" })),
+      switchForm("kitt_run_work", s.kitt_run_work, csrf)));
 }
 
 // Kitt's conversation (H-037): the idle period and the summaries of ended conversations kitt saved.

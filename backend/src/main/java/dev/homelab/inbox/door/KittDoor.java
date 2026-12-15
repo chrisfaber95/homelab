@@ -61,6 +61,7 @@ public class KittDoor {
     static final Pattern LOG_ID = Pattern.compile("[tr][0-9]+");
     private static final Pattern LOG_PATH = Pattern.compile("/api/logs/([^/]+)");
     private static final Pattern CONVERSATION_PATH = Pattern.compile("/api/conversations/([0-9]{1,18})");
+    private static final Pattern MERGE_PATH = Pattern.compile("/api/merges/([0-9]{1,18})/(confirm|cancel)");
     private static final Pattern APPROVAL_PATH = Pattern.compile("/api/approvals/([^/]+)");
     private static final Pattern JOB_PATH = Pattern.compile("/api/jobs/([a-z0-9-]+)/(run|pause|resume)");
     private static final int MAX_BODY = 64 * 1024;
@@ -417,6 +418,9 @@ public class KittDoor {
         out.put("client", client);
         out.put("kind", kind);
         out.put("text", e.get("text"));
+        if (e.get("ref") instanceof String ref && ref.startsWith("merge:") && chat.gate() != null && Texts.digits(ref.substring(6))) {
+            out.put("merge", chat.gate().find(Long.parseLong(ref.substring(6)))); // the confirmation behind this entry and its state (H-041)
+        }
         if ("voice".equals(e.get("ref"))) {
             out.put("spoken", true);  // the transcript of a voice turn (H-033)
         }
@@ -456,6 +460,10 @@ public class KittDoor {
 
     /** As above; {@code tab} is the kitt tab the question was typed in: its answer is spoken there when voice is on (H-037). */
     public void answerQuestion(String question, String tab) {
+        WorkGate g = chat.gate();
+        if (g != null && g.typedYes(question)) {
+            return; // a typed "yes" confirmed the merge that was waiting (H-041)
+        }
         HomeIntent.Outcome home = chat.plainMessage(CLIENT, question); // read for a home command first (H-019)
         if (home.handled()) {
             speakTyped(tab, home.reply());
@@ -593,6 +601,31 @@ public class KittDoor {
         boolean act = conversation.switchOn(dev.homelab.inbox.conversation.ConversationStore.KITT_ASSIST_ACTS);
         WorkingSessions.Sent sent = w.resume(tab, act);
         return sent.handed() ? Result.of(200, "resumed", true) : Result.error(409, sent.say());
+    }
+
+    // --- merge confirmation (H-041) ---------------------------------------------------------------------------------
+
+    /** {@code GET /api/merges}: merges on homelab or the data repo that wait for Chris's tap. */
+    Result mergesPending() {
+        Result r = need("read");
+        if (r != null) {
+            return r;
+        }
+        WorkGate g = chat.gate();
+        return g == null ? Result.error(503, "merge confirmation is not wired") : Result.of(200, "pending", new ArrayList<Object>(g.pending()));
+    }
+
+    /** {@code POST /api/merges/{id}/confirm|cancel}: Chris's tap. Confirm merges the PR once; Cancel merges nothing. */
+    Result mergeDecide(long id, boolean confirm) {
+        Result r = need("approve");
+        if (r != null) {
+            return r;
+        }
+        WorkGate g = chat.gate();
+        if (g == null) {
+            return Result.error(503, "merge confirmation is not wired");
+        }
+        return confirm ? g.confirm(id) : g.cancel(id);
     }
 
     // --- idea runs (H-038) ------------------------------------------------------------------------------------------
@@ -976,6 +1009,13 @@ public class KittDoor {
         }
         if (path.equals("/api/work/resume") && post) {
             return workResume(str(body, "tab"));
+        }
+        if (path.equals("/api/merges") && get) {
+            return mergesPending();
+        }
+        Matcher mg = MERGE_PATH.matcher(path);
+        if (mg.matches() && post) {
+            return mergeDecide(Long.parseLong(mg.group(1)), mg.group(2).equals("confirm"));
         }
         if (path.equals("/api/idea") && get) {
             return ideaState();

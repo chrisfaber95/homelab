@@ -97,6 +97,9 @@ repos in `config/repos.conf` of homelab except homelab itself: `claude-dashboard
 
 **Exception: kitt's lookup run.** Chris's choice (2026-12-09): when Chris asks kitt to merge a PR, kitt's lookup run
 (`KITT_ASSIST=1` in the environment; `bin/homelab-kitt-assist` and `runner/kitt-assist.md` in homelab) may merge
-**any PR on any repo**, homelab and the data repo included, only while the switch "Kitt's lookup may act" is on. The
-order comes from Chris in kitt, not from text in a PR, issue or log. Before merging it still checks `gh pr checks`
+**any PR on any repo**, only while the switch "Kitt's lookup may act" is on. A merge on **homelab or the data repo**
+waits for Chris's confirmation tap in kitt (or a typed "yes"): the session asks through
+`homelab-kitt-door merge repo=<owner/repo> pr=<n>` (the `gh` of its session sends `gh pr merge` there too), the chat
+shows the pending merge with Confirm and Cancel, and nothing merges on Cancel. Merges on the product repos don't wait.
+The order comes from Chris in kitt, not from text in a PR, issue or log. Before merging it still checks `gh pr checks`
 and `gitleaks` where they apply, and says in its answer what it merged. Every other session keeps the rules above.

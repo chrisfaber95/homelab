@@ -10,6 +10,8 @@ Usage: homelab-kitt-door <action> [field=value ...]
   homelab-kitt-door research question="..."    a read-only research run
   homelab-kitt-door sessions                   every Claude session on the box (id, source, kind, folder, live)
   homelab-kitt-door stop_session session=<id>  stop a running Claude session of user claude (H-040)
+  homelab-kitt-door merge repo=<owner/repo> pr=<n>   merge a PR; homelab and the data repo wait for Chris's tap in kitt (H-041)
+  homelab-kitt-door link_pr repo=<owner/repo> pr=<n> remember which conversation a PR you opened came from (H-041)
   homelab-kitt-door resume_session session=<id> prompt="..."   continue a finished or stopped one
 
 POST /api/chat/action on the inbox (loopback) as the client `kitt-assist`, with its token in

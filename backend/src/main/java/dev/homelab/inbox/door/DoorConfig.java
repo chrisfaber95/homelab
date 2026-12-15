@@ -95,6 +95,19 @@ class DoorConfig {
                 repos::repoNames, (ConnectionSource) db::open, clock, door, homeIntent);
     }
 
+    /** Task and PR links to conversations, and the merge confirmations (H-041). */
+    @Bean
+    WorkGate workGate(ChatActions chat, ConversationDb db, ConversationNotes notes,
+                      dev.homelab.inbox.core.Effects.GitHubWrites writes,
+                      org.springframework.beans.factory.ObjectProvider<dev.homelab.inbox.conversation.ConversationSessions> sessions,
+                      Settings conf, Clock clock) {
+        WorkGate gate = new WorkGate((ConnectionSource) db::open, notes, writes, () -> sessions.getObject().currentId(),
+                () -> java.util.stream.Stream.of(WorkGate.OWNER + "/homelab", conf.dataRepo()).filter(s -> !s.isBlank())
+                        .collect(java.util.stream.Collectors.toSet()), clock);
+        chat.attachGate(gate);
+        return gate;
+    }
+
     @Bean
     KittDoor kittDoor(ChatActions chat, ConversationStore conversation, Clients clients, ConversationNotes notes,
                       TaskStore tasks, Briefs briefs, JobsPort jobs, Search search, Health health, Logs logs,

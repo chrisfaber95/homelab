@@ -1,6 +1,7 @@
 package dev.homelab.inbox.work;
 
 import dev.homelab.inbox.conversation.ConversationSessions;
+import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.RunRecords;
 import dev.homelab.inbox.door.KittDoor;
@@ -38,13 +39,15 @@ class WorkConfig {
     @Bean(destroyMethod = "close")
     WorkingSessions workingSessions(WorkLauncher launcher, ConversationSessions sessions, RunRecords runs,
                                     ConversationNotes notes, VoiceAnswerer answerer, KittDoor door,
-                                    VoiceTurns turns) {
+                                    VoiceTurns turns, ConversationStore conversation) {
         WorkingSessions work = new WorkingSessions(launcher, sessions, runs, notes,
                 task -> Thread.ofPlatform().daemon().name("work-end").start(task));
         if (answerer instanceof ClaudeVoiceAnswerer c) {
             c.attachWork(work);
+            c.runWorkSwitch(() -> conversation.switchOn(ConversationStore.KITT_RUN_WORK));
         }
         door.attachWork(work);
+        work.runWorkSwitch(() -> conversation.switchOn(ConversationStore.KITT_RUN_WORK));
         work.onAnswer(turns::speakTyped);
         return work;
     }

@@ -105,6 +105,49 @@ class SchedulerTest {
     }
 
     @Test
+    void aBriefTaskWaitsWhileItsPredecessorStoppedAtTheLimit() throws Exception {
+        CoreFixture.insert(db, 1, "homelab", "capped");
+        CoreFixture.insert(db, 2, "kitt", "queued", "after_task", "1", "brief", "H-1");
+        assertThat(scheduler(on(9, 9)).tick()).isEmpty();
+        assertThat(status(2)).isEqualTo("queued");
+        store.update(1, TaskStore.fields("status", "queued")); // retried
+        store.update(1, TaskStore.fields("status", "running"));
+        assertThat(scheduler(on(9, 9)).tick()).isEmpty();
+        store.update(1, TaskStore.fields("status", "pr_open"));
+        assertThat(scheduler(on(9, 9)).tick()).isEmpty();
+        store.update(1, TaskStore.fields("status", "merged"));
+        assertThat(scheduler(on(9, 9)).tick()).containsExactly(2L);
+    }
+
+    @Test
+    void everyBadEndOfThePredecessorKeepsTheFollowUpWaiting() throws Exception {
+        String[] bad = {"capped", "failed", "refused", "cancelled", "closed"};
+        for (int i = 0; i < bad.length; i++) {
+            long pre = 10 + 2 * i;
+            CoreFixture.insert(db, pre, "a" + i, bad[i]);
+            CoreFixture.insert(db, pre + 1, "b" + i, "queued", "after_task", String.valueOf(pre));
+        }
+        assertThat(scheduler(on(99, 99)).tick()).isEmpty();
+    }
+
+    @Test
+    void aPredecessorMarkedAsFineLetsTheFollowUpStart() throws Exception {
+        CoreFixture.insert(db, 1, "homelab", "capped");
+        CoreFixture.insert(db, 2, "kitt", "queued", "after_task", "1", "brief", "H-1");
+        assertThat(scheduler(on(9, 9)).tick()).isEmpty();
+        store.update(1, TaskStore.fields("accepted", 1));
+        assertThat(scheduler(on(9, 9)).tick()).containsExactly(2L);
+    }
+
+    @Test
+    void aFollowUpOfAnAnsweredPredecessorStarts() throws Exception {
+        CoreFixture.insert(db, 1, "homelab", "answered");
+        CoreFixture.insert(db, 2, "kitt", "queued", "after_task", "1", "brief", "H-1");
+        CoreFixture.insert(db, 3, "product", "queued", "after_task", "1");
+        assertThat(scheduler(on(9, 9)).tick()).containsExactlyInAnyOrder(2L, 3L);
+    }
+
+    @Test
     void aPredecessorOutsideTheNewest200CountsAsQueued() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "merged");
         CoreFixture.insert(db, 2, "homelab", "queued", "after_task", "1");

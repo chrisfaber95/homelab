@@ -18,9 +18,11 @@ import org.slf4j.LoggerFactory;
  *   <li>fewer than {@code maxRunning} tasks run (all repos together),</li>
  *   <li>fewer than {@code maxPerRepo} tasks of its repo run (the router and the brief planner are exempt: they are short
  *       and touch no repo),</li>
- *   <li>its predecessor ({@code after_task}) is not queued, running or waiting, and, for a brief task, not {@code pr_open}
- *       (a brief task starts only after the PR of its predecessor is merged). A predecessor that is not among the newest
- *       200 tasks counts as queued, as in Python.</li>
+ *   <li>its predecessor ({@code after_task}) ended well: {@code answered}, {@code merged}, or {@code pr_open} for a
+ *       task that is not a brief task (a brief task starts only after the PR of its predecessor is merged). A
+ *       predecessor that ended badly ({@code capped}, {@code failed}, {@code refused}, {@code cancelled}, {@code closed})
+ *       keeps it waiting until that predecessor is retried and ends well, its PR is merged anyway, or the user marks it
+ *       as fine ({@code accepted}). A predecessor that is not among the newest 200 tasks counts as queued, as in Python.</li>
  * </ul>
  * A started task is marked {@code running} first and its round is handed to the executor. With the scheduler switched
  * off, {@link #tick()} does nothing at all.
@@ -100,7 +102,21 @@ public class Scheduler {
             return false;
         }
         Task pre = byId.get(after);
-        String status = pre == null ? "queued" : pre.status();
-        return ACTIVE.contains(status) || "waiting".equals(status) || (t.has("brief") && "pr_open".equals(status));
+        if (pre == null) {
+            return true; // unknown: counts as queued
+        }
+        if (pre.num("accepted") != 0) {
+            return false; // the user marked the predecessor as fine
+        }
+        String status = pre.status();
+        if (t.has("brief")) {
+            return !BRIEF_PRE_DONE.contains(status);
+        }
+        return !PRE_DONE.contains(status);
     }
+
+    /** A predecessor with one of these statuses ended well: its follow-up may start. Anything else keeps it waiting. */
+    static final Set<String> PRE_DONE = Set.of("answered", "pr_open", "merged");
+    /** The same for a brief task: its predecessor's PR must be merged, not just open. */
+    static final Set<String> BRIEF_PRE_DONE = Set.of("answered", "merged");
 }

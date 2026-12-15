@@ -316,6 +316,11 @@ class Bot:
         return e.get("client") == "announcer" and (e.get("ref") or "").endswith(":kitt")
 
     @staticmethod
+    def is_progress(e):
+        """One tool call of kitt's working session (H-041), ref `progress`: Discord gets the answer and results, not the steps."""
+        return (e.get("ref") or "") == "progress"
+
+    @staticmethod
     def render(e):
         head = f"**{e['kind'].replace('_', ' ').capitalize()}** · {e['time'][:16].replace('T', ' ')} UTC"
         foot = ["<" + e["link"] + ">"] if e.get("link") else []
@@ -327,7 +332,7 @@ class Bot:
     async def _deliver(self, send, e):
         """Relay one entry and move the cursor after it. Raises when Discord refuses it: the cursor stays, so the
         stream is reopened from the last entry delivered."""
-        if not (self.own_echo(e) or self.shown_in_kitt(e)):
+        if not (self.own_echo(e) or self.shown_in_kitt(e) or self.is_progress(e)):
             head, text, foot = self.render(e)
             await deliver_entry(send, head, text, foot)
         await self.call(self.cursor.save, e["id"])

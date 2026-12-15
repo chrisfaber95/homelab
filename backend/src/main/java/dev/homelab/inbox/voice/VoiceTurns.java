@@ -5,6 +5,7 @@ import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.door.ChatActions;
 import dev.homelab.inbox.door.Result;
 import dev.homelab.inbox.home.HomeIntent;
+import dev.homelab.inbox.work.WorkingSessions;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
@@ -185,6 +186,12 @@ public class VoiceTurns {
         // The lookup run takes longer: kitt shows it (a second "thinking" with a text; no audio, the clips of a turn
         // are numbered once).
         String answer = answerer.answer(text, () -> emit(turn, "thinking", "text", LOOKING_UP));
+        if (WorkingSessions.HANDED.equals(answer)) {
+            // The question is in the working session (H-041): its progress and its answer are stored in the conversation
+            // as they come, and kitt shows them there. This turn has nothing to speak now.
+            emit(turn, "working", "message", "I am on it; the steps and the answer appear in the conversation.");
+            return "working";
+        }
         Matcher request = answer == null ? null : APPROVE_REQUEST.matcher(answer.strip());
         if (request != null && request.matches()) {
             // Claude read this as a request to approve and named the brief. That only starts the read-back: the setting,

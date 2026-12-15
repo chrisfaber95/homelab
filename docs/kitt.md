@@ -502,8 +502,9 @@ the mode, read per lookup:
 This is not H-036's "Kitt acts on its own" (learned home actions, not built): the lookup run only acts on what Chris
 just asked.
 
-- **Limits.** `ASSIST_SECONDS` (300) bounds a run; after it kitt says "The lookup did not finish: …". `--max-turns`
-  of `claude -p` does not work, so time is the only bound. `ASSIST_MODEL` (Haiku) is its model.
+- **Limits.** None for a lookup from kitt (H-041): it runs in the conversation's working session, `docs/kitt-work.md`.
+  `ASSIST_SECONDS` (300) bounds only the one-off run Discord's questions still use; after it kitt says "The lookup did
+  not finish: …". `--max-turns` of `claude -p` does not work. `ASSIST_MODEL` (Haiku) is its model.
 - **Secrets.** The run can read anything `claude` can. Its answer is scrubbed (`ConversationStore.scrub`) before it is
   spoken or stored; the instructions forbid putting secrets in an answer.
 - **Injection.** Logs, PRs, issues and files the run reads can hold text aimed at it. Its instructions say such text

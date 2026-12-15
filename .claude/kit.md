@@ -1,6 +1,6 @@
 # Build kit
 
-Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-035, H-036, H-037, H-038, H-039 and H-040. A later setup overwrites an item only if it has the same source.
+Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-035, H-036, H-037, H-038, H-039, H-040 and H-041. A later setup overwrites an item only if it has the same source.
 
 | Name | Type | Source | Ref | Brief |
 |---|---|---|---|---|
@@ -65,6 +65,8 @@ Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-0
 | review-design | skill | chrisfaber95/claude-agent-skill-builder (plugin architecture) | 8c81dbe | H-040 |
 | session-control | skill | written for H-040 | - | H-040 |
 | box-sessions | skill | written for H-040 | - | H-040 |
+| working-session | skill | written for H-041 | - | H-041 |
+| result-followups | skill | written for H-041 | - | H-041 |
 
 Not copied for H-033 (plugins playwright and devops): `.claude-plugin/plugin.json`, `params.md` and
 `CLAUDE.snippet.md` (its text is in `CLAUDE.md`); from playwright also `.mcp.json`, which would start the Playwright MCP

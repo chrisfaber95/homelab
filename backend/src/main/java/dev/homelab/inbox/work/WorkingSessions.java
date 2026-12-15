@@ -81,6 +81,7 @@ public final class WorkingSessions {
         final long conv;
         String session;
         boolean act;
+        boolean runWork = true;
         WorkProc proc;
         int gen;
         volatile State state = State.IDLE;
@@ -167,6 +168,13 @@ public final class WorkingSessions {
      * Gives Chris's message to the current conversation's session, starting its process when there is none (or resuming
      * the Claude session when the process is gone). While the session is paused at the usage limit only "go on" goes in.
      */
+    private volatile java.util.function.BooleanSupplier runWork = () -> true;
+
+    /** The switch "Kitt may run work", read when a process starts; off keeps subagents out of it (H-041). */
+    public void runWorkSwitch(java.util.function.BooleanSupplier s) {
+        this.runWork = s;
+    }
+
     public Sent send(String text, String tab, boolean act, Prompter prompter) {
         LookupSession s = sessions.lookupSession();
         Work w = works.computeIfAbsent(s.conversation(), Work::new);
@@ -200,7 +208,7 @@ public final class WorkingSessions {
         RunRecords.Run started = null;
         synchronized (w) {
             try {
-                boolean fresh = w.proc == null || !w.proc.alive() || w.state == State.IDLE && w.act != act;
+                boolean fresh = w.proc == null || !w.proc.alive() || w.state == State.IDLE && (w.act != act || w.runWork != runWork.getAsBoolean());
                 if (fresh) {
                     if (w.proc != null && w.proc.alive()) {
                         w.gen++;
@@ -210,8 +218,9 @@ public final class WorkingSessions {
                     int gen = w.gen;
                     w.session = s.session();
                     w.act = act;
+                    w.runWork = runWork.getAsBoolean();
                     w.retried = false;
-                    w.proc = launcher.start(new WorkLauncher.Launch(s.conversation(), s.session(), s.resume(), act),
+                    w.proc = launcher.start(new WorkLauncher.Launch(s.conversation(), s.session(), s.resume(), act, w.runWork),
                             line -> onLine(w, gen, line), code -> onExit(w, gen, code));
                     LOG.info("kitt work {}: process {} started ({} session {})", w.conv, w.proc.pid(),
                             s.resume() ? "resumed" : "new", s.session());

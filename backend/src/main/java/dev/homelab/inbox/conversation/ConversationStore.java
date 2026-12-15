@@ -32,9 +32,11 @@ public class ConversationStore {
     public static final List<String> AUTHORS = List.of("chris", "claude", "box", "system");
     public static final List<String> KINDS =
             List.of("message", "question", "answer", "notification", "approval_request", "approval");
-    public static final List<String> SWITCHES = List.of("discord", "discord_approvals", "kitt", "kitt_speaks", "kitt_claude", "kitt_assist_acts");
+    public static final List<String> SWITCHES = List.of("discord", "discord_approvals", "kitt", "kitt_speaks", "kitt_claude", "kitt_assist_acts", "kitt_run_work");
     /** "Kitt's lookup may act" (docs/kitt.md, "Kitt as an assistant"): off gives kitt's lookup run read-only tools. On unless turned off. */
     public static final String KITT_ASSIST_ACTS = "kitt_assist_acts";
+    /** "Kitt may run work" (H-041): whether the working session may start inbox tasks and subagents. On unless turned off. */
+    public static final String KITT_RUN_WORK = "kitt_run_work";
     /** What a client may append, and the permission that takes: a client always writes as Chris. */
     public static final Map<String, String> CLIENT_KINDS = Map.of("message", "write", "question", "ask", "answer", "answer");
     public static final int MAX_TEXT = 20000;
@@ -354,6 +356,16 @@ public class ConversationStore {
     public String switchedOff(String client, String action) {
         if ("kitt".equals(client)) {
             return switchOn("kitt") ? null : "Kitt is switched off on the homelab page";
+        }
+        if ("kitt-assist".equals(client)) {
+            // the working session (H-041): handing work off and changing things itself have one switch each
+            if ("start_task".equals(action) && !switchOn(KITT_RUN_WORK)) {
+                return "\"Kitt may run work\" is off on the homelab page: no task is started";
+            }
+            if ("merge".equals(action) && !switchOn(KITT_ASSIST_ACTS)) {
+                return "\"Kitt's lookup may act\" is off on the homelab page: nothing is merged";
+            }
+            return null;
         }
         if (!"discord".equals(client)) {
             return null;

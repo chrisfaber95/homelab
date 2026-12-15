@@ -306,7 +306,7 @@ final class DoorFixture {
     /** Empty tables, default clients, every switch on, one draft brief: the start state of each test. */
     void reset(String clientsJson) throws Exception {
         try (Connection c = db.open(); Statement s = c.createStatement()) {
-            s.execute("TRUNCATE tasks, conversation, conversation_refusals, approvals RESTART IDENTITY");
+            s.execute("TRUNCATE tasks, conversation, conversation_refusals, approvals, work_links, merge_confirmations RESTART IDENTITY");
             s.execute("DELETE FROM kv WHERE key <> '" + ConversationStore.MARKER + "'");
         }
         env.put("CLIENTS_JSON", clientsJson);

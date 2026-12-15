@@ -79,8 +79,10 @@ class BaselineMigrationTest {
         try (Connection c = connect()) {
             List<String> tables = column(c, "SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema = 'public' AND table_name <> 'flyway_schema_history' ORDER BY 1");
-            assertThat(tables).containsExactlyInAnyOrderElementsOf(EXPECTED.keySet());
-            assertThat(tables).hasSize(9);
+            // V2 (H-041) adds work_links and merge_confirmations; the nine tables of V1 are unchanged
+            assertThat(tables).containsExactlyInAnyOrderElementsOf(
+                    java.util.stream.Stream.concat(EXPECTED.keySet().stream(), java.util.stream.Stream.of("work_links", "merge_confirmations")).toList());
+            assertThat(tables).containsAll(EXPECTED.keySet());
         }
     }
 
@@ -133,8 +135,9 @@ class BaselineMigrationTest {
     @Test
     void migrationRunsOnceAndIsRecorded() throws Exception {
         var info = Flyway.configure().dataSource(pg.jdbcUrl(), pg.user(), null).load().info();
-        assertThat(info.applied()).hasSize(1);
+        assertThat(info.applied()).hasSize(2);
         assertThat(info.applied()[0].getVersion().getVersion()).isEqualTo("1");
+        assertThat(info.applied()[1].getVersion().getVersion()).isEqualTo("2");
         assertThat(info.pending()).isEmpty();
     }
 }

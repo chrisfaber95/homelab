@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # homelab: kitt's working session (H-041, docs/kitt-work.md). Runs as `claude`, started by the inbox backend
 # (inbox-runner) through one sudoers line (scripts/21-inbox.sh):
-#   sudo -n -u claude homelab-kitt-work <conversation> act|read <session> new|resume
+#   sudo -n -u claude homelab-kitt-work <conversation> act|read <session> new|resume [work|nowork]
 # One long-lived Claude Code process per kitt conversation in stream-json mode: the backend writes one user message per
 # line to stdin and reads one event per line from stdout. The process has no time limit; it ends when the backend closes
 # stdin or signals this script (the conversation ended, H-040's Stop).
 # act:  Claude Code with all its tools in auto mode (the switch "Kitt's lookup may act" is on).
 # read: only reading tools: Read/Grep/Glob and a fixed list of read-only commands (the same list as homelab-kitt-assist).
 # <session> is the conversation's Claude session (UUID): `new` starts it (--session-id), `resume` continues it (--resume),
+# `nowork` (the switch "Kitt may run work" is off) keeps the subagent tools out of the process; `work` (default) allows them.
+# `gh` inside the session is a shim: `gh pr merge` goes through the door, where a merge on homelab or the data repo waits
+# for Chris's tap in kitt (docs/kitt-work.md).
 # which is how the next message after a crash or a box restart goes on with the earlier context.
 set -euo pipefail
 
@@ -15,11 +18,13 @@ ROOT="$(dirname "$(dirname "$(readlink -f "$0")")")"
 # shellcheck source=../config/inbox.conf
 source "$ROOT/config/inbox.conf"
 
-usage="usage: homelab-kitt-work <conversation-id> act|read <session-uuid> new|resume"
+usage="usage: homelab-kitt-work <conversation-id> act|read <session-uuid> new|resume [work|nowork]"
 conv=${1:-}
 mode=${2:-}
 session=${3:-}
 session_mode=${4:-}
+delegate=${5:-work}
+[[ $delegate == work || $delegate == nowork ]] || { echo "$usage" >&2; exit 2; }
 [[ $conv =~ ^[0-9]{1,18}$ ]] || { echo "$usage" >&2; exit 2; }
 [[ $mode == act || $mode == read ]] || { echo "$usage" >&2; exit 2; }
 [[ $session =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "$usage" >&2; exit 2; }
@@ -32,16 +37,25 @@ esac
 # sudo resets HOME and PATH; claude's Claude Code is in ~/.local/bin.
 export HOME=${KITT_ASSIST_HOME:-/home/claude}
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export KITT_REAL_GH=$(command -v gh || true)
+export KITT_CONFIRM_REPOS="chrisfaber95/homelab ${DATA_REPO:-}"
 export KITT_ASSIST=1   # claude/CLAUDE.md: the merge exception of kitt's lookup
 export KITT_ASSIST_SESSION=$session   # homelab-kitt-door sends it with stop_session: a session can't stop itself (H-040)
 work="$HOME/kitt-assist"
 mkdir -p "$work"
 cd "$work"
 
+# The shim comes first on PATH, so `gh pr merge` in the session can't skip the confirmation tap.
+mkdir -p "$work/bin"
+install -m 755 "$ROOT/bin/homelab-kitt-gh" "$work/bin/gh"
+export PATH="$work/bin:$PATH"
+
 system="$ROOT/runner/kitt-assist.md"
 [[ -r $system ]] || { echo "$system is missing" >&2; exit 2; }
 
 models=()
+extra=()
+[[ $delegate == nowork ]] && extra=(--disallowedTools "Agent" "Task")
 [[ -n ${ASSIST_MODEL:-} ]] && models=(--model "$ASSIST_MODEL")
 [[ -n ${ASSIST_MODEL:-} && -n ${FALLBACK_MODEL:-} ]] && models+=(--fallback-model "$FALLBACK_MODEL")
 
@@ -71,7 +85,7 @@ stop() {
 }
 trap stop TERM INT HUP
 setsid claude -p --input-format stream-json --output-format stream-json --verbose \
-  --append-system-prompt "$(cat "$system")" "${models[@]}" "${sessions[@]}" "${tools[@]}" <&0 &
+  --append-system-prompt "$(cat "$system")" "${models[@]}" "${sessions[@]}" "${tools[@]}" "${extra[@]}" <&0 &
 child=$!
 wait "$child" && code=0 || code=$?
 kill -KILL -- "-$child" 2>/dev/null || true   # anything the session left in its group

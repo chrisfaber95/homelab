@@ -42,8 +42,33 @@ and a fake clock) and `WorkRoutingTest`. Only with `core.effects=live`; in shado
 | `POST /api/work/interrupt` | 200 `{interrupted: true}`; 409 when nothing is busy (capability `ask`) |
 | `POST /api/work/resume` `{tab?}` | 200 `{resumed: true}` after a pause; 409 when nothing is paused (capability `ask`) |
 
+## Delegation, switches and merge confirmation (H-041)
+- **Switches.** "Kitt's lookup may act" (`kitt_assist_acts`) gates what the session changes itself. "Kitt may run work"
+  (`kitt_run_work`, kitt card of the homelab page, on by default) gates `homelab-kitt-door task` (the door answers 403 and
+  starts nothing; `ConversationStore.switchedOff` for `kitt-assist` + `start_task`) and subagents (`bin/homelab-kitt-work`
+  gets `nowork` as 5th argument and passes `--disallowedTools Agent Task`). The prompt of every message repeats the state.
+- **Delegation.** Kitt chooses per request. `ClaudeVoiceAnswerer.delegationRules()` tells the session to say in its first reply
+  whether it changes a repo itself or hands it off and why, to reply with the task id within 30 s (the door returns it at once),
+  and to stay free: a status question is answered from `homelab-kitt-door state` (the session is busy only while it works).
+- **Where the link is stored.** PostgreSQL table `work_links` (migration `V2__work_links.sql`): `kind` `task` with `ref` the task
+  id, or `kind` `pr` with `ref` `<owner>/<repo>#<n>`, plus the `conversation` id (`ConversationSessions`). A task started by
+  the session is linked by `ChatActions.startTask` for the client `kitt-assist`; a PR the session opened itself with
+  `homelab-kitt-door link_pr`; a PR of a started task follows its task (`tasks.pr_number`).
+  `WorkGate.conversationOfTask` and `conversationOfPr` are what the result posts of the next task read.
+- **Merge confirmation.** `homelab-kitt-door merge repo=<owner/repo> pr=<n>` (door action `merge`, permission `merge` of
+  `kitt-assist`, refused while "may act" is off). Product repos merge at once. Homelab (`chrisfaber95/homelab`) and the data repo
+  (`DATA_REPO`) get a row in `merge_confirmations` (`pending`) and a chat entry; nothing merges. `bin/homelab-kitt-gh` is the
+  `gh` the session sees: `gh pr merge` and the merge endpoint of `gh api` go through the door instead (a guard, not a sandbox).
+  - The pending confirmation is on the chat stream as an `approval_request` entry with ref `merge:<id>` and a `merge` object
+    `{id, repo, pr, conversation, status}` (status `pending`, `confirmed`, `cancelled`, `failed`); the entry that follows
+    ("Merged ..." or "Cancelled ...") has the same ref. `GET /api/merges` lists the pending ones.
+  - `POST /api/merges/{id}/confirm` merges the PR (once); `POST /api/merges/{id}/cancel` merges nothing. Both need the kitt
+    capability `approvals` (permission `approve`), 404 for an unknown id, 409 when it was already decided.
+  - A typed "yes" (or "ja") in kitt confirms the newest pending merge of the current conversation (`WorkGate.typedYes`).
+  - Tests: `WorkGateTest`, `DelegationPromptTest`.
+
 ## Not in this task
-The "Kitt may run work" switch, delegation, the merge tap, result posts, and Discord through the session belong to the
+Result posts, the kitt frontend for the confirmation, and Discord through the session belong to the
 other H-041 tasks. Discord's questions stay a one-off `homelab-kitt-assist` run (`ClaudeVoiceAnswerer.answerOneOff`), which
 gets the whole conversation in a throwaway session while a working process is open, so the two never share a session.
 H-040's Continue still starts a one-off run.

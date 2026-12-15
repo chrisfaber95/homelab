@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# homelab: `gh` for kitt's working session (H-041, docs/kitt-work.md). Everything goes to the real gh (KITT_REAL_GH), except a
+# PR merge: that goes through the door (`homelab-kitt-door merge`), where a merge on homelab or the data repo waits for
+# Chris's tap in kitt and any other repo merges at once. A guard against a slip, not a sandbox.
+set -euo pipefail
+real=${KITT_REAL_GH:-}
+[[ -n $real && -x $real ]] || { echo "gh is not installed" >&2; exit 127; }
+
+if [[ ${1:-} == pr && ${2:-} == merge ]]; then
+  repo=""; pr=""; args=("${@:3}")
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    case ${args[i]} in
+      -R|--repo) repo=${args[i+1]:-}; i=$((i + 1)) ;;
+      --repo=*) repo=${args[i]#--repo=} ;;
+      -*) ;;
+      *) [[ -z $pr ]] && pr=${args[i]} ;;
+    esac
+  done
+  [[ -n $repo ]] || repo=$("$real" repo view --json nameWithOwner --jq .nameWithOwner)
+  pr=${pr##*/}
+  [[ $pr =~ ^[0-9]+$ ]] || { echo "name the PR by number: gh pr merge <number> --repo <owner/repo>" >&2; exit 2; }
+  exec homelab-kitt-door merge "repo=$repo" "pr=$pr"
+fi
+if [[ ${1:-} == api ]]; then
+  for a in "$@"; do
+    if [[ $a =~ /pulls/[0-9]+/merge$ ]]; then
+      echo "merge through: homelab-kitt-door merge repo=<owner/repo> pr=<number>" >&2
+      exit 2
+    fi
+  done
+fi
+exec "$real" "$@"

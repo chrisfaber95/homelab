@@ -125,6 +125,11 @@ public class IdeaRuns {
         listeners.add(listener);
     }
 
+    /** What runs are told about the projects; kitt's project guess reads the descriptions too. */
+    public IdeaContext context() {
+        return context;
+    }
+
     /** The running run, else null. */
     public synchronized Status running() {
         return current == null ? null : status(current, null, null, null);

@@ -63,7 +63,12 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     /** The route of the last message that took the idea route (H-038), for tests. */
     private volatile IntentRouter.Decision lastDecision;
     private volatile IdeaRuns ideas;
-
+    /** How long kitt waits for the answer to "which project?" before a message is a new question again. */
+    static final java.time.Duration ASK_WINDOW = java.time.Duration.ofMinutes(10);
+    /** An idea question waiting for Chris to say which project it is for; null when kitt asked nothing. */
+    private record AskedProject(String question, String offered, java.time.Instant at) { }
+    private volatile AskedProject asked;
+    private volatile java.time.Clock clock = java.time.Clock.systemUTC();
 
     private final Supplier<String> language;
     private final RouteClaude claude;
@@ -130,6 +135,10 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      * says "Looking it up") and the lookup run answers. Null when no answer could be made at all.
      */
     public String answer(String transcript, Runnable lookingUp, boolean spoken) {
+        String resumed = answerAsked(transcript);
+        if (resumed != null) {
+            return resumed;
+        }
         String notes = notes(transcript);
         if (IntentRouter.hasTrigger(transcript)) {
             return idea(router.decide(transcript, null), transcript, lookingUp, spoken, null);
@@ -160,20 +169,131 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     }
 
     /**
-     * The idea route (H-038): the run starts in the background and the answer is what kitt says at once (idea mode and
-     * about how long), or why none started (one runs already, the usage limit). Without the runner wired (shadow, tests)
-     * the question goes to the lookup run as an open question did before.
+     * The idea route (H-038): the run starts in the background and the answer is what kitt says at once (idea mode, for
+     * which project and about how long), or why none started (one runs already, the usage limit). A project named in
+     * the question is certain; otherwise kitt guesses which project is meant, and when it is not sure it asks first and
+     * starts the run with the answer ({@link #answerAsked}). Without the runner wired (shadow, tests) the question goes
+     * to the lookup run as an open question did before.
      */
     private String idea(IntentRouter.Decision d, String transcript, Runnable lookingUp, boolean spoken, String notes) {
         lastDecision = d;
         IdeaRuns runs = ideas;
-        if (runs != null) {
-            LOG.info("kitt route: idea run (project {})", d.project());
-            return runs.start(transcript, d.project()).say();
+        if (runs == null) {
+            long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
+            LOG.info("kitt route: idea run (project {}), no runner wired", d.project());
+            return lookUp(id, transcript, notes == null ? notes(transcript) : notes, lookingUp, spoken);
+        }
+        if (runs.running() != null) {
+            return runs.start(transcript, d.project()).say(); // one at a time: says one is working, starts nothing
+        }
+        if (d.project() != null) {
+            return startIdea(runs, transcript, d.project(), false);
+        }
+        IntentRouter.Guess g = guessProject(runs, transcript, null);
+        if (g.understood() && !g.sure()) {
+            asked = new AskedProject(transcript, g.project(), clock.instant());
+            LOG.info("kitt route: idea run, asking which project (best guess {})", g.project());
+            return askWhichProject(g.project());
+        }
+        // A guess that failed or came back garbled keeps the old default: ideas outside the current projects.
+        return startIdea(runs, transcript, g.understood() ? g.project() : null, g.understood());
+    }
+
+    /** Starts the run; a guessed project is said, so Chris can stop it when kitt guessed wrong. */
+    private String startIdea(IdeaRuns runs, String question, String project, boolean guessed) {
+        lastDecision = new IntentRouter.Decision(IntentRouter.Route.IDEA, project);
+        LOG.info("kitt route: idea run (project {}{})", project, guessed ? ", guessed" : "");
+        IdeaRuns.Started s = runs.start(question, project);
+        if (!s.started()) {
+            return s.say();
+        }
+        String which = project == null ? "These will be ideas outside your current projects" : "These will be ideas for " + project;
+        return which + (guessed ? " (my reading; if you meant something else, stop the run and tell me). " : ". ") + s.say();
+    }
+
+    static String askWhichProject(String offered) {
+        String guess = offered == null ? "something new, outside your current projects" : offered;
+        return "Before I go into idea mode: are these ideas for " + guess + "? Name a project, or say \"something new\" "
+                + "for ideas outside your current projects.";
+    }
+
+    /**
+     * Chris's answer to "which project?": starts the run that waited for it. Null when kitt asked nothing, when the
+     * question is older than {@link #ASK_WINDOW}, or when the answer does not tell (then the message is a new question
+     * and the asked one is dropped).
+     */
+    private String answerAsked(String reply) {
+        AskedProject a = asked;
+        IdeaRuns runs = ideas;
+        if (a == null || runs == null) {
+            return null;
+        }
+        asked = null;
+        if (a.at().plus(ASK_WINDOW).isBefore(clock.instant())) {
+            return null;
+        }
+        IntentRouter.Guess g = router.answerTo(reply, a.offered());
+        if (g == null) {
+            g = guessProject(runs, a.question(), "Kitt asked: " + askWhichProject(a.offered()) + "\nChris answered: " + reply);
+            if (!g.understood() || !g.sure()) {
+                LOG.info("kitt route: the answer to \"which project?\" did not tell; treating it as a new message");
+                return null;
+            }
+        }
+        return startIdea(runs, a.question() + "\n\n(Kitt asked which project this is for. Chris answered: " + reply + ")",
+                g.project(), false);
+    }
+
+    /** Which project an idea question is for, guessed by the quick model from the question, the conversation and the projects. */
+    private IntentRouter.Guess guessProject(IdeaRuns runs, String question, String followUp) {
+        StringBuilder b = new StringBuilder("Current projects:\n");
+        java.util.Map<String, String> described;
+        try {
+            described = runs.context().described();
+        } catch (RuntimeException e) {
+            described = java.util.Map.of();
+        }
+        for (String p : router.projects()) {
+            String d = described.get(p);
+            b.append("- ").append(p).append(d == null || d.isBlank() ? "" : ": " + d.strip()).append('\n');
+        }
+        String earlier = sessions == null ? "" : transcript(recent(talk(0)), question);
+        if (!earlier.isEmpty()) {
+            b.append("\nThe conversation just before (newest last):\n").append(earlier);
+        }
+        b.append("\nChris asked: ").append(question).append('\n');
+        if (followUp != null) {
+            b.append(followUp).append('\n');
         }
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
-        LOG.info("kitt route: idea run (project {}), no runner wired", d.project());
-        return lookUp(id, transcript, notes == null ? notes(transcript) : notes, lookingUp, spoken);
+        try {
+            RouteAnswer a = claude.answer(id, IntentRouter.PROJECT_SYSTEM, b.toString());
+            IntentRouter.Guess g = a == null || a.error() ? IntentRouter.Guess.NOT_UNDERSTOOD : router.guess(a.text());
+            if (!g.understood()) {
+                LOG.warn("kitt idea {}: the project guess gave no usable answer ({})", id, a == null ? "null" : firstLine(String.valueOf(a.text())));
+            }
+            return g;
+        } catch (RuntimeException e) {
+            LOG.warn("kitt idea {}: the project guess failed: {}", id, e.toString());
+            return IntentRouter.Guess.NOT_UNDERSTOOD;
+        }
+    }
+
+    /** The last few messages, each cut short: enough to tell what "that" refers to. */
+    private static List<Map<String, Object>> recent(List<Map<String, Object>> all) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> e : all.subList(Math.max(0, all.size() - 12), all.size())) {
+            Map<String, Object> c = new java.util.HashMap<>(e);
+            String t = String.valueOf(e.get("text"));
+            c.put("text", t.length() > 400 ? t.substring(0, 400) + "\u2026" : t);
+            out.add(c);
+        }
+        return out;
+    }
+
+    /** Tests: the clock that times out kitt's "which project?". */
+    public void useClock(java.time.Clock c) {
+        this.clock = c;
     }
 
     /** The idea runs behind the idea route (H-038); without them an idea question is a lookup. */

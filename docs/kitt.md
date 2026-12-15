@@ -360,7 +360,22 @@ local model was too slow and made big mistakes. It is read on every message, so 
 trigger words "brainstorm", "think freely", "brainstormen" and "denk vrij" always mean the idea run. Otherwise the quick
 answer's model answers in words (quick answer), `LOOKUP` (lookup run) or `IDEA` (idea run: open, creative or research
 questions); factual box questions and orders to act are never `IDEA`. The decision also holds the project the question
-names (a name from `IntentRouter.PROJECTS`, or `kitt` for "yourself"); it is null when none is named.
+names (a name from `IntentRouter.PROJECTS`, or `kitt` for "yourself", "self-improve" or "zelf verbeteren"); it is null when
+none is named.
+
+**Which project (2026-12-15).** A project named in the words is certain. Otherwise `ClaudeVoiceAnswerer` asks the quick
+model a separate, small question (`IntentRouter.PROJECT_SYSTEM`) with the projects and their descriptions from
+`config/idea-context.json`, the last 12 messages of the conversation (each cut at 400 characters) and the question. It
+answers `PROJECT <name>`, `PROJECT NONE` (outside the current projects) or `UNSURE <best guess>`.
+- Sure: the run starts, and kitt says which project it took ("my reading; if you meant something else, stop the run and
+  tell me").
+- Unsure: kitt starts nothing and asks ("are these ideas for forge? Name a project, or say "something new" ..."). The
+  next message, within 10 minutes, is the answer: a project name, "something new"/"none"/"iets nieuws", or "yes"/"ja" for
+  the offered guess are read from the words; anything else goes to the same model call with kitt's question and the
+  answer. When that is sure, the run starts with the question plus the answer; when not, the asked question is dropped
+  and the message is handled as a new one.
+- A guess that fails or comes back in another shape keeps the old default: ideas outside the current projects.
+- While a run works, kitt does not ask: it says one is already working.
 
 This only decides; the idea route starts an idea run ("Running idea runs"). Without the runner wired (shadow, tests) an idea route is handled by the lookup run, as before. Recorded English and Dutch phrases per route are in
 `backend/src/test/resources/voice/routes.json` (`IntentRouterTest`); they test the fake model's markers, not whether a real model
@@ -401,7 +416,7 @@ answered as usual. The Claude call is an `IdeaModel` (tests use a fake; `LiveIde
   no run; a run that meets the limit fails saying so.
 - **States.** `running`, `stopped`, `done`, `cut_short`, `failed`. `IdeaRuns.current()` gives the status with `result` (text,
   only for done and cut short; null after a stop), `why` (failed) and `marker()` (the cut-short note). `onEnd(listener)` is
-  called once per ended run: the delivery of a later task builds on it.
+  called once per ended run; `VoiceConfig.ideaDelivery` hangs the delivery on it.
 - **Time limit.** At the budget the run ends `cut_short` with the text it had so far; the process is killed. With nothing
   yet it is `failed` and says why. Tests use a fake clock whose timers fire when it advances.
 - **Failure.** A failed run says why in kitt's chat ("The idea run failed: ...").
@@ -413,8 +428,12 @@ answered as usual. The Claude call is an `IdeaModel` (tests use a fake; `LiveIde
 
 ## Delivering an idea run's result (H-038)
 
-`voice/IdeaDelivery.deliver(runId, end, text)` is what the runner calls when an idea run ends (`End.COMPLETE`,
-`CUT_SHORT` or `STOPPED`); it runs no model or clock itself. Test: `IdeaDeliveryTest` (fake run, fake model).
+`voice/IdeaDelivery.deliver(status)` listens on `IdeaRuns.onEnd` (wired in `VoiceConfig.ideaDelivery`): `done` is
+delivered whole, `cut_short` with its mark, `stopped` and `failed` deliver nothing (a failure is said by `IdeaRuns`). The
+run id in the ref is `<start epoch ms>-<run number>`, as the number starts again when the backend restarts. It runs no
+model or clock itself. Tests: `IdeaDeliveryTest` (fake run, fake model) and `IdeaDeliveryWiringTest` (the real Spring
+context with a fake model: a finished run is in the conversation). Until 2026-12-15 nothing listened, so a finished run
+was kept in memory and never shown.
 
 - **Conversation.** The full text, scrubbed, as one `answer` entry: author `claude`, client `kitt`, ref `idea:<run>`. A run
   cut short starts the entry with a line saying so (first, so the store's 20000-character bound cannot drop it). Because it

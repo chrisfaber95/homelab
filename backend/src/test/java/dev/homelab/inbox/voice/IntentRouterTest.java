@@ -49,4 +49,33 @@ class IntentRouterTest {
         assertEquals(Route.QUICK, router.decide("hello", null).route());
         assertNull(router.decide("is the forge service up?", "LOOKUP").project());
     }
+
+    @Test
+    void selfImproveAndZelfVerbeterenNameKitt() {
+        assertEquals("kitt", router.project("I want you to self-improve"));
+        assertEquals("kitt", router.project("How about self improvement for you"));
+        assertEquals("kitt", router.project("hoe kun je zelfverbeteren?"));
+    }
+
+    @Test
+    void theGuessIsReadOnlyInItsFormat() {
+        assertEquals(new IntentRouter.Guess(true, true, "kitt"), router.guess("PROJECT kitt"));
+        assertEquals(new IntentRouter.Guess(true, true, "f1-dashboard"), router.guess("project F1-Dashboard\n"));
+        assertEquals(new IntentRouter.Guess(true, true, null), router.guess("PROJECT NONE"));
+        assertEquals(new IntentRouter.Guess(true, false, "forge"), router.guess("UNSURE forge"));
+        assertEquals(new IntentRouter.Guess(true, false, null), router.guess("UNSURE none"));
+        assertFalse(router.guess("PROJECT spaceship").understood(), "a project that does not exist");
+        assertFalse(router.guess("I think kitt").understood());
+        assertFalse(router.guess(null).understood());
+    }
+
+    @Test
+    void anAnswerToWhichProjectIsReadFromTheWordsWhenTheyTell() {
+        assertEquals("forge", router.answerTo("for forge please", "kitt").project());
+        assertNull(router.answerTo("something new", "kitt").project());
+        assertNull(router.answerTo("iets nieuws", "kitt").project());
+        assertEquals("kitt", router.answerTo("yes", "kitt").project());
+        assertEquals("kitt", router.answerTo("Ja, klopt", "kitt").project());
+        assertNull(router.answerTo("the racing one", "kitt"), "the words do not tell: the model reads it");
+    }
 }

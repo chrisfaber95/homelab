@@ -6,16 +6,16 @@ import java.util.regex.Pattern;
 
 /**
  * The choice between kitt's three routes for a message that is not a home command (H-038): the quick answer, the
- * lookup run and the idea run. It only decides; it starts nothing.
+ * lookup run and the idea run, and which project an idea run is for. It only decides; it starts nothing.
  * <p>
- * Two things decide the route. The trigger words ("brainstorm", "think freely", "brainstormen", "denk vrij") always
- * mean the idea run, whatever the model would say. Otherwise the quick answer's model chooses: it answers in words
- * (quick), with {@link #LOOKUP} (lookup run) or with {@link #IDEA} (idea run). A reply that is neither marker is the
- * quick answer, so a wrong or garbled choice never gains a run.
+ * The model decides, always (Chris's choice, 2026-12-15). The quick answer's model answers in words (quick), with
+ * {@link #LOOKUP} (lookup run) or with {@link #IDEA} (idea run); a reply that is neither marker is the quick answer, so a
+ * garbled choice never gains a run. Which project an idea run is for is a separate small call ({@link #PROJECT_SYSTEM},
+ * read back by {@link #guess}): sure of a project, sure it is about none, or unsure, when kitt asks Chris first.
  * <p>
- * Which project an idea run is for: a project named in the text ({@link #project}) is certain. Otherwise kitt guesses
- * with a separate small model call ({@link #PROJECT_SYSTEM}, read back by {@link #guess}): sure of a project, sure it is
- * about none, or unsure, when kitt asks Chris before it starts the run.
+ * Fixed word patterns (trigger words, project names, "yourself", "yes", "something new") never decide. They give
+ * {@link #routeHints} and {@link #projectHints} for the model's prompt, and they are the fallback when the model call
+ * fails or its reply is not understood.
  */
 public final class IntentRouter {
 
@@ -26,8 +26,8 @@ public final class IntentRouter {
 
     public enum Route { QUICK, LOOKUP, IDEA }
 
-    /** {@code project} is the current project the question names, or null when it names none. */
-    public record Decision(Route route, String project) { }
+    /** {@code hinted}: the project the words name ({@link #project}), a hint only; null when they name none. */
+    public record Decision(Route route, String hinted) { }
 
     /** The current projects (names of config/repos.conf and kitt itself): ideas stay away from them unless named. */
     public static final List<String> PROJECTS = List.of("kitt", "homelab", "forge", "f1-dashboard", "claude-dashboard",
@@ -53,6 +53,10 @@ public final class IntentRouter {
             UNSURE <name>    you cannot tell with confidence; <name> is your best guess (a listed name, or NONE)
             Only answer PROJECT when a careful reader would not need to ask. When it could be two projects, or either one
             project or something new, answer UNSURE.
+            Hints from fixed word patterns may follow the question. They are often right but can be wrong: a name can be
+            mentioned to compare with or to exclude ("not another kitt feature", "like forge but for cooking"), and a
+            transcript can misspell a name ("kit" for kitt). Decide from the whole message, not from the hints.
+            When kitt already asked which project and Chris answered, decide from his answer.
             """;
 
     /** No project: new things outside the current projects. */
@@ -89,20 +93,77 @@ public final class IntentRouter {
         return text != null && TRIGGER.matcher(text).find();
     }
 
-    /** {@code modelReply}: what the quick answer's model said, or null when it was not asked (then only the trigger words count). */
+    /**
+     * The route from the model's reply. {@code modelReply} null means the call failed: then the trigger words are the
+     * fallback (idea run), else the quick answer, which has nothing to say.
+     */
     public Decision decide(String text, String modelReply) {
         String q = text == null ? "" : text;
         Route route;
-        if (hasTrigger(q)) {
-            route = Route.IDEA;
+        if (modelReply == null) {
+            route = hasTrigger(q) ? Route.IDEA : Route.QUICK;
         } else {
-            String r = modelReply == null ? "" : modelReply.strip().toUpperCase(Locale.ROOT);
+            String r = modelReply.strip().toUpperCase(Locale.ROOT);
             route = marker(r, IDEA) ? Route.IDEA : marker(r, LOOKUP) ? Route.LOOKUP : Route.QUICK;
         }
-        return new Decision(route, route == Route.IDEA ? project(q) : null);
+        return new Decision(route, project(q));
     }
 
-    /** The project a question names, or null: kitt for "yourself", else the first project whose name appears as a word. */
+    /** What the words suggest about the route, for the quick answer's prompt; empty when they suggest nothing. */
+    public List<String> routeHints(String text) {
+        List<String> out = new java.util.ArrayList<>();
+        if (hasTrigger(text)) {
+            out.add("The message uses a word like \"brainstorm\" or \"think freely\" (\"brainstormen\", \"denk vrij\"): "
+                    + "that usually asks for an idea run (IDEA), unless he says not to.");
+        }
+        return out;
+    }
+
+    /** What the words suggest about the project, for the project guess; empty when they suggest nothing. */
+    public List<String> projectHints(String text) {
+        List<String> out = new java.util.ArrayList<>();
+        if (text == null) {
+            return out;
+        }
+        if (YOURSELF.matcher(text).find()) {
+            out.add("The words address kitt itself (\"yourself\", \"self-improve\", \"jezelf\"): usually kitt.");
+        }
+        for (String p : named(text)) {
+            out.add("The words name the project " + p + " (it may be named to compare with or to exclude).");
+        }
+        if (NO_PROJECT.matcher(text).find()) {
+            out.add("The words include something like \"none\", \"something new\" or \"outside\": maybe no project.");
+        }
+        return out;
+    }
+
+    /** The hints for Chris's answer to "which project?": the project hints, and "yes" to the guess kitt offered. */
+    public List<String> answerHints(String reply, String offered) {
+        List<String> out = new java.util.ArrayList<>();
+        if (reply != null && YES.matcher(reply).find()) {
+            out.add("The answer starts with a yes: usually agreement with kitt's guess ("
+                    + (offered == null ? "something new, outside the projects" : offered) + ").");
+        }
+        out.addAll(projectHints(reply));
+        return out;
+    }
+
+    /** Every current project the words name, in list order. */
+    private List<String> named(String text) {
+        List<String> out = new java.util.ArrayList<>();
+        String low = text.toLowerCase(Locale.ROOT);
+        for (String p : projects) {
+            if (Pattern.compile("(?<![\\w-])" + Pattern.quote(p.toLowerCase(Locale.ROOT)) + "(?![\\w-])").matcher(low).find()) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The project the words name, or null: kitt for "yourself", else the first project whose name appears as a word. A
+     * hint and the fallback when the guess fails, never the decision.
+     */
     public String project(String text) {
         if (text == null) {
             return null;
@@ -110,13 +171,8 @@ public final class IntentRouter {
         if (YOURSELF.matcher(text).find()) {
             return KITT;
         }
-        String low = text.toLowerCase(Locale.ROOT);
-        for (String p : projects) {
-            if (Pattern.compile("(?<![\\w-])" + Pattern.quote(p.toLowerCase(Locale.ROOT)) + "(?![\\w-])").matcher(low).find()) {
-                return p;
-            }
-        }
-        return null;
+        List<String> n = named(text);
+        return n.isEmpty() ? null : n.get(0);
     }
 
     /** The project guess read from the model's reply (see {@link #PROJECT_SYSTEM}); a reply in any other shape is not understood. */
@@ -142,8 +198,8 @@ public final class IntentRouter {
     }
 
     /**
-     * Chris's answer to kitt's "which project?" without a model: a named project, "none"/"something new", or "yes" to the
-     * guess kitt offered. Null when the words alone do not tell (then the model reads the answer).
+     * The fallback for Chris's answer to kitt's "which project?", when the model call fails: a named project,
+     * "none"/"something new", or "yes" to the guess kitt offered. Null when the words alone do not tell.
      */
     public Guess answerTo(String reply, String offered) {
         if (reply == null) {

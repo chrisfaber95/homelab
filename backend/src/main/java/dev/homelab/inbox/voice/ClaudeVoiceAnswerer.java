@@ -47,7 +47,8 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             question about approving ("should I approve H-033?", "what is waiting for approval?") is answered in words.
             When Chris asks an open, creative or research question (new ideas, "what could we build", "what do other
             assistants have", "how could you improve"), answer with exactly IDEA and nothing else. Factual questions about
-            the box, and orders to act, are never IDEA. When the conversation so far holds the result of an idea run
+            the box, and orders to act, are never IDEA. Hints from fixed word patterns may follow the question; they can be
+            wrong ("don't brainstorm, just tell me ..."), so decide from the whole message. When the conversation so far holds the result of an idea run
             (marked "idea run result") and Chris asks about it ("tell me more about the second one"), answer from that
             result in words; that is never IDEA or LOOKUP.
             Questions that only mention lights or briefs are just questions: answer them, do not act.
@@ -140,32 +141,41 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             return resumed;
         }
         String notes = notes(transcript);
-        if (IntentRouter.hasTrigger(transcript)) {
-            return idea(router.decide(transcript, null), transcript, lookingUp, spoken, null);
-        }
         String earlier = sessions == null ? "" : transcript(talk(0), transcript);
         String prompt = (earlier.isEmpty() ? "" : "Conversation so far (every message since it started, from kitt and Discord;"
                 + " Chris's question below may only make sense with it):\n" + earlier + "\n")
-                + "Chris asked: " + transcript + "\n\nBox notes:\n" + notes + earlier(transcript);
+                + "Chris asked: " + transcript + "\n" + hints(router.routeHints(transcript))
+                + "\nBox notes:\n" + notes + earlier(transcript);
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         RouteAnswer a;
         try {
             a = claude.answer(id, system(), prompt);  // ANSWER_MODEL (Haiku): quick
         } catch (RuntimeException e) {
             LOG.warn("kitt answer {}: the Claude call failed: {}", id, e.toString());
-            return null;
+            a = null;
         }
         if (a == null || a.error() || a.text() == null || a.text().isBlank()) {
             LOG.warn("kitt answer {}: Claude gave no answer ({})", id, a == null ? "null" : a.stderr());
-            return null;
+            // Fallback: the trigger words still start an idea run when the model cannot be asked.
+            return router.decide(transcript, null).route() == IntentRouter.Route.IDEA
+                    ? idea(transcript, lookingUp, spoken, notes) : null;
         }
         String text = a.text().strip();
         IntentRouter.Decision d = router.decide(transcript, text);
         return switch (d.route()) {
             case QUICK -> text;
             case LOOKUP -> lookUp(id, transcript, notes, lookingUp, spoken);
-            case IDEA -> idea(d, transcript, lookingUp, spoken, notes);
+            case IDEA -> idea(transcript, lookingUp, spoken, notes);
         };
+    }
+
+    /** Hint lines for a model's prompt, or nothing when there are none. */
+    static String hints(List<String> hints) {
+        if (hints.isEmpty()) {
+            return "";
+        }
+        return "Hints from fixed word patterns (they can be wrong; decide from the whole message):\n- "
+                + String.join("\n- ", hints) + "\n";
     }
 
     /**
@@ -175,28 +185,29 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      * starts the run with the answer ({@link #answerAsked}). Without the runner wired (shadow, tests) the question goes
      * to the lookup run as an open question did before.
      */
-    private String idea(IntentRouter.Decision d, String transcript, Runnable lookingUp, boolean spoken, String notes) {
-        lastDecision = d;
+    private String idea(String transcript, Runnable lookingUp, boolean spoken, String notes) {
         IdeaRuns runs = ideas;
         if (runs == null) {
+            lastDecision = new IntentRouter.Decision(IntentRouter.Route.IDEA, router.project(transcript));
             long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
-            LOG.info("kitt route: idea run (project {}), no runner wired", d.project());
+            LOG.info("kitt route: idea run, no runner wired");
             return lookUp(id, transcript, notes == null ? notes(transcript) : notes, lookingUp, spoken);
         }
         if (runs.running() != null) {
-            return runs.start(transcript, d.project()).say(); // one at a time: says one is working, starts nothing
+            return runs.start(transcript, null).say(); // one at a time: says one is working, starts nothing
         }
-        if (d.project() != null) {
-            return startIdea(runs, transcript, d.project(), false);
+        IntentRouter.Guess g = guessProject(runs, transcript, null, router.projectHints(transcript));
+        if (!g.understood()) {
+            // Fallback when the model cannot say: the project the words name, else none. Said as kitt's reading.
+            return startIdea(runs, transcript, router.project(transcript), true);
         }
-        IntentRouter.Guess g = guessProject(runs, transcript, null);
-        if (g.understood() && !g.sure()) {
+        if (!g.sure()) {
             asked = new AskedProject(transcript, g.project(), clock.instant());
             LOG.info("kitt route: idea run, asking which project (best guess {})", g.project());
             return askWhichProject(g.project());
         }
-        // A guess that failed or came back garbled keeps the old default: ideas outside the current projects.
-        return startIdea(runs, transcript, g.understood() ? g.project() : null, g.understood());
+        // Plainly named and the model agrees: no need to say it is a reading.
+        return startIdea(runs, transcript, g.project(), !java.util.Objects.equals(g.project(), router.project(transcript)));
     }
 
     /** Starts the run; a guessed project is said, so Chris can stop it when kitt guessed wrong. */
@@ -232,20 +243,24 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         if (a.at().plus(ASK_WINDOW).isBefore(clock.instant())) {
             return null;
         }
-        IntentRouter.Guess g = router.answerTo(reply, a.offered());
-        if (g == null) {
-            g = guessProject(runs, a.question(), "Kitt asked: " + askWhichProject(a.offered()) + "\nChris answered: " + reply);
-            if (!g.understood() || !g.sure()) {
-                LOG.info("kitt route: the answer to \"which project?\" did not tell; treating it as a new message");
+        IntentRouter.Guess g = guessProject(runs, a.question(), "Kitt asked: " + askWhichProject(a.offered())
+                + "\nChris answered: " + reply, router.answerHints(reply, a.offered()));
+        if (!g.understood()) {
+            g = router.answerTo(reply, a.offered()); // fallback when the model cannot say
+            if (g == null) {
+                LOG.info("kitt route: the answer to \"which project?\" could not be read; treating it as a new message");
                 return null;
             }
+        } else if (!g.sure()) {
+            LOG.info("kitt route: the answer to \"which project?\" did not tell; treating it as a new message");
+            return null;
         }
         return startIdea(runs, a.question() + "\n\n(Kitt asked which project this is for. Chris answered: " + reply + ")",
                 g.project(), false);
     }
 
     /** Which project an idea question is for, guessed by the quick model from the question, the conversation and the projects. */
-    private IntentRouter.Guess guessProject(IdeaRuns runs, String question, String followUp) {
+    private IntentRouter.Guess guessProject(IdeaRuns runs, String question, String followUp, List<String> hints) {
         StringBuilder b = new StringBuilder("Current projects:\n");
         java.util.Map<String, String> described;
         try {
@@ -265,6 +280,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         if (followUp != null) {
             b.append(followUp).append('\n');
         }
+        b.append(hints(hints));
         long id = FIRST_ID + Math.floorMod(next.getAndIncrement(), ID_SPAN);
         try {
             RouteAnswer a = claude.answer(id, IntentRouter.PROJECT_SYSTEM, b.toString());

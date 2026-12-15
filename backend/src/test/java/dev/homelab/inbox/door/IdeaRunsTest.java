@@ -112,8 +112,13 @@ class IdeaRunsTest {
     final List<Status> ended = new CopyOnWriteArrayList<>();
     volatile boolean limitReached;
     String quick = "Your disk is 40% used.";
+    /** What the quick answer says when its prompt has the trigger-word hint (the fake model follows the hint). */
+    volatile String onTrigger = "IDEA";
+    volatile boolean quickFails;
+    final List<String> quickPrompts = new CopyOnWriteArrayList<>();
     /** What the project guess answers; a plain question never asks it. */
     volatile String guess = "PROJECT NONE";
+    volatile boolean guessFails;
     final List<String> guessPrompts = new CopyOnWriteArrayList<>();
 
     @BeforeEach
@@ -145,9 +150,13 @@ class IdeaRunsTest {
         RouteClaude claude = (id, system, prompt) -> {
             if (system.equals(IntentRouter.PROJECT_SYSTEM)) {
                 guessPrompts.add(prompt);
-                return new RouteAnswer(guess, false, "");
+                return guessFails ? new RouteAnswer("", true, "the guess failed") : new RouteAnswer(guess, false, "");
             }
-            return new RouteAnswer(quick, false, "");
+            quickPrompts.add(prompt);
+            if (quickFails) {
+                return new RouteAnswer("", true, "the quick answer failed");
+            }
+            return new RouteAnswer(prompt.contains("usually asks for an idea run") ? onTrigger : quick, false, "");
         };
         answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true);
         answerer.attachIdeaRuns(runs);
@@ -401,7 +410,37 @@ class IdeaRunsTest {
         assertThat(runs.running()).isNotNull();
     }
 
-    // --- which project (2026-12-15) -----------------------------------------------------------------------------------
+    // --- the model decides, the words are hints (2026-12-15) --------------------------------------------------------
+
+    @Test
+    void aTriggerWordIsAHintTheModelCanOverrule() throws Exception {
+        onTrigger = "Your disk is 40% used.";
+        assertThat(answerer.answer("don't brainstorm, just tell me how full the disk is", () -> { }, false))
+                .isEqualTo("Your disk is 40% used.");
+        assertThat(quickPrompts.get(0)).contains("Hints from fixed word patterns").contains("brainstorm");
+        assertThat(runs.running()).isNull();
+        assertThat(model.requests).isEmpty();
+    }
+
+    @Test
+    void aMessageWithoutTriggerWordsGetsNoHint() throws Exception {
+        answerer.answer("how full is the disk?", () -> { }, false);
+        assertThat(quickPrompts.get(0)).doesNotContain("Hints from fixed word patterns");
+    }
+
+    @Test
+    void whenTheRoutingCallFailsATriggerWordStillStartsARun() throws Exception {
+        quickFails = true;
+        assertThat(answerer.answer("brainstorm something", () -> { }, false)).contains("idea mode");
+        await(model.started);
+    }
+
+    @Test
+    void whenTheRoutingCallFailsAPlainQuestionGetsNoAnswer() throws Exception {
+        quickFails = true;
+        assertThat(answerer.answer("how full is the disk?", () -> { }, false)).isNull();
+        assertThat(runs.running()).isNull();
+    }
 
     @Test
     void aGuessedProjectIsSaidAndGivenToTheRun() throws Exception {
@@ -414,7 +453,6 @@ class IdeaRunsTest {
 
     @Test
     void theGuessIsToldTheProjectsAndWhatTheyAre() throws Exception {
-        guess = "PROJECT NONE";
         answerer.answer("brainstorm something", () -> { }, false);
         assertThat(guessPrompts).hasSize(1);
         assertThat(guessPrompts.get(0)).contains("- kitt").contains("- forge: Forge starts and stops the build machine.")
@@ -431,23 +469,50 @@ class IdeaRunsTest {
     }
 
     @Test
-    void aProjectNamedInTheQuestionNeedsNoGuess() throws Exception {
-        guess = "UNSURE kitt";
+    void aNamedProjectIsAHintAndTheModelDecides() throws Exception {
+        guess = "PROJECT NONE";
+        assertThat(answerer.answer("brainstorm something new, not another forge feature", () -> { }, false))
+                .contains("ideas outside your current projects");
+        await(model.started);
+        assertThat(guessPrompts.get(0)).contains("The words name the project forge");
+        assertThat(model.requests.get(0).prompt()).contains("Chris named none of them");
+    }
+
+    @Test
+    void aPlainlyNamedProjectTheModelConfirmsIsNotCalledAReading() throws Exception {
+        guess = "PROJECT forge";
         assertThat(answerer.answer("brainstorm new ideas for forge", () -> { }, false)).contains("ideas for forge")
                 .doesNotContain("my reading");
         await(model.started);
-        assertThat(guessPrompts).isEmpty();
+        assertThat(guessPrompts).hasSize(1);
         assertThat(model.requests.get(0).prompt()).contains("Stay on forge");
     }
 
     @Test
-    void selfImproveNamesKitt() throws Exception {
+    void selfImproveIsAHintForKitt() throws Exception {
         quick = "IDEA";
-        guess = "UNSURE NONE";
+        guess = "PROJECT kitt";
         assertThat(answerer.answer("I want you to self-improve. What could we do?", () -> { }, false))
                 .contains("ideas for kitt");
         await(model.started);
-        assertThat(guessPrompts).isEmpty();
+        assertThat(guessPrompts.get(0)).contains("address kitt itself");
+    }
+
+    @Test
+    void whenTheGuessFailsTheNamedProjectIsTheFallback() throws Exception {
+        guess = "I think it is about forge";
+        assertThat(answerer.answer("brainstorm ideas for forge", () -> { }, false)).contains("ideas for forge")
+                .contains("my reading");
+        await(model.started);
+        assertThat(model.requests.get(0).prompt()).contains("Stay on forge");
+    }
+
+    @Test
+    void whenTheGuessFailsAndNoProjectIsNamedTheRunIsOutsideTheProjects() throws Exception {
+        guessFails = true;
+        assertThat(answerer.answer("brainstorm something", () -> { }, false))
+                .contains("ideas outside your current projects");
+        await(model.started);
     }
 
     @Test
@@ -460,47 +525,64 @@ class IdeaRunsTest {
     }
 
     @Test
-    void naming_aProjectAfterTheQuestionStartsTheRunForIt() throws Exception {
+    void theAnswerGoesToTheModelWithItsHints() throws Exception {
         guess = "UNSURE forge";
         answerer.answer("brainstorm how to make it faster", () -> { }, false);
+        guess = "PROJECT kitt";
         assertThat(answerer.answer("kitt", () -> { }, false)).contains("ideas for kitt").contains("idea mode");
         await(model.started);
+        assertThat(guessPrompts).hasSize(2);
+        assertThat(guessPrompts.get(1)).contains("Chris answered: kitt").contains("The words name the project kitt")
+                .contains("Chris asked: brainstorm how to make it faster");
         assertThat(model.requests.get(0).prompt()).contains("brainstorm how to make it faster")
                 .contains("Chris answered: kitt").contains("Stay on kitt");
-        assertThat(guessPrompts).hasSize(1); // the answer named a project: no second guess
     }
 
     @Test
-    void yesTakesTheOfferedGuess() throws Exception {
+    void yesIsAHintForTheOfferedGuess() throws Exception {
         guess = "UNSURE forge";
         answerer.answer("brainstorm how to make it faster", () -> { }, false);
+        guess = "PROJECT forge";
         assertThat(answerer.answer("yes", () -> { }, false)).contains("ideas for forge");
         await(model.started);
+        assertThat(guessPrompts.get(1)).contains("starts with a yes").contains("(forge)");
     }
 
     @Test
-    void somethingNewStartsARunOutsideTheProjects() throws Exception {
+    void somethingNewIsAHintForNoProject() throws Exception {
         guess = "UNSURE forge";
         answerer.answer("brainstorm how to make it faster", () -> { }, false);
+        guess = "PROJECT NONE";
         assertThat(answerer.answer("something new", () -> { }, false)).contains("ideas outside your current projects");
         await(model.started);
+        assertThat(guessPrompts.get(1)).contains("maybe no project");
         assertThat(model.requests.get(0).prompt()).contains("Chris named none of them");
     }
 
     @Test
-    void anAnswerTheWordsDoNotSettleIsReadByTheGuess() throws Exception {
+    void anAnswerWithoutHintsIsReadByTheModel() throws Exception {
         guess = "UNSURE forge";
         answerer.answer("brainstorm how to make it faster", () -> { }, false);
         guess = "PROJECT f1-dashboard";
         assertThat(answerer.answer("the racing one", () -> { }, false)).contains("ideas for f1-dashboard");
         await(model.started);
-        assertThat(guessPrompts.get(1)).contains("Chris answered: the racing one");
+        assertThat(guessPrompts.get(1)).contains("Chris answered: the racing one").doesNotContain("Hints from");
     }
 
     @Test
-    void anAnswerThatDoesNotTellIsANewMessage() throws Exception {
+    void whenTheGuessFailsOnTheAnswerTheWordsAreTheFallback() throws Exception {
         guess = "UNSURE forge";
         answerer.answer("brainstorm how to make it faster", () -> { }, false);
+        guessFails = true;
+        assertThat(answerer.answer("yes", () -> { }, false)).contains("ideas for forge");
+        await(model.started);
+    }
+
+    @Test
+    void anAnswerTheModelCannotPlaceIsANewMessage() throws Exception {
+        guess = "UNSURE forge";
+        answerer.answer("brainstorm how to make it faster", () -> { }, false);
+        guess = "UNSURE NONE";
         assertThat(answerer.answer("how full is the disk?", () -> { }, false)).isEqualTo("Your disk is 40% used.");
         assertThat(model.requests).isEmpty();
         // the question is dropped: a later "kitt" is just a message
@@ -515,16 +597,9 @@ class IdeaRunsTest {
         guess = "UNSURE forge";
         answerer.answer("brainstorm how to make it faster", () -> { }, false);
         clock.advance(Duration.ofMinutes(11));
+        guess = "PROJECT kitt";
         assertThat(answerer.answer("kitt", () -> { }, false)).isEqualTo("Your disk is 40% used.");
         assertThat(runs.running()).isNull();
-    }
-
-    @Test
-    void aGarbledGuessKeepsTheOldDefault() throws Exception {
-        guess = "I think it is about kitt";
-        assertThat(answerer.answer("brainstorm something", () -> { }, false))
-                .contains("ideas outside your current projects").doesNotContain("my reading");
-        await(model.started);
     }
 
     @Test

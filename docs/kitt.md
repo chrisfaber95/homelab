@@ -356,35 +356,41 @@ local model was too slow and made big mistakes. It is read on every message, so 
 
 ## Routing: quick answer, lookup run, idea run (H-038)
 
-`voice/IntentRouter` decides the route for a message that is not a home command, typed or spoken (a transcript). The
-trigger words "brainstorm", "think freely", "brainstormen" and "denk vrij" always mean the idea run. Otherwise the quick
-answer's model answers in words (quick answer), `LOOKUP` (lookup run) or `IDEA` (idea run: open, creative or research
-questions); factual box questions and orders to act are never `IDEA`. The decision also holds the project the question
-names (a name from `IntentRouter.PROJECTS`, or `kitt` for "yourself", "self-improve" or "zelf verbeteren"); it is null when
-none is named.
+`voice/IntentRouter` decides the route for a message that is not a home command, typed or spoken (a transcript). **The
+model decides, always** (Chris's choice, 2026-12-15): the quick answer's model answers in words (quick answer), `LOOKUP`
+(lookup run) or `IDEA` (idea run: open, creative or research questions); factual box questions and orders to act are
+never `IDEA`.
 
-**Which project (2026-12-15).** A project named in the words is certain. Otherwise `ClaudeVoiceAnswerer` asks the quick
-model a separate, small question (`IntentRouter.PROJECT_SYSTEM`) with the projects and their descriptions from
-`config/idea-context.json`, the last 12 messages of the conversation (each cut at 400 characters) and the question. It
-answers `PROJECT <name>`, `PROJECT NONE` (outside the current projects) or `UNSURE <best guess>`.
-- Sure: the run starts, and kitt says which project it took ("my reading; if you meant something else, stop the run and
-  tell me").
+Fixed word patterns never decide; they are hints in the model's prompt and the fallback when the model call fails or its
+reply is not understood:
+- **Trigger words** ("brainstorm", "think freely", "brainstormen", "denk vrij"): a hint line in the quick answer's prompt
+  ("usually asks for an idea run, unless he says not to"). The model can overrule it ("don't brainstorm, just tell me
+  ..."). When the quick answer's call fails, a trigger word still starts an idea run.
+- **Project words** (a name from `IntentRouter.PROJECTS`; "yourself", "self-improve", "zelf verbeteren" for kitt; "none",
+  "something new" for no project; "yes" to kitt's offered guess): hint lines in the project guess's prompt, and its
+  fallback.
+
+**Which project.** Every idea route asks the quick model a separate, small question (`IntentRouter.PROJECT_SYSTEM`) with
+the projects and their descriptions from `config/idea-context.json`, the last 12 messages of the conversation (each cut
+at 400 characters), the question and the project hints. It answers `PROJECT <name>`, `PROJECT NONE` (outside the current
+projects) or `UNSURE <best guess>`.
+- Sure: the run starts, and kitt says which project it took. Unless the words plainly named that project, it adds "my
+  reading; if you meant something else, stop the run and tell me".
 - Unsure: kitt starts nothing and asks ("are these ideas for forge? Name a project, or say "something new" ..."). The
-  next message, within 10 minutes, is the answer: a project name, "something new"/"none"/"iets nieuws", or "yes"/"ja" for
-  the offered guess are read from the words; anything else goes to the same model call with kitt's question and the
-  answer. When that is sure, the run starts with the question plus the answer; when not, the asked question is dropped
-  and the message is handled as a new one.
-- A guess that fails or comes back in another shape keeps the old default: ideas outside the current projects.
+  next message, within 10 minutes, is the answer: it goes to the same model call with kitt's question, the answer and
+  the answer's hints. When that is sure, the run starts with the question plus the answer; when not, the asked question
+  is dropped and the message is handled as a new one.
+- Fallback when the guess call fails or is not understood: the project the words name, else none (said as kitt's
+  reading); for an answer, the words of the answer, else the message is a new one.
 - While a run works, kitt does not ask: it says one is already working.
 
 This only decides; the idea route starts an idea run ("Running idea runs"). Without the runner wired (shadow, tests) an idea route is handled by the lookup run, as before. Recorded English and Dutch phrases per route are in
-`backend/src/test/resources/voice/routes.json` (`IntentRouterTest`); they test the fake model's markers, not whether a real model
-chooses well.
+`backend/src/test/resources/voice/routes.json` (`IntentRouterTest`), with the project their words hint at; they test
+the fake model's markers and the fallback, not whether a real model chooses well.
 
 **Wrong guess.** Anything that is not exactly a marker is the quick answer, so a garbled reply gains no run. A route never
 adds permissions: a message wrongly sent to the idea run can only read the web, and an open question wrongly sent to the
-lookup run does not change what the lookup may do. Chris can always force an idea run with a trigger word, and stop a
-running one (later task).
+lookup run does not change what the lookup may do. Chris can stop a running idea run, from kitt or Discord.
 
 ## The idea run: prompt, permissions, model, budget (H-038)
 

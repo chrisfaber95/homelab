@@ -22,9 +22,10 @@ It must have:
 - what Chris said in the question itself;
 - the names of the current projects and, unless Chris named one, that no idea may be about them;
 - when Chris names a project ("new ideas for forge"): that project's short description, and that it stays on it. "How
-  could you improve yourself?" and "self-improve" count as naming kitt. When no name is in the words, kitt guesses the
-  project with a small quick-model call and asks Chris when it is unsure (Chris's choice, 2026-12-15; docs/kitt.md,
-  "Which project");
+  could you improve yourself?" and "self-improve" count as naming kitt. The model decides which project, always: a small quick-model call,
+  with the words' patterns only as hints and as the fallback when the call fails; kitt asks Chris when the model is
+  unsure (Chris's choice, 2026-12-15; docs/kitt.md, "Which project"). The same holds for the route: trigger words are a
+  hint to the quick answer's model, not an override;
 - what is already planned or built (roadmap and brief titles) as "don't propose these";
 - research on the web, and list many directions before working out a few;
 - no private details (names, email addresses, secrets, private project content) in web searches.

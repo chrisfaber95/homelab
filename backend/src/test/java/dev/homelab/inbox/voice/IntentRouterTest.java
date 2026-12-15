@@ -27,27 +27,39 @@ class IntentRouterTest {
                 String model = p.get("model").isNull() ? null : p.get("model").asText();
                 Decision d = router.decide(say, model);
                 assertEquals(Route.valueOf(p.get("route").asText()), d.route(), say);
-                assertEquals(p.get("project").isNull() ? null : p.get("project").asText(), d.project(), say);
+                assertEquals(p.get("hinted").isNull() ? null : p.get("hinted").asText(), d.hinted(), say);
             }
         }
     }
 
     @Test
-    void triggerWordsAlwaysWinOverTheModel() {
+    void theModelDecides_triggerWordsOnlyHintAndAreTheFallback() {
         for (String say : new String[] {"brainstorm", "think freely", "brainstormen", "denk vrij", "Think  Freely please"}) {
             assertTrue(IntentRouter.hasTrigger(say), say);
-            for (String model : new String[] {null, "LOOKUP", "an answer", ""}) {
-                assertEquals(Route.IDEA, router.decide(say, model).route(), say + " / " + model);
-            }
+            assertEquals(Route.IDEA, router.decide(say, null).route(), "the call failed: fallback / " + say);
+            assertEquals(Route.LOOKUP, router.decide(say, "LOOKUP").route(), say);
+            assertEquals(Route.QUICK, router.decide(say, "an answer").route(), say);
+            assertEquals(1, router.routeHints(say).size(), say);
         }
         assertFalse(IntentRouter.hasTrigger("is everything green?"));
+        assertTrue(router.routeHints("is everything green?").isEmpty());
+    }
+
+    @Test
+    void projectHintsNameWhatTheWordsSuggest() {
+        assertTrue(router.projectHints("ideas like forge but not kitt").stream().anyMatch(h -> h.contains("project forge")));
+        assertTrue(router.projectHints("ideas like forge but not kitt").stream().anyMatch(h -> h.contains("project kitt")));
+        assertTrue(router.projectHints("self-improve please").stream().anyMatch(h -> h.contains("kitt itself")));
+        assertTrue(router.projectHints("something new").stream().anyMatch(h -> h.contains("maybe no project")));
+        assertTrue(router.projectHints("what could we build?").isEmpty());
+        assertTrue(router.answerHints("yes", "forge").stream().anyMatch(h -> h.contains("(forge)")));
     }
 
     @Test
     void aWrongOrGarbledMarkerIsTheQuickAnswerAndNamesNoProject() {
         assertEquals(Route.QUICK, router.decide("hello", "IDEAS are nice").route());
         assertEquals(Route.QUICK, router.decide("hello", null).route());
-        assertNull(router.decide("is the forge service up?", "LOOKUP").project());
+        assertEquals("forge", router.decide("is the forge service up?", "LOOKUP").hinted());
     }
 
     @Test
@@ -70,7 +82,7 @@ class IntentRouterTest {
     }
 
     @Test
-    void anAnswerToWhichProjectIsReadFromTheWordsWhenTheyTell() {
+    void theFallbackForAnAnswerReadsTheWords() {
         assertEquals("forge", router.answerTo("for forge please", "kitt").project());
         assertNull(router.answerTo("something new", "kitt").project());
         assertNull(router.answerTo("iets nieuws", "kitt").project());

@@ -60,4 +60,15 @@ class LiveIdeaModelTest {
         assertThat(other.usageLimit()).isFalse();
         assertThat(other.why()).isEqualTo("boom");
     }
+
+    @Test
+    void theRunRecordNamesTheConversationOfTheRun(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var runs = new dev.homelab.inbox.core.RunRecords(dir, java.time.Clock.systemUTC(), s -> false);
+        var m = new LiveIdeaModel(c -> new Finished(0, "{\"type\":\"result\",\"is_error\":false,\"result\":\"x\"}", "", false),
+                JsonMapper.builder().build(), List.of("/bin/homelab-kitt-idea"), runs);
+        m.run(new IdeaModel.Request(1, "p", IdeaRun.MODEL, IdeaRun.permissions(), Duration.ofMinutes(5), "12"), t -> { });
+        m.run(new IdeaModel.Request(2, "p", IdeaRun.MODEL, IdeaRun.permissions(), Duration.ofMinutes(5), "13"), t -> { });
+        assertThat(runs.list()).extracting(dev.homelab.inbox.core.RunRecords.Run::conversation)
+                .containsExactlyInAnyOrder("12", "13");
+    }
 }

@@ -309,6 +309,12 @@ public final class Effects {
         default RouteAnswer assist(long id, String prompt, boolean mayAct, String session, boolean resume) {
             return assist(id, prompt, mayAct);
         }
+
+        /** The same for the conversation with id {@code conversation}, which the run's record names (H-040); null: none. */
+        default RouteAnswer assist(long id, String prompt, boolean mayAct, String session, boolean resume,
+                                   String conversation) {
+            return assist(id, prompt, mayAct, session, resume);
+        }
     }
 
     /** The outcome of the Claude run of a job draft ({@code jobs.make_draft}): the job file, or why there is none. */

@@ -17,7 +17,7 @@ once and survives a restart of the backend.
 | `sessionId` | the run's Claude session id (UUID); null for a one-off run or an idea run, which has none yet |
 | `kind` | `lookup` or `idea` |
 | `mode` | `act` or `read` (an idea run is `read`: web only) |
-| `conversation` | `kitt` (the one box conversation) |
+| `conversation` | id of the box conversation the run belongs to (`ConversationSessions` conversation id, as a string); null for a one-off run; `"kitt"` on older records |
 | `startedAt`, `endedAt` | ISO-8601 UTC; `endedAt` is null while running. Duration = end minus start (`Run.durationSeconds()`) |
 | `limitSeconds` | the run's limit (300 for a lookup run) |
 | `outcome` | `running`, `done`, `timed out`, `stopped`, `failed` |

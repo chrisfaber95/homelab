@@ -94,6 +94,7 @@ public class IdeaRuns {
         final String project;
         final Duration budget;
         final Instant startedAt;
+        String conversation;
         State state = State.RUNNING;
         Thread worker;
         Runnable cancelTimer = () -> { };
@@ -141,6 +142,11 @@ public class IdeaRuns {
     }
 
     public Started start(String question, String project) {
+        return start(question, project, null);
+    }
+
+    /** {@code conversation}: the id of the box conversation the run belongs to; it goes into the run's record. */
+    public Started start(String question, String project, String conversation) {
         Started busy = busy();
         if (busy != null) {
             return busy;
@@ -157,6 +163,7 @@ public class IdeaRuns {
             }
             Duration budget = IdeaRun.budget(question);
             run = new Run(++counter, question, project, budget, clock.instant());
+            run.conversation = conversation;
             current = run;
             Run started = run;
             run.cancelTimer = timer.after(budget, () -> finish(started, State.CUT_SHORT, null, null));
@@ -237,7 +244,7 @@ public class IdeaRuns {
         try {
             IdeaModel.Request req = new IdeaModel.Request(r.id, IdeaRun.prompt(new IdeaRun.Inputs(r.question, r.project,
                     IntentRouter.PROJECTS, context.described(), context.planned())), IdeaRun.model(),
-                    IdeaRun.permissions(), r.budget);
+                    IdeaRun.permissions(), r.budget, r.conversation);
             IdeaModel.Outcome o = model.run(req, text -> r.partial = text == null ? "" : text);
             if (o == null) {
                 finish(r, State.FAILED, null, "the run gave no result");

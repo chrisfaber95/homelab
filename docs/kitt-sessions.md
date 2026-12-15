@@ -39,7 +39,7 @@ change at once.
 | `user` | `claude` or `inbox` |
 | `kind` | kitt runs: `lookup` or `idea`. Others: `interactive` (a session a person works in) or `background` (SDK, print or headless entrypoint). `null` for a finished session known only by its transcript |
 | `mode` | `act` or `read`; kitt runs only, else null |
-| `conversation` | kitt runs only (`kitt`), else null |
+| `conversation` | kitt runs only: the id of the box conversation the run belongs to (a string such as `"12"`; `"kitt"` on records written before this was recorded; null for a one-off run), else null |
 | `folder` | working directory; null for a kitt run without a session file |
 | `started_at`, `ended_at` | ISO-8601 UTC; `ended_at` is null while live |
 | `limit_seconds` | kitt runs only (300 for a lookup run) |

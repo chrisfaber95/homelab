@@ -72,7 +72,7 @@ public class LiveIdeaModel implements IdeaModel {
         List<String> args = new ArrayList<>(base);
         args.add(String.valueOf(req.id()));
         args.add(req.model());
-        var rec = runs == null ? null : runs.start(null, "idea", "read", "kitt", (int) req.budget().toSeconds());
+        var rec = runs == null ? null : runs.start(null, "idea", "read", req.conversation(), (int) req.budget().toSeconds());
         Finished f = null;
         try {
             f = commands.run(Command.of(args).withStdin(req.prompt()).withOnLine(onLine)

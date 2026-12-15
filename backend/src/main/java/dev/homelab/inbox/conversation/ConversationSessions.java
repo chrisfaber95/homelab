@@ -67,7 +67,7 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     public record Ended(long id, String started, String ended, String reason, List<Map<String, Object>> messages) {}
 
     /** The Claude session of the lookup run for this message: its id, whether to resume it, and the entry id it has seen up to. */
-    public record LookupSession(String session, boolean resume, long seen) {}
+    public record LookupSession(String session, boolean resume, long seen, long conversation) {}
 
     public static final class Conv {
         public long id;
@@ -254,7 +254,12 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     /** The session the next lookup of this conversation uses: the first one starts it, every later one resumes it. */
     public synchronized LookupSession lookupSession() {
         Conv c = state().current != null ? state.current : begin();
-        return new LookupSession(c.claude, c.claudeUsed, c.claudeUsed ? c.seen : 0);
+        return new LookupSession(c.claude, c.claudeUsed, c.claudeUsed ? c.seen : 0, c.id);
+    }
+
+    /** The id of the current conversation (the one the next lookup or idea run belongs to). */
+    public synchronized long currentId() {
+        return (state().current != null ? state.current : begin()).id;
     }
 
     /** The lookup ran in {@code session} and had been told every entry up to {@code seen}. */
@@ -276,7 +281,7 @@ public class ConversationSessions implements ConversationStore.MessageHook {
             c.seen = 0;
             save();
         }
-        return new LookupSession(c.claude, false, 0);
+        return new LookupSession(c.claude, false, 0, c.id);
     }
 
     /** Newest entry id, for the caller that wants to say how far a run was told. */

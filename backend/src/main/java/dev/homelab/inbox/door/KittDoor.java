@@ -240,6 +240,38 @@ public class KittDoor {
         this.plan = p;
     }
 
+    /** Set by the sessions wiring (H-040): {@code GET /api/sessions/<id>/transcript} and the sessions stream. */
+    private volatile dev.homelab.inbox.sessions.Sessions boxSessions;
+
+    public void attachSessions(dev.homelab.inbox.sessions.Sessions s) {
+        this.boxSessions = s;
+    }
+
+    dev.homelab.inbox.sessions.Sessions sessionsOrNull() {
+        return boxSessions;
+    }
+
+    /** {@code sessions}: the stream's snapshot body, in the shape every session has (docs/kitt-sessions.md). */
+    Result sessionsList() {
+        Result r = need("read");
+        if (r != null) {
+            return r;
+        }
+        return Result.of(200, "sessions", boxSessions.list());
+    }
+
+    private static final Pattern TRANSCRIPT_PATH =
+            Pattern.compile("/api/sessions/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/transcript");
+
+    private Result transcript(String id) {
+        Result r = need("read");
+        if (r != null) {
+            return r;
+        }
+        return boxSessions.transcript(id).map(e -> Result.of(200, "session", id, "entries", e))
+                .orElseGet(() -> Result.error(404, "no transcript for that session"));
+    }
+
     /** Set by the stock wiring (H-039): {@code GET /api/stock}. */
     private volatile dev.homelab.inbox.stock.Stock stock;
 
@@ -861,6 +893,12 @@ public class KittDoor {
         m = APPROVAL_PATH.matcher(path);
         if (m.matches() && post) {
             return decide(m.group(1), str(body, "decision"));
+        }
+        if (boxSessions != null && get) {
+            Matcher t = TRANSCRIPT_PATH.matcher(path);
+            if (t.matches()) {
+                return transcript(t.group(1));
+            }
         }
         if (path.equals("/api/stock") && get && stock != null) {
             Result r = need("read");

@@ -126,6 +126,13 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
     /** The same in the Claude session {@code session} of a conversation: started (resume false) or resumed. Null: a one-off run. */
     @Override
     public RouteAnswer assist(long id, String prompt, boolean mayAct, String session, boolean resume) {
+        return assist(id, prompt, mayAct, session, resume, null);
+    }
+
+    /** The same; {@code conversation} (the box conversation's id, null for a one-off run) goes into the run's record. */
+    @Override
+    public RouteAnswer assist(long id, String prompt, boolean mayAct, String session, boolean resume,
+                              String conversation) {
         Duration limit = Duration.ofSeconds(conf.confInt("ASSIST_SECONDS", 300));
         String bin = runner.runnerDir().resolveSibling("bin").resolve("homelab-kitt-assist").toString();
         String cmd = conf.env("ASSIST_CMD");
@@ -139,7 +146,7 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
             args.add(resume ? "resume" : "new");
         }
         RunRecords.Run rec = runs == null ? null
-                : runs.start(session, "lookup", mayAct ? "act" : "read", "kitt", (int) limit.toSeconds());
+                : runs.start(session, "lookup", mayAct ? "act" : "read", conversation, (int) limit.toSeconds());
         RouteAnswer a = null;
         String outcome = RunRecords.FAILED;
         try {

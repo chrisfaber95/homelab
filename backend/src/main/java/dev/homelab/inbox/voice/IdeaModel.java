@@ -16,7 +16,14 @@ public interface IdeaModel {
      * @param permissions {@link IdeaRun#permissions()}
      * @param budget      the time limit; {@link IdeaRuns} enforces it, the model only has to be killable
      */
-    record Request(long id, String prompt, String model, IdeaRun.Permissions permissions, Duration budget) { }
+    record Request(long id, String prompt, String model, IdeaRun.Permissions permissions, Duration budget,
+                   String conversation) {
+
+        /** A request that belongs to no conversation. */
+        public Request(long id, String prompt, String model, IdeaRun.Permissions permissions, Duration budget) {
+            this(id, prompt, model, permissions, budget, null);
+        }
+    }
 
     /** {@code usageLimit}: the failure is Chris's Claude usage limit; {@code why} says what went wrong when {@code error}. */
     record Outcome(String text, boolean error, String why, boolean usageLimit) {

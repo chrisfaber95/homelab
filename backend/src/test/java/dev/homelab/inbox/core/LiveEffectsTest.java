@@ -156,6 +156,17 @@ class LiveEffectsTest {
     }
 
     @Test
+    void runsOfDifferentConversationsCarryTheirOwnConversationId() {
+        RunRecords runs = new RunRecords(tmp.resolve("kitt-runs"), java.time.Clock.systemUTC(), s -> false);
+        fx.runs(runs);
+        runner.answer = c -> new Finished(0, "{\"result\":\"ok\",\"is_error\":false}\n", "", false);
+        fx.assist(1, "p", true, "aaaaaaaa-0000-0000-0000-000000000001", false, "7");
+        fx.assist(2, "p", true, "bbbbbbbb-0000-0000-0000-000000000002", false, "8");
+        fx.assist(3, "p", true);
+        assertThat(runs.list()).extracting(RunRecords.Run::conversation).containsExactlyInAnyOrder("7", "8", null);
+    }
+
+    @Test
     void everyLookupRunLeavesARecordWithItsOutcome() {
         RunRecords runs = new RunRecords(tmp.resolve("kitt-runs"), java.time.Clock.systemUTC(), s -> false);
         fx.runs(runs);

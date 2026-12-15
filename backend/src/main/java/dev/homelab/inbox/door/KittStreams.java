@@ -54,7 +54,8 @@ public class KittStreams {
     /** The streams of kitt's door and the path of each. */
     public static final Map<String, String> PATHS =
             Map.of("/api/home/stream", "home", "/api/chat/stream", "chat", "/api/logs/stream", "logs",
-                    "/api/announcements/stream", "announce");
+                    "/api/announcements/stream", "announce", "/api/sessions/stream", "sessions",
+                    "/api/jobs/stream", "jobs");
 
     static final int RETRY_MS = 3000;
     private static final int RECENT = 200;
@@ -103,6 +104,15 @@ public class KittStreams {
         }
     }
 
+    /** The sessions and jobs streams (H-040): what each sub last saw, by item id, as JSON; the next state is diffed against it. */
+    private static final class ListSub extends Sub {
+        Map<String, String> seen = new LinkedHashMap<>();
+
+        ListSub(String kind, Out out) {
+            super(kind, out);
+        }
+    }
+
     private static final class LogSub extends Sub {
         String key;
         int next;
@@ -124,6 +134,12 @@ public class KittStreams {
         return t;
     });
     private final ScheduledExecutorService heartbeat;
+    /**
+     * Session files, run records and processes have no change feed, so while a sessions stream is open they are read
+     * once a second; a started or ended session reaches the client within about a second. With no stream open nothing is read.
+     */
+    private final ScheduledExecutorService sessionsTick;
+    static final int SESSIONS_EVERY_MS = 1000;
     private volatile dev.homelab.inbox.announce.Announcer announcer;
 
     /** @param heartbeatSeconds how often a comment line goes down every stream (cut to 20); 0 for none (tests) */
@@ -141,6 +157,8 @@ public class KittStreams {
                         sender.execute(() -> deliverEntries(chat));
                     }
                 }
+            } else if (c.kind() == Kind.RUN || c.kind() == Kind.JOB || c.kind() == Kind.TASK) {
+                sender.execute(() -> deliverList("jobs"));
             } else if (c.kind() == Kind.LOG) {
                 for (Sub s : subs) {
                     if (s instanceof LogSub log && c.key().equals(log.key)) {
@@ -149,6 +167,13 @@ public class KittStreams {
                 }
             }
         });
+        sessionsTick = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "kitt-streams-sessions");
+            t.setDaemon(true);
+            return t;
+        });
+        sessionsTick.scheduleWithFixedDelay(() -> sender.execute(() -> deliverList("sessions")), SESSIONS_EVERY_MS,
+                SESSIONS_EVERY_MS, TimeUnit.MILLISECONDS);
         if (heartbeatSeconds > 0) {
             int every = Math.min(heartbeatSeconds, MAX_HEARTBEAT_SECONDS);
             heartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -219,6 +244,16 @@ public class KittStreams {
                     return refused(Result.error(404, "announcements are not wired"));
                 }
                 sub = new AnnounceSub(out);
+            }
+            case "sessions", "jobs" -> {
+                Result r = door.need("read");
+                if (r != null) {
+                    return refused(r);
+                }
+                if (kind.equals("sessions") && door.sessionsOrNull() == null) {
+                    return refused(Result.error(404, "sessions are not wired"));
+                }
+                sub = new ListSub(kind, out);
             }
             default -> {
                 Result r = door.need("read");
@@ -333,6 +368,8 @@ public class KittStreams {
                 }
             } else if (s instanceof AnnounceSub) {
                 event(s, "snapshot", null, announcer.snapshot());
+            } else if (s instanceof ListSub list) {
+                listState(list, true);
             } else if (s instanceof LogSub log) {
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("log", log.key);
@@ -394,6 +431,59 @@ public class KittStreams {
             }
             s.items = now;
             s.header = header;
+        } catch (RuntimeException e) {
+            fail(s, e);
+        }
+    }
+
+    // --- sessions and jobs ------------------------------------------------------------------------------------------
+
+    private void deliverList(String kind) {
+        for (Sub s : subs) {
+            if (s instanceof ListSub list && list.kind.equals(kind) && list.ready) {
+                listState(list, false);
+            }
+        }
+    }
+
+    /**
+     * The state of a sessions or jobs stream: {@code snapshot} (the whole list, {@code {"sessions": [...]}} or
+     * {@code {"jobs": [...]}}, as the matching route) on connect and whenever an item was added or removed; otherwise one
+     * {@code update} per item that changed, in the item's own shape.
+     */
+    @SuppressWarnings("unchecked")
+    private void listState(ListSub s, boolean first) {
+        if (s.closed.get()) {
+            return;
+        }
+        try {
+            boolean sessions = s.kind.equals("sessions");
+            Result r = sessions ? door.sessionsList() : door.jobsList();
+            if (r.status() != 200) {
+                if (first) {
+                    event(s, "error", null, r.body());
+                    close(s);
+                }
+                return;
+            }
+            List<Map<String, Object>> items = (List<Map<String, Object>>) r.get(sessions ? "sessions" : "jobs");
+            Map<String, String> now = new LinkedHashMap<>();
+            for (Map<String, Object> item : items) {
+                now.put(String.valueOf(item.get(sessions ? "id" : "name")), json.writeValueAsString(item));
+            }
+            if (first || !now.keySet().equals(s.seen.keySet())) {
+                if (!event(s, "snapshot", null, r.body())) {
+                    return;
+                }
+            } else {
+                for (Map<String, Object> item : items) {
+                    String id = String.valueOf(item.get(sessions ? "id" : "name"));
+                    if (!now.get(id).equals(s.seen.get(id)) && !event(s, "update", null, item)) {
+                        return;
+                    }
+                }
+            }
+            s.seen = now;
         } catch (RuntimeException e) {
             fail(s, e);
         }
@@ -494,6 +584,7 @@ public class KittStreams {
         if (heartbeat != null) {
             heartbeat.shutdownNow();
         }
+        sessionsTick.shutdownNow();
         sender.shutdownNow();
         new ArrayList<>(subs).forEach(this::close);
     }

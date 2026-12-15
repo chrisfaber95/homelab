@@ -194,7 +194,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
             return lookUp(id, transcript, notes == null ? notes(transcript) : notes, lookingUp, spoken);
         }
         if (runs.running() != null) {
-            return runs.start(transcript, null).say(); // one at a time: says one is working, starts nothing
+            return runs.start(transcript, null, conversationId()).say(); // one at a time: says one is working, starts nothing
         }
         IntentRouter.Guess g = guessProject(runs, transcript, null, router.projectHints(transcript));
         if (!g.understood()) {
@@ -214,7 +214,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private String startIdea(IdeaRuns runs, String question, String project, boolean guessed) {
         lastDecision = new IntentRouter.Decision(IntentRouter.Route.IDEA, project);
         LOG.info("kitt route: idea run (project {}{})", project, guessed ? ", guessed" : "");
-        IdeaRuns.Started s = runs.start(question, project);
+        IdeaRuns.Started s = runs.start(question, project, conversationId());
         if (!s.started()) {
             return s.say();
         }
@@ -349,6 +349,11 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         }
     }
 
+    /** The id of the box conversation an idea run belongs to, for its record; null without conversation sessions. */
+    private String conversationId() {
+        return sessions == null ? null : String.valueOf(sessions.currentId());
+    }
+
     private String lookUp(long id, String transcript, String notes, Runnable lookingUp, boolean spoken) {
         try {
             lookingUp.run();
@@ -383,11 +388,13 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     private RouteAnswer assistInSession(long id, String transcript, String notes, boolean spoken, boolean act) {
         LookupSession s = sessions.lookupSession();
         long told = sessions.lastId();
-        RouteAnswer r = claude.assist(id, assistPrompt(transcript, notes, spoken, act, s), act, s.session(), s.resume());
+        RouteAnswer r = claude.assist(id, assistPrompt(transcript, notes, spoken, act, s), act, s.session(), s.resume(),
+                String.valueOf(s.conversation()));
         if (s.resume() && r != null && r.error() && lost(r)) {
             LOG.warn("kitt lookup {}: the Claude session {} could not be resumed, starting a new one", id, s.session());
             s = sessions.lookupLost(s.session());
-            r = claude.assist(id, assistPrompt(transcript, notes, spoken, act, s), act, s.session(), false);
+            r = claude.assist(id, assistPrompt(transcript, notes, spoken, act, s), act, s.session(), false,
+                    String.valueOf(s.conversation()));
         }
         if (r != null && !r.error()) {
             sessions.lookupDone(s.session(), told);

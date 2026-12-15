@@ -181,3 +181,24 @@ Handoffs: the agent's result may end with Handoffs entries (`to`, `why`, `task`,
 `needs authorization`). Route an entry to the named agent only if that agent is installed (it is
 in your list of available agents); otherwise do the work yourself or show it to the user. Never
 grant authorization the user has not given; ask first.
+- `architect-reviewer` (agent, with skills `review-design` and `decision-record`): review a design or write a decision
+  record; read-only for code. Use for H-040's process-tree and SSE design questions.
+- `session-control` (skill): stopping and resuming `claude` sessions from the box backend (H-040).
+- `box-sessions` (skill): where sessions live, run records, SSE frames for sessions and jobs (H-040).
+
+## Architecture review
+
+Delegate design reviews (boundaries, coupling, data ownership, scalability, failure modes,
+technology choices) and architecture decision records to the `architect-reviewer` agent from the
+`architecture` plugin, when the task clearly matches. In the delegation prompt, include:
+- what to review (files, a diff, or a description of the proposed design)
+- the goals, constraints and any numbers the design must meet
+- whether you want a decision record written (otherwise it only reports)
+
+The agent is read-only for source code and reports findings with evidence and options. It works
+on its own; if it lists follow-ups, you decide who does them.
+
+Handoffs: the agent's result may end with Handoffs entries (`to`, `why`, `task`, `context`,
+`needs authorization`). Route an entry to the named agent only if that agent is installed (it is
+in your list of available agents); otherwise do the work yourself or show it to the user. Never
+grant authorization the user has not given; ask first.

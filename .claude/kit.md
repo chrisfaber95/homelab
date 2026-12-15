@@ -1,6 +1,6 @@
 # Build kit
 
-Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-035, H-036, H-037, H-038 and H-039. A later setup overwrites an item only if it has the same source.
+Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-035, H-036, H-037, H-038, H-039 and H-040. A later setup overwrites an item only if it has the same source.
 
 | Name | Type | Source | Ref | Brief |
 |---|---|---|---|---|
@@ -60,6 +60,11 @@ Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-0
 | write-openapi | skill | chrisfaber95/claude-agent-skill-builder | 8c81dbe | H-039 |
 | meal-plan-rules | skill | written for H-039 | - | H-039 |
 | pantry-stock | skill | written for H-039 | - | H-039 |
+| architect-reviewer | agent | chrisfaber95/claude-agent-skill-builder (plugin architecture) | 8c81dbe | H-040 |
+| decision-record | skill | chrisfaber95/claude-agent-skill-builder (plugin architecture) | 8c81dbe | H-040 |
+| review-design | skill | chrisfaber95/claude-agent-skill-builder (plugin architecture) | 8c81dbe | H-040 |
+| session-control | skill | written for H-040 | - | H-040 |
+| box-sessions | skill | written for H-040 | - | H-040 |
 
 Not copied for H-033 (plugins playwright and devops): `.claude-plugin/plugin.json`, `params.md` and
 `CLAUDE.snippet.md` (its text is in `CLAUDE.md`); from playwright also `.mcp.json`, which would start the Playwright MCP
@@ -67,3 +72,5 @@ server with an unpinned `npx -y @playwright/mcp@latest` and is not an allowed se
 `mcp__plugin_playwright_playwright__*` tools are absent and it falls back to reading the code.
 
 Not copied for H-039 (plugin api): `.claude-plugin/plugin.json` and `params.md`; `CLAUDE.snippet.md`'s text is in `CLAUDE.md`.
+
+Not copied for H-040 (plugin architecture): `.claude-plugin/plugin.json` and `params.md`; `CLAUDE.snippet.md`'s text is in `CLAUDE.md`.

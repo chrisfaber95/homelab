@@ -52,10 +52,16 @@ public class BriefRounds {
             {"tasks": [{"id": "a", "repo": "name", "title": "what this task does, at most 70 characters, e.g. Add the webhook receiver",
             "text": "the full instruction, understandable on its own; it starts with this task's own work",
             "criteria": ["the brief's acceptance criteria this task delivers, word for word or narrowed to this task"],
-            "after": "id of an earlier task whose PR must be merged first (only when this task builds on its code)"}],
+            "after": "id of an earlier task whose PR must be merged first (only when this task builds on its code)",
+            "provides": ["what this task creates for others: 'GET /api/x' (an HTTP route with its method), 'sse: event-name', 'cli: command', 'file: path', 'config: key'"],
+            "needs": [{"item": "what this task uses that it doesn't create, written the same way", "from": "main (it exists on main now) or the id of the task of this plan that provides it"}]}],
             "manual": ["acceptance criteria no task can deliver because they need the user, e.g. a check on hardware"]}
             If the brief can't be built as it stands (an open product question, a repo that isn't in the list), answer
             {"question": "one short question"}.
+            Contracts: every task lists in "provides" each route, SSE event, CLI command, shared file or config key it creates,
+            and in "needs" each one it calls or reads that it does not create; a need is "main" only when it is already on
+            main of its repo, otherwise it names the task that provides it. A task that needs something another task provides
+            must come after that task (also in another repo). The inbox checks this and sends a plan that breaks it back to you.
             Rules: {cap}; each task covers one module and one kind of change; tasks don't overlap: no two tasks change the
             same file unless one comes "after" the other; the docs of a change go in the task that makes the change, and a
             separate docs task only covers docs no other task touches; every acceptance criterion is in at least one task's
@@ -186,15 +192,30 @@ public class BriefRounds {
                     t.has("started") ? t.str("started") : store.now(), "rounds", t.num("rounds") + 1,
                     "pending_input", null));
             taskLog.line("t" + taskId, "info", "planner started for " + b.id());
-            ClaudeAnswer answer = claude.plan(taskId, planSystem(planRepos, limit), prompt);
-            if (!answer.ok()) {
-                throw new IllegalStateException(failure(answer));
+            // H-042: a plan that breaks its contracts goes back to the planner once, with the error; then the build fails.
+            Plan plan = null;
+            String asked = prompt;
+            for (int attempt = 1; plan == null; attempt++) {
+                ClaudeAnswer answer = claude.plan(taskId, planSystem(planRepos, limit), asked);
+                if (!answer.ok()) {
+                    throw new IllegalStateException(failure(answer));
+                }
+                if (cancellations.requested(taskId)) {
+                    store.update(taskId, TaskStore.fields("status", "cancelled", "ended", store.now()));
+                    return;
+                }
+                Plan parsed = BriefParsing.parsePlan(answer.text(), planRepos.keySet(), limit);
+                try {
+                    plan = parsed.isQuestion() ? parsed : BriefParsing.validatePlan(parsed);
+                } catch (BriefParsing.InvalidPlanException e) {
+                    taskLog.line("t" + taskId, "warn", "plan is invalid: " + e.getMessage());
+                    if (attempt >= 2) {
+                        throw new IllegalStateException("the plan is invalid, also after a second try: " + e.getMessage());
+                    }
+                    asked = prompt + "\n\nYour previous plan was invalid: " + e.getMessage()
+                            + "\nAnswer again with a plan that fixes this.";
+                }
             }
-            if (cancellations.requested(taskId)) {
-                store.update(taskId, TaskStore.fields("status", "cancelled", "ended", store.now()));
-                return;
-            }
-            Plan plan = BriefParsing.parsePlan(answer.text(), planRepos.keySet(), limit);
             if (plan.isQuestion()) {
                 store.update(taskId, TaskStore.fields("status", "waiting", "question", plan.question()));
                 notes.note("claude", "inbox", "question", plan.question(), pageUrl(taskId), "task:" + taskId);

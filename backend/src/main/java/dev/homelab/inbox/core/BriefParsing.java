@@ -47,9 +47,31 @@ public final class BriefParsing {
     public record Brief(String id, String title, String status, String priority, List<String> repos,
                         Map<String, Object> build, Object maxTasks, String project, String path, String text) {}
 
-    /** One task of a plan; {@code after} is the key of an earlier task, or "". */
-    /** {@code title}: what the task does, in at most 70 characters; the task's name on the page and in the PR title. */
-    public record PlannedTask(String key, String repo, String title, String text, List<String> criteria, String after) {}
+    /**
+     * One need of a planned task (H-042): {@code item} is a route with its method, an SSE event, a CLI command, a
+     * shared file or a config key; {@code from} is {@code "main"} (it exists on main already), the key of the task
+     * that provides it, or "" (the planner didn't say; the validation looks for a provider).
+     */
+    public record Need(String item, String from) {}
+
+    /**
+     * One task of a plan; {@code after} is the key of an earlier task, or "" (validated by {@link #validatePlan}).
+     * {@code title}: what the task does, in at most 70 characters; the task's name on the page and in the PR title.
+     * {@code provides} and {@code needs}: the contract of the task (H-042).
+     */
+    public record PlannedTask(String key, String repo, String title, String text, List<String> criteria, String after,
+                              List<String> provides, List<Need> needs) {
+        public PlannedTask(String key, String repo, String title, String text, List<String> criteria, String after) {
+            this(key, repo, title, text, criteria, after == null ? "" : after, List.of(), List.of());
+        }
+    }
+
+    /** A plan that breaks the contracts; the message names the task and the link or need, and goes back to the planner. */
+    public static class InvalidPlanException extends RuntimeException {
+        public InvalidPlanException(String message) {
+            super(message);
+        }
+    }
 
     /** The planner's answer: a question, or tasks and the criteria no task can deliver. */
     public record Plan(String question, List<PlannedTask> tasks, List<String> manual) {
@@ -216,13 +238,27 @@ public final class BriefParsing {
             if (seen.contains(key)) {
                 throw new IllegalArgumentException("the planner gave two tasks with the same id");
             }
-            String after = text(it.get("after"));
+            String after = text(it.get("after")).strip();
+            List<String> provides = new ArrayList<>();
+            for (String c : asList(nodeValue(it.get("provides")))) {
+                provides.add(cut(c.strip(), 200));
+            }
+            List<Need> needs = new ArrayList<>();
+            JsonNode needNodes = it.get("needs");
+            if (needNodes != null && needNodes.isArray()) {
+                for (JsonNode n : needNodes) {
+                    String item = text(n.isObject() ? n.get("item") : n).strip();
+                    if (!item.isEmpty()) {
+                        needs.add(new Need(cut(item, 200), n.isObject() ? text(n.get("from")).strip() : ""));
+                    }
+                }
+            }
             String title = text(it.get("title")).strip().replaceAll("\\s+", " ");
             if (title.isEmpty()) {
                 title = body.lines().findFirst().orElse("").strip();
             }
             out.add(new PlannedTask(key, repo, cut(title, 70), cut(body, 6000), crit.subList(0, Math.min(20, crit.size())),
-                    seen.contains(after) ? after : ""));
+                    after, provides, needs));
             seen.add(key);
             i++;
         }
@@ -231,6 +267,159 @@ public final class BriefParsing {
             manual.add(cut(c, 300));
         }
         return new Plan(null, out, manual.subList(0, Math.min(20, manual.size())));
+    }
+
+    private static String norm(String item) {
+        return item.strip().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * Checks the plan's contracts and adds the {@code after} links the planner left out (H-042). When task B needs
+     * something task A provides, B waits for A, also across repos. Invalid, and thrown as {@link InvalidPlanException}
+     * with every problem named: an {@code after} to an unknown or later task, a need with no provider that is not marked
+     * "main", a need from a later task, a cycle. A task waits for one task only, so several providers must already
+     * wait for each other.
+     */
+    public static Plan validatePlan(Plan plan) {
+        List<PlannedTask> tasks = plan.tasks();
+        Map<String, Integer> index = new java.util.HashMap<>();
+        for (int i = 0; i < tasks.size(); i++) {
+            index.put(tasks.get(i).key(), i);
+        }
+        List<String> errors = new ArrayList<>();
+        Map<String, Set<String>> edges = new java.util.LinkedHashMap<>();
+        Map<String, String> after = new java.util.LinkedHashMap<>();
+        Map<String, Set<String>> providers = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < tasks.size(); i++) {
+            PlannedTask t = tasks.get(i);
+            String name = "task " + t.key() + " (" + t.title() + ")";
+            Set<String> deps = new LinkedHashSet<>();
+            edges.put(t.key(), deps);
+            Set<String> need = new LinkedHashSet<>();
+            providers.put(t.key(), need);
+            after.put(t.key(), t.after());
+            if (!t.after().isEmpty()) {
+                Integer at = index.get(t.after());
+                if (at == null) {
+                    errors.add(name + ": its after link names an unknown task '" + t.after() + "'");
+                } else if (at == i) {
+                    errors.add(name + ": its after link names itself");
+                } else {
+                    deps.add(t.after());
+                    if (at > i) {
+                        errors.add(name + ": its after link names a later task '" + t.after() + "'");
+                    }
+                }
+            }
+            for (Need n : t.needs()) {
+                String from = n.from();
+                if (from.equalsIgnoreCase("main")) {
+                    continue;
+                }
+                String provider = null;
+                if (!from.isEmpty()) {
+                    if (!index.containsKey(from)) {
+                        errors.add(name + ": its need '" + n.item() + "' names an unknown provider '" + from + "'");
+                        continue;
+                    }
+                    provider = from;
+                } else {
+                    for (PlannedTask o : tasks) {
+                        if (o != t && o.provides().stream().anyMatch(p -> norm(p).equals(norm(n.item())))) {
+                            provider = o.key();
+                            break;
+                        }
+                    }
+                    if (provider == null) {
+                        errors.add(name + ": its need '" + n.item() + "' has no provider in the plan and is not marked "
+                                + "as existing on main");
+                        continue;
+                    }
+                }
+                if (provider.equals(t.key())) {
+                    errors.add(name + ": its need '" + n.item() + "' is provided by the task itself");
+                    continue;
+                }
+                deps.add(provider);
+                need.add(provider);
+                if (index.get(provider) > i) {
+                    errors.add(name + ": its need '" + n.item() + "' is provided by a later task '" + provider + "'");
+                }
+            }
+        }
+        for (String key : edges.keySet()) {
+            List<String> path = cycleFrom(key, edges, new ArrayList<>());
+            if (path != null && path.get(0).equals(key)) {
+                errors.add("a cycle: " + String.join(" waits for ", path));
+                break;
+            }
+        }
+        if (errors.isEmpty()) {
+            for (PlannedTask t : tasks) {
+                List<String> ps = new ArrayList<>(providers.get(t.key()));
+                ps.sort(java.util.Comparator.comparing(index::get));
+                for (int k = 0; k < ps.size(); k++) {
+                    if (k > 0 && !chain(ps.get(k), after).contains(ps.get(k - 1))) {
+                        if (after.get(ps.get(k)).isEmpty()) {
+                            after.put(ps.get(k), ps.get(k - 1));
+                        }
+                    }
+                }
+                if (!ps.isEmpty() && !chain(t.key(), after).contains(ps.get(ps.size() - 1))) {
+                    if (after.get(t.key()).isEmpty()) {
+                        after.put(t.key(), ps.get(ps.size() - 1));
+                    } else {
+                        errors.add("task " + t.key() + " (" + t.title() + "): it needs " + ps.get(ps.size() - 1)
+                                + " but waits for " + after.get(t.key()) + " only, and a task waits for one task");
+                    }
+                }
+            }
+            for (PlannedTask t : tasks) {
+                for (String p : providers.get(t.key())) {
+                    if (!chain(t.key(), after).contains(p) && errors.isEmpty()) {
+                        errors.add("task " + t.key() + " (" + t.title() + "): it needs " + p + " but does not wait for it"
+                                + " (a task waits for one task, so its providers must wait for each other)");
+                    }
+                }
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new InvalidPlanException(String.join("; ", errors));
+        }
+        List<PlannedTask> out = new ArrayList<>();
+        for (PlannedTask t : tasks) {
+            out.add(new PlannedTask(t.key(), t.repo(), t.title(), t.text(), t.criteria(), after.get(t.key()), t.provides(),
+                    t.needs()));
+        }
+        return new Plan(plan.question(), out, plan.manual());
+    }
+
+    /** The tasks this one waits for, directly and through the after links. */
+    private static Set<String> chain(String key, Map<String, String> after) {
+        Set<String> out = new LinkedHashSet<>();
+        String a = after.get(key);
+        while (a != null && !a.isEmpty() && out.add(a)) {
+            a = after.get(a);
+        }
+        return out;
+    }
+
+    /** The path of a cycle that starts and ends at the first element, or null. */
+    private static List<String> cycleFrom(String key, Map<String, Set<String>> edges, List<String> path) {
+        if (path.contains(key)) {
+            List<String> c = new ArrayList<>(path.subList(path.indexOf(key), path.size()));
+            c.add(key);
+            return c;
+        }
+        path.add(key);
+        for (String d : edges.getOrDefault(key, Set.of())) {
+            List<String> c = cycleFrom(d, edges, path);
+            if (c != null) {
+                return c;
+            }
+        }
+        path.remove(path.size() - 1);
+        return null;
     }
 
     /** A JSON value as Python's {@code str(x or "")}: null and missing give "". */

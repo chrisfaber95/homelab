@@ -472,6 +472,22 @@ class WorkingSessionsTest {
     }
 
     @Test
+    void everyStateChangeIsToldToTheListenersOnceForTheChatStream() throws Exception {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        work.onChange(() -> seen.add(String.valueOf(work.state().get("state"))));
+        say("wait;first");
+        until("busy", () -> seen.contains("busy"));
+        release();
+        answers(1);
+        until("idle", () -> seen.size() >= 2);
+        unrelease();
+        say("limit:" + Instant.parse("2026-12-15T14:30:00Z").getEpochSecond());
+        answers(2);
+        until("paused", () -> seen.contains("paused"));
+        assertThat(seen).containsExactly("busy", "idle", "busy", "paused");
+    }
+
+    @Test
     void theResumeCallGoesOnAfterThePause() throws Exception {
         say("limit:" + Instant.parse("2026-12-15T14:30:00Z").getEpochSecond());
         answers(1);

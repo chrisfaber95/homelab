@@ -193,7 +193,8 @@ Contract kitt relies on:
 - After that, `update` events push each change as it happens, each in the shape of one item of the matching route:
   a Home item whose state changed (an entry of `items`, including a light switched in Home Assistant's own page); a new
   chat message (one entry of `entries`, including one written in Discord; its `id` is the SSE `id`); a new log line
-  (`{log, line}`, the line as a string in the format of `lines`). If something changes that is not one item (Home
+  (`{log, line}`, the line as a string in the format of `lines`). The chat stream also carries the working session's run state (H-041): `working:
+  {state, busy, paused, resets_at}` in its `snapshot` and an `update {working}` whenever it changes (`docs/kitt-work.md`). If something changes that is not one item (Home
   Assistant unreachable or back, kitt's home switch, an item ticked or unticked) Home's stream sends a new `snapshot`
   instead: a client replaces everything it has when it gets one.
 - A comment line (`: keep-alive`) is sent every 10 seconds (`push.keep-alive-seconds`, never more than 20), so a stream

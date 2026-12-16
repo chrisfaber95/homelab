@@ -561,8 +561,40 @@ public class KittDoor {
 
     private volatile WorkingSessions work;
 
+    /** Where {@link #working} reads the session state: the working sessions once attached (tests set their own). */
+    private volatile java.util.function.Supplier<Map<String, Object>> workState;
+
+    void workState(java.util.function.Supplier<Map<String, Object>> source) {
+        this.workState = source;
+    }
+
     public void attachWork(WorkingSessions w) {
         this.work = w;
+        this.workState = w::state;
+        w.onChange(() -> {
+            KittStreams k = streams;
+            if (k != null) {
+                k.workChanged();  // kitt's chat stream pushes the new state (H-041); no client polls GET /api/work
+            }
+        });
+    }
+
+    /**
+     * The run state as the chat stream carries it (H-041), {@code working}: {@code {state: none|idle|busy|paused, busy,
+     * paused, resets_at}}; null when working sessions are not wired.
+     */
+    Map<String, Object> working() {
+        java.util.function.Supplier<Map<String, Object>> source = workState;
+        if (source == null) {
+            return null;
+        }
+        Map<String, Object> st = source.get();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("state", st.get("state"));
+        out.put("busy", "busy".equals(st.get("state")));
+        out.put("paused", "paused".equals(st.get("state")));
+        out.put("resets_at", st.get("resets_at"));
+        return out;
     }
 
     /** {@code GET /api/work}: the state of the current conversation's session: none, idle, busy or paused (and when the limit lifts). */

@@ -161,6 +161,52 @@ class KittStreamsTest {
     }
 
     @Test
+    void chatCarriesTheWorkingSessionsStateInTheSnapshotAndPushesEachChange() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> state = new java.util.concurrent.atomic.AtomicReference<>("idle");
+        f.kitt.workState(() -> {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("state", state.get());
+            m.put("resets_at", state.get().equals("paused") ? "14:30 UTC" : null);
+            return m;
+        });
+        Capture c = open("/api/chat/stream", Map.of());
+        assertThat(c.events()).hasSize(1);
+        assertThat(c.events().get(0)).startsWith("event: snapshot\n")
+                .contains("\"working\":{\"state\":\"idle\",\"busy\":false,\"paused\":false,\"resets_at\":null}");
+
+        state.set("busy");
+        streams.workChanged();
+        streams.drain();
+        assertThat(c.events()).hasSize(2);
+        assertThat(c.events().get(1)).startsWith("event: update\n").contains("\"working\":{\"state\":\"busy\",\"busy\":true");
+
+        streams.workChanged();
+        f.store.append("box", "kitt", "notification", "Bash: ls", null, "progress");
+        bus.publish(ChangeBus.Kind.ENTRY, 1);
+        streams.drain();
+        assertThat(c.events()).as("the progress line, and no update for a state that did not change").hasSize(3);
+        assertThat(c.events().get(2)).contains("\"progress\":true").doesNotContain("working");
+
+        state.set("paused");
+        streams.workChanged();
+        streams.drain();
+        assertThat(c.events().get(3)).contains("\"paused\":true", "\"busy\":false", "\"resets_at\":\"14:30 UTC\"");
+
+        Capture again = open("/api/chat/stream", Map.of());
+        assertThat(again.events().get(0)).as("a reconnect gets the state again").startsWith("event: snapshot\n")
+                .contains("\"state\":\"paused\"");
+    }
+
+    @Test
+    void chatHasNoWorkingStateWhenNoWorkingSessionIsWired() throws Exception {
+        Capture c = open("/api/chat/stream", Map.of());
+        assertThat(c.events().get(0)).doesNotContain("working");
+        streams.workChanged();
+        streams.drain();
+        assertThat(c.events()).hasSize(1);
+    }
+
+    @Test
     void logsStartWithTheRecentLinesThenDeliverTheNewOnes() throws Exception {
         long tid = f.tasks.newTask("homelab", "do it", null);
         f.tasks.update(tid, TaskStore.fields("status", "running", "started", f.tasks.now()));

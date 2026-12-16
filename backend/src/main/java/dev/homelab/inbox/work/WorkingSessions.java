@@ -120,6 +120,7 @@ public final class WorkingSessions {
     private final AtomicInteger requests = new AtomicInteger();
     private volatile BiConsumer<String, String> answered = (tab, text) -> { };
     private volatile long stopWaitMillis = 3000;
+    private final java.util.List<Runnable> changed = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public WorkingSessions(WorkLauncher launcher, ConversationSessions sessions, RunRecords runs, ConversationNotes notes,
                            Executor background) {
@@ -135,6 +136,28 @@ public final class WorkingSessions {
     /** Told with (tab, answer) for every real answer, to speak it in the tab it was asked in (H-037). */
     public void onAnswer(BiConsumer<String, String> hook) {
         this.answered = hook;
+    }
+
+    /**
+     * Told whenever a session's state (idle, busy, paused) changes, so kitt's chat stream can push it (H-041). The hook
+     * must be quick and must not call back into this class while it runs: it is called with the session's lock held.
+     */
+    public void onChange(Runnable hook) {
+        changed.add(hook);
+    }
+
+    private void set(Work w, State s) {
+        if (w.state == s) {
+            return;
+        }
+        w.state = s;
+        for (Runnable r : changed) {
+            try {
+                r.run();
+            } catch (RuntimeException e) {
+                LOG.warn("kitt work {}: a state listener failed: {}", w.conv, e.toString());
+            }
+        }
     }
 
     /** Tests: how long the exit of a process waits for H-040's Stop to mark its record (default 3 s). */
@@ -291,7 +314,7 @@ public final class WorkingSessions {
                 w.lastPrompt = prompt;
                 w.lastPrompter = prompter;
                 if (w.state != State.BUSY) {
-                    w.state = State.BUSY;
+                    set(w, State.BUSY);
                     started = runs.start(s.session(), "lookup", act ? "act" : "read", String.valueOf(s.conversation()), 0);
                     w.run = started;
                 }
@@ -419,7 +442,7 @@ public final class WorkingSessions {
             w.outstanding = Math.max(0, w.outstanding - 1);
             boolean limit = w.limitSeen != null || error && LIMIT.matcher(text).find();
             if (limit) {
-                w.state = State.PAUSED;
+                set(w, State.PAUSED);
                 w.outstanding = 0;
                 w.resets = resetTime(ev, text, w.limitSeen);
                 w.limitSeen = null;
@@ -446,7 +469,7 @@ public final class WorkingSessions {
             }
             if (!retry && w.outstanding == 0) {
                 if (w.state != State.PAUSED) {
-                    w.state = State.IDLE;
+                    set(w, State.IDLE);
                 }
                 finish = w.run;
                 w.run = null;
@@ -484,7 +507,7 @@ public final class WorkingSessions {
             act = w.act;
             w.retried = true;
             w.outstanding = 0;
-            w.state = State.IDLE;
+            set(w, State.IDLE);
             old = w.run;
             w.run = null;
             w.gen++;
@@ -515,7 +538,7 @@ public final class WorkingSessions {
             run = w.run;
             if (w.ending || was != State.BUSY) {
                 if (was == State.BUSY) {
-                    w.state = State.IDLE;
+                    set(w, State.IDLE);
                 }
                 return;
             }
@@ -525,7 +548,7 @@ public final class WorkingSessions {
             if (gen != w.gen) {
                 return;
             }
-            w.state = State.IDLE;
+            set(w, State.IDLE);
             w.outstanding = 0;
             w.run = null;
         }
@@ -622,7 +645,7 @@ public final class WorkingSessions {
             w.proc = null;
             run = w.run;
             w.run = null;
-            w.state = State.IDLE;
+            set(w, State.IDLE);
             w.queue.clear();
         }
         if (run != null) {

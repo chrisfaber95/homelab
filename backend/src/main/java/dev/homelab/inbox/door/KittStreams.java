@@ -89,6 +89,8 @@ public class KittStreams {
         long next;
         /** The kitt tab that opened it ({@code ?tab=}, H-037): typed answers are spoken in that tab only. */
         String tab;
+        /** The run state last sent as {@code working} (H-041), as JSON: an update goes out only when it changed. */
+        String working;
 
         ChatSub(Out out) {
             super("chat", out);
@@ -362,6 +364,11 @@ public class KittStreams {
         try {
             if (s instanceof ChatSub chat) {
                 Result r = door.readConversation(chat.next);
+                Map<String, Object> w = door.working();
+                if (w != null && r.status() == 200) {
+                    r.body().put("working", w);  // the working session's state (H-041); a reconnect gets it again here
+                    chat.working = json.writeValueAsString(w);
+                }
                 event(chat, "snapshot", null, r.body());
                 if (r.get("cursor") instanceof Number n) {
                     chat.next = n.longValue();
@@ -506,8 +513,37 @@ public class KittStreams {
                     s.next = id;
                 }
                 if (entries.size() < RECENT) {
-                    return;
+                    break;
                 }
+            }
+        } catch (RuntimeException e) {
+            fail(s, e);
+            return;
+        }
+        deliverWorking(s);  // an entry often comes with a new state ("Paused ...", the answer): check it, in order
+    }
+
+    /** The working session's state changed (H-041): every open chat stream gets {@code update {working}}. */
+    public void workChanged() {
+        for (Sub s : subs) {
+            if (s instanceof ChatSub chat) {
+                sender.execute(() -> deliverWorking(chat));
+            }
+        }
+    }
+
+    private void deliverWorking(ChatSub s) {
+        if (s.closed.get() || !s.ready || door.need("read") != null) {
+            return;
+        }
+        try {
+            Map<String, Object> w = door.working();
+            if (w == null) {
+                return;
+            }
+            String now = json.writeValueAsString(w);
+            if (!now.equals(s.working) && event(s, "update", null, Map.of("working", w))) {
+                s.working = now;
             }
         } catch (RuntimeException e) {
             fail(s, e);

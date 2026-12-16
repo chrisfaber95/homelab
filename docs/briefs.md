@@ -87,6 +87,22 @@ kit is in the repo and a new build doesn't add it twice.
   predecessor fails, stops at a limit, is refused or cancelled, or its PR is closed, the task stays queued and doesn't
   start until the predecessor is retried and its PR merged, you merge that PR anyway, or you mark the predecessor as
   fine (`docs/inbox.md`). The scheduler checks this itself (`Scheduler.waitsForPredecessor`).
+  `SchedulerTest.aBriefTaskAlsoWaitsForTheMergeOfItsPredecessorsPr` covers it: an open PR keeps the task queued, the
+  merge starts it.
+- **Provides and needs (H-042)**: besides `after`, each planned task lists what it `provides` and what it `needs`. An
+  item is an HTTP route with its method (`GET /api/x`), an SSE event (`sse: name`), a CLI command (`cli: ...`), a
+  shared file (`file: path`) or a config key (`config: key`). A need is `{"item": ..., "from": ...}`, where `from` is
+  `main` (it exists on main already) or the id of the task of the plan that provides it; without `from`, the inbox
+  looks for a task that provides the same item.
+- **Automatic `after` links**: `BriefParsing.validatePlan` checks every plan before a task is made. When task B needs
+  something task A provides, B gets an `after` link to A even if the planner left it out, also when A and B are in
+  different repos (A in homelab, B in kitt). A task waits for one task, so a task with several providers needs those
+  providers to wait for each other (the validation chains them where they have no link yet).
+- **Invalid plans, retry once, then fail**: these are errors, not things to drop: an `after` link to an unknown or a
+  later task, a need with no provider in the plan that is not marked `main`, a need from a later task, and a cycle
+  (A waits for B, B waits for A). The planner then runs once more with the error added to its prompt. If the second
+  plan is invalid too, the build ends as failed and its note, shown on the build page, names the task and the link
+  or need. The build page shows nothing else of provides, needs or the chain.
 
 ## 3. Review
 

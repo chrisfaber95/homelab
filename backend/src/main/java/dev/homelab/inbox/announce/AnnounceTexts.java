@@ -19,11 +19,12 @@ import java.util.Set;
 public final class AnnounceTexts {
 
     /** Kinds that are good news and may get a remark. Everything else is stated plainly. */
-    static final Set<EventKind> GOOD = Set.of(EventKind.PR_MERGED, EventKind.TASK_DONE, EventKind.DEPLOY_OK, EventKind.HEALTH_GREEN);
+    static final Set<EventKind> GOOD = Set.of(EventKind.PR_MERGED, EventKind.TASK_DONE, EventKind.DEPLOY_OK, EventKind.HEALTH_GREEN,
+            EventKind.CI_GREEN);
     /** Failures first, then what waits, then good news. */
     private static final List<EventKind> ORDER = List.of(EventKind.HEALTH_RED, EventKind.DEPLOY_FAILED, EventKind.TASK_FAILED,
-            EventKind.JOB_FAILED, EventKind.BRIEF_WAITING, EventKind.HEALTH_GREEN, EventKind.DEPLOY_OK, EventKind.TASK_DONE,
-            EventKind.PR_MERGED);
+            EventKind.CI_RED, EventKind.JOB_FAILED, EventKind.BRIEF_WAITING, EventKind.HEALTH_GREEN, EventKind.DEPLOY_OK, EventKind.TASK_DONE,
+            EventKind.CI_GREEN, EventKind.PR_OPENED, EventKind.PR_MERGED);
 
     /** One offer: {@code id} is {@code <action>:<event id>}; the actions are retry, open_it and revert_pr. */
     public record Offer(String id, String action, String event, String label) {
@@ -124,7 +125,33 @@ public final class AnnounceTexts {
             case BRIEF_WAITING -> nl ? first(s(e, "brief"), "Een brief") + " wacht op uw goedkeuring."
                     : first(s(e, "brief"), "A brief") + " is waiting for your approval.";
             case JOB_FAILED -> nl ? "De geplande taak " + s(e, "job") + " is mislukt." : "The scheduled job " + s(e, "job") + " failed.";
+            case PR_OPENED -> nl ? "Pull request geopend in " + pr(e) + ": " + s(e, "title") + "."
+                    : "Pull request opened in " + pr(e) + ": " + s(e, "title") + ".";
+            case CI_GREEN -> nl ? "CI is groen op " + pr(e) + "." : "CI is green on " + pr(e) + ".";
+            case CI_RED -> nl ? "CI is rood op " + pr(e) + "." : "CI is red on " + pr(e) + ".";
         };
+    }
+
+    /** {@code repo#number} of a PR event. */
+    private static String pr(BoxEvent e) {
+        return s(e, "repo") + "#" + s(e, "number");
+    }
+
+    /**
+     * The line that goes into the conversation a piece of work came from (H-041): the event in one plain sentence, a
+     * finished or failed task with its outcome, without the dry remark and without an offer (it is a result, not news).
+     */
+    public static String line(BoxEvent e, String lang) {
+        boolean nl = lang.equals("nl");
+        String text = one(e, nl);
+        if (e.kind() == EventKind.TASK_DONE || e.kind() == EventKind.TASK_FAILED) {
+            String outcome = first(s(e, "summary"), s(e, "note"));
+            if (!outcome.isEmpty()) {
+                text = text + " " + outcome;
+            }
+            text = (nl ? "Taak #" : "Task #") + s(e, "task") + ": " + text;
+        }
+        return text;
     }
 
     private static String failing(BoxEvent e) {
@@ -142,6 +169,9 @@ public final class AnnounceTexts {
             case DEPLOY_FAILED -> nl ? n + " deploys zijn mislukt." : n + " deploys failed.";
             case BRIEF_WAITING -> nl ? n + " briefs wachten op uw goedkeuring." : n + " briefs are waiting for your approval.";
             case JOB_FAILED -> nl ? n + " geplande taken zijn mislukt." : n + " scheduled jobs failed.";
+            case PR_OPENED -> nl ? n + " pull requests geopend." : n + " pull requests opened.";
+            case CI_GREEN -> nl ? "CI is groen op " + n + " pull requests." : "CI is green on " + n + " pull requests.";
+            case CI_RED -> nl ? "CI is rood op " + n + " pull requests." : "CI is red on " + n + " pull requests.";
             default -> one(list.get(list.size() - 1), nl);  // one red or green state at a time
         };
     }
@@ -150,6 +180,7 @@ public final class AnnounceTexts {
         return switch (k) {
             case PR_MERGED -> nl ? "Weer een voor de boeken." : "Another one for the ledger.";
             case TASK_DONE -> nl ? "Opvallend zonder drama." : "Remarkably without incident.";
+            case CI_GREEN -> nl ? "Groen, zoals voorspeld." : "Green, as foretold.";
             case DEPLOY_OK -> nl ? "De box is tevreden, op zijn eigen bescheiden manier." : "The box is, as ever, mildly pleased with itself.";
             case HEALTH_GREEN -> nl ? "Rustig, zoals het hoort." : "Quietly, as it should be.";
             default -> null;
@@ -233,6 +264,9 @@ public final class AnnounceTexts {
             case BRIEF_WAITING -> nl ? (one ? "een brief wacht op uw goedkeuring" : c + " briefs wachten op uw goedkeuring")
                     : (one ? "one brief is waiting for your approval" : c + " briefs are waiting for your approval");
             case JOB_FAILED -> nl ? (one ? "een geplande taak mislukt" : c + " geplande taken mislukt") : (one ? "one scheduled job failed" : c + " scheduled jobs failed");
+            case PR_OPENED -> nl ? (one ? "een PR geopend" : c + " PR's geopend") : (one ? "one pull request opened" : c + " pull requests opened");
+            case CI_GREEN -> nl ? (one ? "CI groen" : "CI groen op " + c + " PR's") : (one ? "CI green" : "CI green on " + c + " pull requests");
+            case CI_RED -> nl ? (one ? "CI rood" : "CI rood op " + c + " PR's") : (one ? "CI red" : "CI red on " + c + " pull requests");
         };
     }
 

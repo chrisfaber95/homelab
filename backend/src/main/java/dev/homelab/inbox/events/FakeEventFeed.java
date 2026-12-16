@@ -58,6 +58,16 @@ public class FakeEventFeed {
                 p.put("brief", "H-000");
                 p.put("title", "Example brief");
             }
+            case PR_OPENED, CI_GREEN, CI_RED -> {
+                p.put("repo", "chrisfaber95/example");
+                p.put("number", 1);
+                p.put("title", "Example change");
+                p.put("url", "https://github.com/chrisfaber95/example/pull/1");
+                p.put("task", 0);
+                if (kind != EventKind.PR_OPENED) {
+                    p.put("sha", "0000000000000000000000000000000000000000");
+                }
+            }
             case JOB_FAILED -> {
                 p.put("run", 0);
                 p.put("job", "example");

@@ -68,8 +68,8 @@ and a fake clock) and `WorkRoutingTest`. Only with `core.effects=live`; in shado
   - Tests: `WorkGateTest`, `DelegationPromptTest`.
 
 ## Not in this task
-Result posts, the kitt frontend for the confirmation, and Discord through the session belong to the
-other H-041 tasks. Discord's questions stay a one-off `homelab-kitt-assist` run (`ClaudeVoiceAnswerer.answerOneOff`), which
+The kitt frontend for the confirmation and Discord through the session belong to the other H-041 tasks (result posts are
+described in `docs/announcer.md`, "Results of work kitt started"). Discord's questions stay a one-off `homelab-kitt-assist` run (`ClaudeVoiceAnswerer.answerOneOff`), which
 gets the whole conversation in a throwaway session while a working process is open, so the two never share a session.
 H-040's Continue still starts a one-off run.
 

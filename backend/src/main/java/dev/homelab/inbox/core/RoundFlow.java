@@ -51,6 +51,17 @@ public class RoundFlow {
         this.pageBase = pageBase;
     }
 
+    /** The rule a task gets when it waits for another task (H-042); a task that waits for none doesn't get it. */
+    static final String READ_MAIN_FIRST = "Before you start, read the code the earlier tasks merged on main. Where main "
+            + "differs from the brief, follow main and say so in the PR description.";
+
+    /** The first prompt of a task: its text, plus the read-main-first rule when it has an {@code after} link. */
+    static String taskPrompt(Task t) {
+        Long after = t.longOrNull("after_task");
+        String prompt = "Task for the repo " + t.repo() + ":\n\n" + t.str("text");
+        return after == null || after == 0 ? prompt : prompt + "\n\n" + READ_MAIN_FIRST;
+    }
+
     public void run(long taskId) {
         Task t = store.get(taskId).orElseThrow();
         Map<String, String> list = repos.list();
@@ -86,7 +97,7 @@ public class RoundFlow {
             }
             String prompt;
             if (first) {
-                prompt = "Task for the repo " + t.repo() + ":\n\n" + t.str("text");
+                prompt = taskPrompt(t);
             } else {
                 prompt = t.str("pending_input");
                 String extra = catchUp.catchUp(t);
@@ -99,7 +110,7 @@ public class RoundFlow {
                 // No transcript to resume: an earlier round was cut off before Claude made its session (a restart of
                 // the inbox, inbox 235). Resuming it would end at once with 0 turns, so start it afresh.
                 mode = "new";
-                prompt = "Task for the repo " + t.repo() + ":\n\n" + t.str("text") + "\n\n"
+                prompt = taskPrompt(t) + "\n\n"
                         + "(An earlier round of this task never got going, so this is a fresh session.)\n\n"
                         + (prompt == null ? "" : prompt);
             }

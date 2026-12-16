@@ -103,6 +103,10 @@ kit is in the repo and a new build doesn't add it twice.
   (A waits for B, B waits for A). The planner then runs once more with the error added to its prompt. If the second
   plan is invalid too, the build ends as failed and its note, shown on the build page, names the task and the link
   or need. The build page shows nothing else of provides, needs or the chain.
+- **Chained tasks read main first**: a task with an `after` link gets one more rule in its prompt (`RoundFlow.READ_MAIN_FIRST`):
+  read the code the earlier tasks merged on main before you start; where main differs from the brief, follow main and
+  say so in the PR description. A task without `after` doesn't get it. Only the rule is added: not the earlier task's
+  PR link, contract or diff. `RoundFlowPromptTest` covers both cases.
 
 ## 3. Review
 

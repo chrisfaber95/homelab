@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Which messages reach a working session (H-041): a status question keeps the quick Haiku answer and starts no process; a
- * lookup goes into the session; a message while the session is busy skips the quick answer; Discord stays a one-off run.
+ * lookup goes into the session; a message while the session is busy skips the quick answer; Discord's messages go into the session too but wait behind a busy run.
  * The launcher is in memory: no process is started.
  */
 class WorkRoutingTest {
@@ -119,10 +119,41 @@ class WorkRoutingTest {
     }
 
     @Test
-    void discordStaysAOneOffRunAndNeverStartsASessionProcess() {
-        String a = answerer.answerOneOff("restart the thing", () -> { });
-        assertThat(a).isEqualTo("one-off answer");
-        assertThat(procs).isEmpty();
+    void discordGoesIntoTheWorkingSessionAndTheAnswerIsStoredLater() {
+        String a = answerer.answerDiscord("restart the thing", () -> { });
+        assertThat(a).isEqualTo(WorkingSessions.HANDED);
+        assertThat(procs).hasSize(1);
+        assertThat(oneOff).isEmpty();
+    }
+
+    @Test
+    void aDiscordMessageWhileTheSessionIsBusyIsQueuedAndNotWrittenIntoTheRun() {
+        answerer.answer("do the long job", () -> { }, false);
+        quickPrompts.clear();
+        String a = answerer.answerDiscord("also look at the logs", () -> { });
+        assertThat(a).isEqualTo(WorkingSessions.QUEUED);
+        assertThat(quickPrompts).isEmpty();
+        assertThat(procs).hasSize(1);
+        assertThat(procs.get(0).written).as("only the first message is in the run").hasSize(1);
+    }
+
+    @Test
+    void theAskActionTellsDiscordTheMessageIsHandedOrQueuedAndStoresNothingItself() {
+        f.chat.attachAnswerer((q, lookingUp) -> answerer.answerDiscord(q, lookingUp));
+        var first = f.chat.ask("discord", "restart the thing");
+        assertThat(first.get("answered")).isEqualTo(true);
+        assertThat(first.get("handed")).isEqualTo(true);
+        assertThat(first.get("queued")).isEqualTo(false);
+        assertThat(first.get("answer")).isNull();
+        var second = f.chat.ask("discord", "and the logs");
+        assertThat(second.get("queued")).isEqualTo(true);
+        assertThat(f.store.read(0, 100)).noneMatch(e -> "answer".equals(e.get("kind")));
+    }
+
+    @Test
+    void discordHasNoInterruptAction() {
+        assertThat(f.chat.getClass().getMethods()).noneMatch(m -> m.getName().toLowerCase().contains("interrupt"));
+        assertThat(f.chatDoor.action("discord", "POST", "{\"action\":\"interrupt\"}".getBytes()).status()).isEqualTo(400);
     }
 
     @Test

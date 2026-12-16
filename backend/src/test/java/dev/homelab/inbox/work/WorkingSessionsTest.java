@@ -171,6 +171,17 @@ class WorkingSessionsTest {
         return work.send(text, "tab-1", true, s -> text);
     }
 
+    /** A message from Discord: it never goes into a busy run, it waits and goes in after it. */
+    WorkingSessions.Sent sayFromDiscord(String text) {
+        chat.add("chris", "discord", "question", text, null);
+        return work.sendQueued(true, s -> text);
+    }
+
+    List<?> toldToSession() throws IOException {
+        String session = (String) starts().get(0).get("session");
+        return new tools.jackson.databind.json.JsonMapper().readValue(Files.readString(state.resolve("ctx-" + session + ".json")), List.class);
+    }
+
     void release() throws IOException {
         Files.createDirectories(state);
         Files.writeString(state.resolve("release"), "go");
@@ -297,6 +308,57 @@ class WorkingSessionsTest {
         assertThat(starts()).hasSize(1);
         assertThat(pidIn(chat.answers().get(0))).isEqualTo(pidIn(chat.answers().get(1)));
         assertThat(chat.entries.stream().filter(e -> "question".equals(e.get("kind"))).count()).as("it is in the chat at once").isEqualTo(2);
+    }
+
+    @Test
+    void aDiscordMessageWhileABusyRunWaitsAndIsAnsweredAfterThatRunByTheSameProcess() throws Exception {
+        say("tool:Bash:sleep 5;wait;one");
+        until("busy", () -> work.engaged());
+        WorkingSessions.Sent sent = sayFromDiscord("two");
+        assertThat(sent.queued()).isTrue();
+        Thread.sleep(300);
+        assertThat(toldToSession()).as("not injected into the busy run").hasSize(1);
+        assertThat(chat.answers()).isEmpty();
+        release();
+        answers(2);
+        assertThat(toldToSession()).hasSize(2);
+        assertThat(chat.answers().get(0)).endsWith("one");
+        assertThat(chat.answers().get(1)).endsWith("two");
+        assertThat(starts()).hasSize(1);
+        assertThat(pidIn(chat.answers().get(0))).isEqualTo(pidIn(chat.answers().get(1)));
+    }
+
+    @Test
+    void severalDiscordMessagesWhileBusyAreAnsweredOneRunEachInOrder() throws Exception {
+        say("wait;one");
+        until("busy", () -> work.engaged());
+        sayFromDiscord("two");
+        sayFromDiscord("three");
+        release();
+        answers(3);
+        assertThat(chat.answers().stream().map(a -> a.substring(a.lastIndexOf(' ') + 1)).toList()).containsExactly("one", "two", "three");
+    }
+
+    @Test
+    void aDiscordMessageOnAnIdleSessionGoesInAtOnceAndGetsOnlyTheFinalAnswerNotTheSteps() throws Exception {
+        WorkingSessions.Sent sent = sayFromDiscord("tool:Bash:ls;tool:Read:/etc/hostname;done");
+        assertThat(sent.handed()).isTrue();
+        assertThat(sent.queued()).isFalse();
+        answers(1);
+        assertThat(chat.progress()).hasSize(2);
+        assertThat(chat.answers()).hasSize(1);
+        // The bot relays entries with ref `progress` nowhere: the answer is the only entry of kind answer.
+        assertThat(chat.entries.stream().filter(e -> "answer".equals(e.get("kind"))).map(e -> e.get("ref"))).containsOnly("work");
+    }
+
+    @Test
+    void aDiscordMessageWhilePausedAtTheUsageLimitIsRefusedWithThePauseSentenceAndDoesNotResume() throws Exception {
+        say("limit:" + (clock.now.getEpochSecond() + 3600));
+        until("paused", () -> "paused".equals(work.state().get("state")));
+        WorkingSessions.Sent sent = sayFromDiscord("anything");
+        assertThat(sent.handed()).isFalse();
+        assertThat(sent.say()).contains("usage limit");
+        assertThat(work.state().get("state")).isEqualTo("paused");
     }
 
     @Test

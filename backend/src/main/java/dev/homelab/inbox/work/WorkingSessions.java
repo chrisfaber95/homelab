@@ -44,19 +44,29 @@ public final class WorkingSessions {
 
     public static final String PROGRESS = "progress";
     public static final String ANSWER_REF = "work";
+    /** Like {@link #HANDED}, but the message waits behind a busy run and goes in after it (Discord). */
+    public static final String QUEUED = "\u0000queued behind the working session";
     /** What {@code ClaudeVoiceAnswerer} returns when the message went into a session: its answer is stored when it comes. */
     public static final String HANDED = "\u0000handed to the working session";
 
     /** What happened to a message: {@code handed} (it is in the process) or {@code say}, a sentence for the chat instead. */
-    public record Sent(boolean handed, String say) {
+    public record Sent(boolean handed, String say, boolean queued) {
         static Sent ok() {
-            return new Sent(true, null);
+            return new Sent(true, null, false);
         }
 
         static Sent said(String s) {
-            return new Sent(false, s);
+            return new Sent(false, s, false);
+        }
+
+        /** Waiting behind the busy run (Discord): it is sent to the session when that run is over, not before. */
+        static Sent waiting() {
+            return new Sent(true, null, true);
         }
     }
+
+    /** A Discord message that came while a run was busy: its prompt is built when its turn comes. */
+    private record Queued(boolean act, Prompter prompter) { }
 
     /** Builds the prompt for the message from the conversation's session (what Claude has not been told yet goes in it). */
     public interface Prompter {
@@ -95,6 +105,7 @@ public final class WorkingSessions {
         String limitSeen;    // a rejected rate-limit event of this turn: its reset time
         String lastPrompt;
         Prompter lastPrompter;
+        final java.util.ArrayDeque<Queued> queue = new java.util.ArrayDeque<>();
         Work(long conv) {
             this.conv = conv;
         }
@@ -191,6 +202,55 @@ public final class WorkingSessions {
             prompt = prompter.prompt(s);
         }
         return deliver(w, s, prompt, tab, act, prompter);
+    }
+
+    /**
+     * A message from Discord (H-041): it never goes into a busy run. While the session is busy it waits in a queue and is
+     * sent, in order, once that run has ended; while paused at the usage limit it is refused with the pause sentence (only
+     * Chris's "go on" in kitt resumes). On an idle session it is sent at once, like {@link #send}.
+     */
+    public Sent sendQueued(boolean act, Prompter prompter) {
+        LookupSession s = sessions.lookupSession();
+        Work w = works.computeIfAbsent(s.conversation(), Work::new);
+        synchronized (w) {
+            if (w.state == State.PAUSED) {
+                return Sent.said(pausedSentence(w));
+            }
+            if (w.state == State.BUSY) {
+                w.queue.add(new Queued(act, prompter));
+                return Sent.waiting();
+            }
+        }
+        return deliver(w, s, prompter.prompt(s), null, act, prompter);
+    }
+
+    /** The run is over: the first Discord message that waited goes in now (the next one after that run, and so on). */
+    private void drainQueue(Work w) {
+        Queued q;
+        synchronized (w) {
+            if (w.state != State.IDLE || w.ending) {
+                return;
+            }
+            q = w.queue.poll();
+        }
+        if (q == null) {
+            return;
+        }
+        background.execute(() -> {
+            try {
+                LookupSession s = sessions.lookupSession();
+                if (s.conversation() != w.conv) {
+                    return;  // the conversation ended meanwhile: the message belongs to one that is closed
+                }
+                Sent sent = deliver(w, s, q.prompter().prompt(s), null, q.act(), q.prompter());
+                if (!sent.handed()) {
+                    say(w, sent.say());
+                }
+            } catch (RuntimeException e) {
+                LOG.error("kitt work {}: a queued Discord message could not be sent", w.conv, e);
+                say(w, "I could not send a queued message to my working session; please send it again.");
+            }
+        });
     }
 
     /** The resume of a paused session (the API): only Chris's call does this, never a timer. False when nothing is paused. */
@@ -407,6 +467,9 @@ public final class WorkingSessions {
                 LOG.error("kitt work {}: the answer could not be spoken", w.conv, e);
             }
         }
+        if (finish != null) {
+            drainQueue(w);
+        }
     }
 
     /** The Claude session could not be resumed (it is gone): the conversation gets a new one and the message is sent again. */
@@ -476,6 +539,7 @@ public final class WorkingSessions {
             say(w, "My working session ended before it answered, so there is no answer. Send your message again and it "
                     + "carries on from where we were.");
         }
+        drainQueue(w);
     }
 
     /** H-040's Stop signals the process first and marks the record after: give it a moment before calling an exit a crash. */
@@ -559,6 +623,7 @@ public final class WorkingSessions {
             run = w.run;
             w.run = null;
             w.state = State.IDLE;
+            w.queue.clear();
         }
         if (run != null) {
             try {

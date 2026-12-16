@@ -137,15 +137,21 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      * says "Looking it up") and the lookup run answers. Null when no answer could be made at all.
      */
     public String answer(String transcript, Runnable lookingUp, boolean spoken) {
-        return answer(transcript, lookingUp, spoken, true);
+        return answer(transcript, lookingUp, spoken, Via.WORK);
     }
 
+    /** Where a lookup goes: a one-off run, the working session, or the working session behind a busy run (Discord). */
+    private enum Via { ONE_OFF, WORK, WORK_QUEUED }
+
     /**
-     * Discord's questions (H-016): the quick answer, and a lookup in a one-off run until Discord goes through the working
-     * session too. {@link WorkingSessions#HANDED} is never returned.
+     * Discord's questions (H-016, H-041): the quick answer, and a lookup in the conversation's working session. Discord has
+     * no interrupt and never goes into a busy run: while the session works, its message waits and is answered after that run
+     * ({@link WorkingSessions#QUEUED}). When it is handed to the session the result is {@link WorkingSessions#HANDED} (or
+     * {@code QUEUED}): the answer is stored in the conversation when it comes and Discord's relay delivers it. Without a
+     * working session (shadow) the lookup is a one-off run.
      */
-    public String answerOneOff(String transcript, Runnable lookingUp) {
-        return answer(transcript, lookingUp, false, false);
+    public String answerDiscord(String transcript, Runnable lookingUp) {
+        return answer(transcript, lookingUp, false, work == null ? Via.ONE_OFF : Via.WORK_QUEUED);
     }
 
     /**
@@ -153,14 +159,14 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
      * {@link WorkingSessions#HANDED}: its answer is stored in the conversation when it comes. A message that arrives while
      * the session is busy or paused skips the quick answer and goes straight into it.
      */
-    private String answer(String transcript, Runnable lookingUp, boolean spoken, boolean viaWork) {
+    private String answer(String transcript, Runnable lookingUp, boolean spoken, Via via) {
         String resumed = answerAsked(transcript);
         if (resumed != null) {
             return resumed;
         }
         WorkingSessions w = work;
-        if (viaWork && w != null && sessions != null && w.engaged()) {
-            return toWork(w, transcript, null, spoken);
+        if (via != Via.ONE_OFF && w != null && sessions != null && w.engaged()) {
+            return toWork(w, transcript, null, spoken, via);
         }
         String notes = notes(transcript);
         String earlier = sessions == null ? "" : transcript(talk(0), transcript);
@@ -186,7 +192,7 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
         IntentRouter.Decision d = router.decide(transcript, text);
         return switch (d.route()) {
             case QUICK -> text;
-            case LOOKUP -> lookUp(id, transcript, notes, lookingUp, spoken, viaWork);
+            case LOOKUP -> lookUp(id, transcript, notes, lookingUp, spoken, via);
             case IDEA -> idea(transcript, lookingUp, spoken, notes);
         };
     }
@@ -377,18 +383,18 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     }
 
     private String lookUp(long id, String transcript, String notes, Runnable lookingUp, boolean spoken) {
-        return lookUp(id, transcript, notes, lookingUp, spoken, false);
+        return lookUp(id, transcript, notes, lookingUp, spoken, Via.ONE_OFF);
     }
 
-    private String lookUp(long id, String transcript, String notes, Runnable lookingUp, boolean spoken, boolean viaWork) {
+    private String lookUp(long id, String transcript, String notes, Runnable lookingUp, boolean spoken, Via via) {
         try {
             lookingUp.run();
         } catch (RuntimeException e) {
             LOG.warn("kitt lookup {}: the progress note failed: {}", id, e.toString());
         }
         WorkingSessions w = work;
-        if (viaWork && w != null && sessions != null) {
-            return toWork(w, transcript, notes, spoken);
+        if (via != Via.ONE_OFF && w != null && sessions != null) {
+            return toWork(w, transcript, notes, spoken, via);
         }
         boolean act = mayAct.getAsBoolean();
         RouteAnswer r;
@@ -441,11 +447,11 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     }
 
     /** The message goes into the working session: {@link WorkingSessions#HANDED}, or the sentence that says why not (paused). */
-    private String toWork(WorkingSessions w, String transcript, String notes, boolean spoken) {
+    private String toWork(WorkingSessions w, String transcript, String notes, boolean spoken, Via via) {
         boolean act = mayAct.getAsBoolean();
-        WorkingSessions.Sent sent = w.send(transcript, null, act,
-                s -> assistPrompt(transcript, notes != null ? notes : notes(transcript), spoken, act, s));
-        return sent.handed() ? WorkingSessions.HANDED : sent.say();
+        WorkingSessions.Prompter prompter = s -> assistPrompt(transcript, notes != null ? notes : notes(transcript), spoken, act, s);
+        WorkingSessions.Sent sent = via == Via.WORK_QUEUED ? w.sendQueued(act, prompter) : w.send(transcript, null, act, prompter);
+        return !sent.handed() ? sent.say() : sent.queued() ? WorkingSessions.QUEUED : WorkingSessions.HANDED;
     }
 
     /**

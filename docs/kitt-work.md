@@ -39,6 +39,7 @@ and a fake clock) and `WorkRoutingTest`. Only with `core.effects=live`; in shado
 |---|---|
 | `POST /api/work/message` `{text, tab?}` | Same as `POST /api/conversation` with `kind: question`: stores the message and answers in the background; into the session when it is busy or paused. Returns `{entry}`. |
 | `GET /api/work` | `{state: none\|idle\|busy\|paused, conversation, pid, session, resets_at}` (capability `read`) |
+| `GET /api/chat/stream` | The run state is pushed here too, so kitt never polls `GET /api/work`: the `snapshot` has `working: {state, busy, paused, resets_at}` and every change sends `update {working}` (`WorkingSessions.onChange`, `KittStreams.workChanged`). No `working` key: working sessions are not wired. |
 | `POST /api/work/interrupt` | 200 `{interrupted: true}`; 409 when nothing is busy (capability `ask`) |
 | `POST /api/work/resume` `{tab?}` | 200 `{resumed: true}` after a pause; 409 when nothing is paused (capability `ask`) |
 

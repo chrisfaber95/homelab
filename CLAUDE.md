@@ -189,6 +189,9 @@ grant authorization the user has not given; ask first.
 - `working-session` (skill, written for H-041): one long-lived claude process per conversation, messages and interrupt mid-run, one masked progress line per tool call, no time limit, usage-limit pause, the "Kitt may run work" switch and the merge tap.
 - `result-followups` (skill, written for H-041): posting task, PR and CI results back into the conversation once, Discord results only, speaking under H-035's rules.
 
+Added for brief H-042 (tasks wait for what they need):
+- `task-contracts` (skill, written for H-042): provides/needs format of planned tasks, plan validation (automatic `after` links, one retry, then a visible failure), the read-main-first rule for chained tasks, and the reviewer check for calls to things not on main.
+
 ## Architecture review
 
 Delegate design reviews (boundaries, coupling, data ownership, scalability, failure modes,

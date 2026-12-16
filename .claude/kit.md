@@ -1,6 +1,6 @@
 # Build kit
 
-Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-035, H-036, H-037, H-038, H-039, H-040 and H-041. A later setup overwrites an item only if it has the same source.
+Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-035, H-036, H-037, H-038, H-039, H-040, H-041 and H-042. A later setup overwrites an item only if it has the same source.
 
 | Name | Type | Source | Ref | Brief |
 |---|---|---|---|---|
@@ -67,6 +67,7 @@ Items added by the build setup for briefs H-012, H-016, H-017, H-031, H-033, H-0
 | box-sessions | skill | written for H-040 | - | H-040 |
 | working-session | skill | written for H-041 | - | H-041 |
 | result-followups | skill | written for H-041 | - | H-041 |
+| task-contracts | skill | written for H-042 | - | H-042 |
 
 Not copied for H-033 (plugins playwright and devops): `.claude-plugin/plugin.json`, `params.md` and
 `CLAUDE.snippet.md` (its text is in `CLAUDE.md`); from playwright also `.mcp.json`, which would start the Playwright MCP
@@ -76,3 +77,5 @@ server with an unpinned `npx -y @playwright/mcp@latest` and is not an allowed se
 Not copied for H-039 (plugin api): `.claude-plugin/plugin.json` and `params.md`; `CLAUDE.snippet.md`'s text is in `CLAUDE.md`.
 
 Not copied for H-040 (plugin architecture): `.claude-plugin/plugin.json` and `params.md`; `CLAUDE.snippet.md`'s text is in `CLAUDE.md`.
+
+Not copied for H-042 (plugin docs): `.claude-plugin/plugin.json` and `params.md`; `CLAUDE.snippet.md` is summarised in `CLAUDE.md`. In homelab the docs plugin items were already present from the same source and ref and are unchanged.

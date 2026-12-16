@@ -304,6 +304,28 @@ class Approvals(BotTest):
         self.assertIn("The other one is on port 8121.", ctx.texts)
         self.assertEqual([c for c in self.api.calls if c[0] == "ask"], [])
 
+    async def test_a_message_handed_to_the_working_session_is_answered_by_the_relay_not_here(self):
+        self.api.replies["ask_claude"] = (200, {"answered": True, "handed": True, "queued": False})
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "check the PR")
+        self.assertEqual(ctx.sent, [])
+        self.assertEqual([c for c in self.api.calls if c[0] == "ask"], [])
+
+    async def test_a_message_while_a_run_is_busy_says_it_is_queued_and_waits_for_the_answer(self):
+        self.api.replies["ask_claude"] = (200, {"answered": True, "handed": True, "queued": True})
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "and then the logs")
+        self.assertEqual(len(ctx.sent), 1)
+        self.assertIn("queued", ctx.sent[0]["text"])
+        self.assertEqual([c for c in self.api.calls if c[0] == "ask"], [])
+
+    async def test_discord_has_no_interrupt(self):
+        ctx = FakeCtx()
+        await self.bot.on_message(ctx, "!interrupt")
+        self.assertIn("Unknown command", ctx.texts)
+        self.assertNotIn("interrupt", [c[0] for c in self.api.calls])
+        self.assertNotIn("interrupt", core.HELP.lower())
+
     async def test_the_box_answer_stored_for_discord_is_not_relayed_back(self):
         echo = {"client": "discord", "kind": "answer", "ref": "ask"}
         self.assertTrue(self.bot.own_echo(echo))
@@ -627,6 +649,21 @@ class Relay(BotTest):
         (text, _), = self.out
         self.assertIn("The deploy of kitt failed.", text)
         self.assertIn("<https://h/?announcement=a2-2>", text)
+
+    async def test_progress_lines_are_not_posted_but_the_final_answer_and_results_are(self):
+        self.cursor.save(0)
+        step = entry(2, "Bash: gh pr checks 11", kind="notification", client="kitt", ref="progress")
+        marked = dict(entry(3, "Read: README.md", kind="notification", client="kitt"), progress=True)
+        self.srv.data = [entry(1, "Looking.", kind="notification", client="kitt", ref="progress"), step, marked,
+                         entry(4, "The PR is green.", kind="answer", client="kitt", ref="work"),
+                         entry(5, "CI on pixel-quest#11 passed.", kind="notification", client="inbox", ref="result:ci:1")]
+        await self.run_until(lambda: self.cursor.load() == 5)
+        joined = "\n".join(t for t, _ in self.out)
+        self.assertEqual(len(self.out), 2)
+        self.assertIn("The PR is green.", joined)
+        self.assertIn("CI on pixel-quest#11 passed.", joined)
+        self.assertNotIn("Bash:", joined)
+        self.assertNotIn("Read:", joined)
 
     async def test_an_idea_run_result_is_posted_complete_and_split_whatever_the_hour(self):
         # H-038: IdeaDelivery writes the full result as a kitt answer, ref idea:<run>; kitt's announcement filter

@@ -27,6 +27,16 @@ Tests: `tests/test_discord_bot.py` (a fake Discord layer, no network).
 - **A plain message** is first read by the local model for a home command (`message` action, `docs/conversation.md`, "Home commands"): a command is done and the reply says what was done to which items, no search runs, and the reply is a `message` entry that the relay skips. If the local model is unavailable the notice "Home commands are off for now" comes first. Otherwise it **is a question**: answered from the private search (`/v1/ask`) with sources, or "Nothing relevant
   found". Under it is a **Make this a task** button (a task on `auto`). Nothing decides by itself that text is a task. The
   question is also appended to the conversation as a `question` entry.
+- **Through kitt's working session (H-041).** A question that needs a lookup goes into the conversation's working session
+  (`docs/kitt-work.md`), the same `claude` process kitt uses, so there is no 300 s limit. The `ask` action answers
+  `{"answered": true, "handed": true}` at once and the final answer follows as a relayed `answer` entry. Discord gets
+  **only that final answer** (and the task, PR and CI results of `docs/announcer.md`), never the progress lines: each is an
+  entry with ref `progress` (marked `"progress": true` by kitt's door) and the relay skips it. Discord has **no interrupt**
+  (no command, no door action; interrupt is kitt's own control). A message that comes **while a run is busy is queued**
+  (`"queued": true`, the bot says so) and sent to the session only after that run has ended, one run per queued message,
+  in order; it is never injected into the busy run. While the session is paused at the usage limit a Discord message is
+  refused with the pause sentence: only "go on" in kitt resumes. A quick answer (status question) is still sent back at once. When the
+  conversation ends (New conversation, 45 quiet minutes) a queued message that has not started is dropped.
 - **Commands** (`!` prefix or slash): `task <repo|auto> <text>`, `status`, `jobs`, `run <job>` (slash: `/runjob`),
   `drafts`, `approve <brief> [without-me]`, `research [quick|deep] <question>` (slash: `/research` with a mode
   choice; quick is the default). It starts one read-only Claude run (counts against the daily cap for Claude jobs); the

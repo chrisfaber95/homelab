@@ -382,7 +382,8 @@ public class ChatActions {
     }
 
     /**
-     * {@code ask}: a question from a client (Discord), answered by Claude as in kitt: the quick answer sees every earlier
+     * {@code ask}: a question from a client (Discord), answered by Claude as in kitt: a lookup goes into the working session (H-041; {@code handed: true}, the answer
+     * follows in the conversation, {@code queued: true} when it waits behind a busy run), the quick answer sees every earlier
      * message of the shared conversation, kitt's included, and a lookup resumes the conversation's Claude session. The
      * answer is stored as the box's answer (ref {@code ask}, so Discord does not relay it back). {@code answered: false}
      * when Claude gave none or "Kitt uses Claude" is off: the client then asks the private search.
@@ -407,6 +408,11 @@ public class ChatActions {
         }
         if (said == null || said.isBlank()) {
             return Result.of(200, "answered", false);
+        }
+        if (said.equals(dev.homelab.inbox.work.WorkingSessions.HANDED) || said.equals(dev.homelab.inbox.work.WorkingSessions.QUEUED)) {
+            // The working session answers later and stores its answer in the conversation; the client's relay delivers it.
+            // Nothing is stored here, and no progress line is relayed (they carry ref `progress`).
+            return Result.of(200, "answered", true, "handed", true, "queued", said.equals(dev.homelab.inbox.work.WorkingSessions.QUEUED));
         }
         notes.note("box", client, "answer", said, null, "ask");
         return Result.of(200, "answered", true, "answer", ConversationStore.scrub(said.strip()));

@@ -176,6 +176,12 @@ class Bot:
             await ctx.send(body["reply"])
         # Claude answers with the whole shared conversation (kitt's messages too); when it gives none the private search does.
         status, body = await self.call(self.api.ask_claude, text)
+        if status == 200 and body.get("answered") and body.get("handed"):
+            # kitt's working session has the message (H-041). Its final answer comes back through the relay below, with
+            # no progress lines; while a run is busy the message waits and is answered after that run. No interrupt here.
+            if body.get("queued"):
+                await ctx.send("Kitt is busy with a run. Your message is queued and answered when that run is done.")
+            return
         if status == 200 and body.get("answered"):
             button = Button("Make this a task", self._hold("mk", text, TASK_BUTTON_TTL))
             return await deliver(ctx, body["answer"], [button], title="Answer")
@@ -318,7 +324,7 @@ class Bot:
     @staticmethod
     def is_progress(e):
         """One tool call of kitt's working session (H-041), ref `progress`: Discord gets the answer and results, not the steps."""
-        return (e.get("ref") or "") == "progress"
+        return bool(e.get("progress")) or (e.get("ref") or "") == "progress"
 
     @staticmethod
     def render(e):

@@ -67,14 +67,17 @@ and a fake clock) and `WorkRoutingTest`. Only with `core.effects=live`; in shado
   - A typed "yes" (or "ja") in kitt confirms the newest pending merge of the current conversation (`WorkGate.typedYes`).
   - Tests: `WorkGateTest`, `DelegationPromptTest`.
 
+## Discord (H-041)
+Discord's questions go through the same session (`ClaudeVoiceAnswerer.answerDiscord`, `ChatActions.ask`): the final answer
+only, no progress lines, no interrupt, and a message while a run is busy waits in `WorkingSessions.sendQueued`'s queue and
+is sent after that run ends (never injected). Details: `docs/discord.md`. Tests: `WorkingSessionsTest` (fake claude),
+`WorkRoutingTest`, `tests/test_discord_bot.py`.
+
 ## Not in this task
-The kitt frontend for the confirmation and Discord through the session belong to the other H-041 tasks (result posts are
-described in `docs/announcer.md`, "Results of work kitt started"). Discord's questions stay a one-off `homelab-kitt-assist` run (`ClaudeVoiceAnswerer.answerOneOff`), which
-gets the whole conversation in a throwaway session while a working process is open, so the two never share a session.
-H-040's Continue still starts a one-off run.
+The kitt frontend for the confirmation belongs to another H-041 task (result posts are
+described in `docs/announcer.md`, "Results of work kitt started"). H-040's Continue still starts a one-off run.
 
 ## What of the `ASSIST_SECONDS` path is removed and what stays
 Removed for kitt's own lookups: the 300 s bound, and the one-`claude -p`-per-message run (kitt's chat, voice and typed
 questions no longer call `LiveClaude.assist`). Stays: `bin/homelab-kitt-assist`, `ASSIST_SECONDS`, `ASSIST_MODEL`, and the
-SIGTERM/`killTree` clean-up, for Discord's one-off lookups, H-040's Continue and shadow mode, until the Discord task moves
-them. `runner/kitt-assist.md` is the system prompt of both.
+SIGTERM/`killTree` clean-up, for H-040's Continue and shadow mode (Discord now uses the working session). `runner/kitt-assist.md` is the system prompt of both.

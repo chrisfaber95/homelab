@@ -83,7 +83,21 @@ public final class BriefParsing {
     public record ReviewRow(String criterion, String verdict, String note) {}
 
     /** {@code outside}: changes the reviewer saw beyond this task's criteria; a note, never a miss. */
-    public record Review(List<ReviewRow> rows, String summary, List<String> outside) {}
+    public record Review(List<ReviewRow> rows, String summary, List<String> outside, List<Call> calls) {
+        public Review(List<ReviewRow> rows, String summary, List<String> outside) {
+            this(rows, summary, outside, List.of());
+        }
+    }
+
+    /** A route, SSE event or command the diff calls without creating it; {@code where} is one of {@link #CALL_WHERE}. */
+    public record Call(String call, String where, String note) {
+        /** Not on main and not provided earlier in the chain: the reviewer gives a miss (H-042). */
+        public boolean missing() {
+            return where.equals("missing");
+        }
+    }
+
+    static final Set<String> CALL_WHERE = Set.of("main", "chain", "missing");
 
     public record FrontMatter(Map<String, Object> meta, String body) {}
 
@@ -477,7 +491,22 @@ public final class BriefParsing {
                 }
             }
         }
-        return new Review(rows, cut(text(data.get("summary")).strip(), 600), outside);
+        List<Call> calls = new ArrayList<>();
+        JsonNode called = data.get("calls");
+        if (called != null && called.isArray()) {
+            for (JsonNode c : called) {
+                if (!c.isObject() || calls.size() >= 30) {
+                    continue;
+                }
+                String where = text(c.get("where")).strip().toLowerCase(Locale.ROOT);
+                String call = cut(text(c.get("call")).strip(), 200);
+                if (!call.isEmpty()) {
+                    // an answer that doesn't say where the call is found is not treated as a miss: we can't tell
+                    calls.add(new Call(call, CALL_WHERE.contains(where) ? where : "main", cut(text(c.get("note")), 300)));
+                }
+            }
+        }
+        return new Review(rows, cut(text(data.get("summary")).strip(), 600), outside, calls);
     }
 
     /** The files of the diff for the reviewer: code, tests and config first, docs last, without lockfiles. */

@@ -951,6 +951,83 @@ class BriefsTest {
         assertThat(fx.comments.get(1)).contains("round 2");
     }
 
+    // ---- H-042: the reviewer rejects calls to things that are not on main and not provided earlier in the chain
+
+    private static final String CALLS_CRITERION = BriefRounds.CALLS_CRITERION;
+
+    private static String reviewWithCalls(String calls) {
+        return "```review\n{\"summary\":\"all fine\",\"criteria\":[" + row("c", "pass") + "],\"calls\":[" + calls + "]}\n```";
+    }
+
+    private static String call(String call, String where) {
+        return "{\"call\":\"" + call + "\",\"where\":\"" + where + "\",\"note\":\"n\"}";
+    }
+
+    /** A task 4 that provides a route, and the PR task 5 that waits for it. */
+    private long chainedPrTask() throws Exception {
+        CoreFixture.insert(db, 4, "homelab", "merged", "brief", BID);
+        store.update(4, TaskStore.fields("text", "api\n\nContract of this task:\nProvides: GET /api/own-setup\nProvides: sse: setup-changed\n\nrest"));
+        return prTask("after_task", "4");
+    }
+
+    @Test
+    void aCallToAMissingRouteThatNoEarlierTaskProvidesIsAMiss() throws Exception {
+        long id = chainedPrTask();
+        fx.changed = List.of("src/a.ts");
+        fx.diffText = "+ fetch('/api/missing-thing')";
+        fx.reviewAnswer = new ClaudeAnswer(true, reviewWithCalls(call("GET /api/missing-thing", "missing")), "");
+        rounds.reviewPr(id, "cache");
+        Task t = task(id);
+        // the usual one automatic round back, with the miss as its reason
+        assertThat(t.status()).isEqualTo("queued");
+        assertThat(t.num("reviews")).isEqualTo(1);
+        assertThat(t.str("pending_input")).contains(CALLS_CRITERION).contains("GET /api/missing-thing");
+        assertThat(fx.comments.get(0)).contains("❌ " + CALLS_CRITERION);
+        // the reviewer was shown the diff and what the chain provides
+        assertThat(fx.prompts.get(0)).contains("fetch('/api/missing-thing')")
+                .contains("- GET /api/own-setup (task #4)").contains("- sse: setup-changed (task #4)");
+        // after the round back the PR comes again: now the user decides
+        store.update(id, TaskStore.fields("status", "pr_open"));
+        rounds.reviewPr(id, "cache");
+        assertThat(task(id).num("review_ok")).isZero();
+        assertThat(task(id).num("reviews")).isEqualTo(1);
+    }
+
+    @Test
+    void aCallToARouteOnMainOrFromAnEarlierTaskIsFine() throws Exception {
+        long id = chainedPrTask();
+        fx.changed = List.of("src/a.ts");
+        fx.diffText = "+ fetch('/api/own-setup'); fetch('/api/overview')";
+        fx.reviewAnswer = new ClaudeAnswer(true, reviewWithCalls(call("GET /api/own-setup", "chain") + ","
+                + call("GET /api/overview", "main")), "");
+        rounds.reviewPr(id, "cache");
+        assertThat(task(id).num("review_ok")).isEqualTo(1);
+        assertThat(task(id).str("review")).startsWith("2 of 2 criteria met");
+        assertThat(fx.comments.get(0)).contains("✅ " + CALLS_CRITERION);
+        assertThat(fx.prompts.get(0)).contains("- GET /api/own-setup (task #4)");
+    }
+
+    @Test
+    void aReviewWithoutCallsHasNoCallsRow() throws Exception {
+        long id = prTask();
+        fx.reviewAnswer = new ClaudeAnswer(true, reviewWithCalls(""), "");
+        rounds.reviewPr(id, "cache");
+        assertThat(task(id).str("review")).startsWith("1 of 1 criteria met");
+    }
+
+    @Test
+    void theContractIsInTheTaskTextAndReadBack() {
+        BriefParsing.PlannedTask a = new BriefParsing.PlannedTask("a", "homelab", "Make the API", "t", List.of("c"), "",
+                List.of("GET /api/x", "cli: tool"), List.of());
+        BriefParsing.PlannedTask b = new BriefParsing.PlannedTask("b", "kitt", "Use it", "t", List.of("c"), "a", List.of(),
+                List.of(new BriefParsing.Need("GET /api/x", "a"), new BriefParsing.Need("GET /api/y", "main")));
+        String block = BriefRounds.contract(List.of(a, b), a);
+        assertThat(BriefRounds.providesOf("text\n\n" + block + "more")).containsExactly("GET /api/x", "cli: tool");
+        assertThat(BriefRounds.contract(List.of(a, b), b))
+                .contains("Needs: GET /api/x [provided by task a (Make the API)]").contains("Needs: GET /api/y [on main]");
+        assertThat(BriefRounds.providesOf("no contract here")).isEmpty();
+    }
+
     /** new: in a build without me a passing product-repo PR is left to the merger (no notification); homelab always waits */
     @Test
     void aBuildWithoutMeMergesProductRepoPrsItself() throws Exception {
@@ -1007,7 +1084,7 @@ class BriefsTest {
         rounds.reviewPr(id, "cache");
         assertThat(fx.diffGroups).containsExactly(List.of("src/a.ts"), List.of("README.md", "docs/x.txt"));
         assertThat(fx.prompts.get(0)).contains("Acceptance criteria of this task:\n- c\n\nThe task as given:\n\ntext 5\n\n"
-                + "The diff of PR #3:\n\n" + "x".repeat(200) + "\n\nLeft out of this diff (lockfiles and generated files): "
+                + "Provided by the tasks this task waits for:\n(none)\n\nThe diff of PR #3:\n\n" + "x".repeat(200) + "\n\nLeft out of this diff (lockfiles and generated files): "
                 + "package-lock.json, web/dist/app.js, tests/fixtures/a.json, go.sum, src/app.min.js");
         Briefs small = new Briefs(store, fx, fx, fx, fx, fx, new Briefs.Settings("o/p", "o", 6, 80, 30, 150, 1), clock);
         BriefRounds cutting = new BriefRounds(store, small, fx, fx, fx, fx, fx, fx, fx, fx, fx, cancellations, BASE);

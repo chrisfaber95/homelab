@@ -106,7 +106,7 @@ if (( WAIT )); then
   if backend_current; then
     record backend-current 1 "$BACKEND_UNIT runs the installed jar"
   else
-    record backend-current 0 "$BACKEND_UNIT started before the installed jar was written: it still runs the old jar (restart postponed?)"
+    record backend-current 0 "$BACKEND_UNIT started before the installed jar was written: it still runs the old jar (restart postponed because a task was running? the voice services themselves are not at fault: run sudo systemctl restart $BACKEND_UNIT once the task queue is idle, then touch /srv/homelab/state/_voice-check-request)"
   fi
 fi
 

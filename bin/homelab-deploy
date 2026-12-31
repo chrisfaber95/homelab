@@ -32,6 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "python"))
 
+from homelab_deploy.health_urls import load_health_urls  # noqa: E402
 from homelab_shared.ci_gate import CiGate  # noqa: E402
 from homelab_shared.github import DEFAULT_API, GitHubApi, GitHubError  # noqa: E402
 
@@ -146,9 +147,22 @@ def sync_clone(name, repo, sha):
 
 # --- CI gate (H-030)
 
+def github():
+    return GitHubApi(CONF["TOKEN_FILE"], CONF.get("GITHUB_API", DEFAULT_API), "homelab-deploy")
+
+
 def api_json(path):
     """GET <GITHUB_API>/<path> with the read-only deploy token; the parsed JSON, or None on a 404."""
-    return GitHubApi(CONF["TOKEN_FILE"], CONF.get("GITHUB_API", DEFAULT_API), "homelab-deploy").get(path)
+    return github().get(path)
+
+
+def rerun_ci(repo, run):
+    """Start a cancelled run again; the reason when GitHub refuses."""
+    try:
+        github().post(f"repos/{repo}/actions/runs/{run}/rerun")
+        return None
+    except GitHubError as e:
+        return str(e)
 
 
 def ci_gate(repo, at=None):
@@ -177,6 +191,23 @@ def notify(title, message):
         return False
 
 
+def handle_cancelled(name, state, gate):
+    """A cancelled run says nothing about the code: start it again once per commit. Refused, or cancelled again: one
+    message, because then the commit waits for a person."""
+    rerun = state.get("rerun") or {}
+    if rerun.get("sha") != gate["sha"]:
+        refused = rerun_ci(state["repo"], gate["run"])
+        rerun = state["rerun"] = {"sha": gate["sha"], "at": now(), "refused": refused}
+        if refused is None:
+            log(name, f"{gate['sha'][:7]}: cancelled CI run {gate['run']} started again")
+            return
+    if state.get("notified_sha") != gate["sha"]:
+        why = f"GitHub refused to start it again ({rerun['refused']})" if rerun["refused"] else "it was started again once"
+        if notify(f"CI not judged: {name}", f"{name} {gate['sha'][:7]} not deployed: {gate['detail']}, and {why}. "
+                                            f"Run it again on GitHub: {gate['url'] or ''}".strip()):
+            state["notified_sha"] = gate["sha"]
+
+
 def apply_gate(name, state, gate, trigger):
     """Record what the gate found in `state`; True when state["synced_sha"] may move to the gate's commit."""
     state["ci"] = {"sha": gate["sha"], "status": gate["status"], "url": gate["url"], "detail": gate["detail"],
@@ -190,6 +221,8 @@ def apply_gate(name, state, gate, trigger):
         if notify(f"CI failed: {name}", f"{name} {gate['sha'][:7]} not deployed ({gate['detail']}). "
                                         f"{gate['url'] or ''}".strip()):
             state["notified_sha"] = gate["sha"]  # kept in the state file, so a restart doesn't notify again
+    if gate["status"] == "cancelled":
+        handle_cancelled(name, state, gate)
     if gate["status"] not in ("ok", "none"):
         log(name, f"{gate['sha'][:7]} not deployed: {gate['status']} ({gate['detail']})")
     return gate["status"] in ("ok", "none")
@@ -329,6 +362,22 @@ def start(name, kind, release):
                         f"zie journalctl -u {unit(name)}")
 
 
+def health_url(name):
+    """The address of config/health-urls.conf in the deploy-clone of homelab for this app, or None."""
+    urls, wrong = load_health_urls(REPOS / HOMELAB / "config" / "health-urls.conf")
+    for line in wrong:
+        print(f"health-urls.conf: line skipped: {line!r}", file=sys.stderr)
+    return urls.get(name)
+
+
+def check_answers(name):
+    """A StepError when the app that just started gives no good answer in time (HL-6)."""
+    url = health_url(name)
+    problem = url and url.wait(int(CONF.get("HEALTH_WAIT_SECONDS", "60")))
+    if problem:
+        raise StepError(problem)
+
+
 def subject(name, sha):
     try:
         return git("log", "-1", "--format=%s", sha, cwd=REPOS / name).strip()
@@ -353,6 +402,7 @@ def deploy(name, kind, sha, state):
     point_current(name, sha)
     try:
         start(name, kind, release)
+        check_answers(name)
     except StepError as e:
         result.update(message=f"start mislukt: {e}", retry=isinstance(e, NotInstalled))
         log(name, result["message"])
@@ -503,6 +553,8 @@ def cycle(only=None, hints=None):
             state = prepare(name, repo, kind)
             if wanted(name):
                 check_repo(name, repo, state, trigger(name))
+        url = health_url(name)
+        state["health"] = {"url": url.url, "status": url.status} if url else None  # homelab-health reads it here
         if kind == "compose":
             state["running"], state["running_detail"] = compose_running(name)
             state["running_at"] = now()
@@ -609,6 +661,9 @@ def ci_line(s):
         return f"{short} {label}, not deployed yet"
     if ci["status"] == "waiting":
         return f"{short} waiting for CI ({ci['detail']}); {(s.get('deployed_sha') or '-')[:7]} keeps running"
+    if ci["status"] == "cancelled":
+        return (f"{short} not judged: {ci['detail']} {ci.get('url') or ''}; "
+                f"{(s.get('deployed_sha') or '-')[:7]} keeps running").replace("  ", " ")
     why = "CI failed" if ci["status"] == "failed" else "CI timed out"
     return (f"{short} skipped, {why}: {ci['detail']} {ci.get('url') or ''}; "
             f"{(s.get('deployed_sha') or '-')[:7]} keeps running").replace("  ", " ")

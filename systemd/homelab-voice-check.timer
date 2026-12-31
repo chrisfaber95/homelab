@@ -1,0 +1,11 @@
+# homelab: HL-5. The voice check also runs after a start of the box and once a day, not only after a deploy: otherwise its
+# last result can be weeks old. Its test events are never spoken or sent to Chris. Installed by scripts/33-voice-check.sh.
+[Unit]
+Description=Run the voice check after a start and daily (HL-5)
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*-*-* 05:40:00
+
+[Install]
+WantedBy=timers.target

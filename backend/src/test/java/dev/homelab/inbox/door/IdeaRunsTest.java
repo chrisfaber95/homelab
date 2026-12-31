@@ -53,10 +53,10 @@ class IdeaRunsTest {
         @Override
         public Outcome run(Request request, Consumer<String> partial) throws InterruptedException {
             requests.add(request);
-            started.countDown();
             if (partialText != null) {
                 partial.accept(partialText);
             }
+            started.countDown(); // after the partial text: a test that waits for this counts on it
             if (block) {
                 try {
                     release.await();

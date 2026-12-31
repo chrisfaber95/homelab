@@ -36,6 +36,7 @@ final class LiveBriefs implements ProductRepo, BriefGitHub, Diffs, RepoProfiles,
     private final ServiceGit git;
     private final Gh gh;
     private final Settings conf;
+    private final ChecksWait checksWait = new ChecksWait();
 
     LiveBriefs(ServiceGit git, Gh gh, Settings conf) {
         this.git = git;
@@ -180,7 +181,7 @@ final class LiveBriefs implements ProductRepo, BriefGitHub, Diffs, RepoProfiles,
 
     @Override
     public void mergeSetupPr(String slug, int number, String title) {
-        gh.merge(slug, number, null, title);
+        checksWait.merge(() -> gh.merge(slug, number, null, title));
     }
 
     @Override

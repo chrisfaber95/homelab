@@ -3,7 +3,9 @@ the releases are real folders. Run: python3 -m unittest discover -s tests"""
 import os
 import shutil
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -27,7 +29,8 @@ class Rollback(unittest.TestCase):
         systemctl = self.root / "systemctl"
         systemctl.write_text(SYSTEMCTL.format(root=self.root))
         systemctl.chmod(0o755)
-        env = {"DEPLOY_ROOT": str(self.root), "SYSTEMCTL": str(systemctl), "SERVICE_SETTLE_SECONDS": "0", "NTFY_FAKE": "1"}
+        env = {"DEPLOY_ROOT": str(self.root), "SYSTEMCTL": str(systemctl), "SERVICE_SETTLE_SECONDS": "0", "NTFY_FAKE": "1",
+               "HEALTH_WAIT_SECONDS": "0"}
         with mock.patch.dict(os.environ, env):
             self.deploy = load_program("homelab-deploy")
         self.deploy.log = lambda name, message: None
@@ -68,6 +71,41 @@ class Rollback(unittest.TestCase):
         self.assertEqual(self.current(), NEW)
         self.assertEqual((state["deployed_sha"], state["previous_sha"]), (NEW, OLD))
         self.assertTrue((self.root / "releases" / "app" / OLD).is_dir())
+
+
+class AnswersWithErrors(Rollback):
+    """The process runs, but the app itself answers with an error (HL-6). The app is a real web server."""
+
+    def setUp(self):
+        super().setUp()
+        test = self
+
+        class App(BaseHTTPRequestHandler):
+            def do_GET(self):
+                broken = (test.root / "releases" / "app" / "current" / "broken").exists()
+                self.send_response(500 if broken else 200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), App)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        config = self.root / "repos" / "homelab" / "config"
+        config.mkdir(parents=True)
+        self.url = f"http://127.0.0.1:{server.server_port}/"
+        (config / "health-urls.conf").write_text(f"app {self.url}\n")
+
+    def test_release_that_answers_with_errors_returns_to_the_previous_one(self):
+        self.release(NEW, works=True)
+        (self.root / "releases" / "app" / NEW / "broken").touch()
+        state = self.deploy.deploy("app", "service", NEW, {"deployed_sha": OLD})
+        self.assertEqual(self.current(), OLD)
+        self.assertEqual(state["deployed_sha"], OLD)
+        self.assertIn(f"{self.url} answers with HTTP 500", state["last_deploy"]["message"])
+        self.assertIn(f"terug naar {OLD[:7]}", state["last_deploy"]["message"])
 
 
 if __name__ == "__main__":

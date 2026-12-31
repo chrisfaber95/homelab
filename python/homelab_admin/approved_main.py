@@ -5,7 +5,7 @@ from homelab_shared.github import GitHubError
 
 STATE = "main_gate"
 COMMIT_RE = re.compile(r"[0-9a-f]{7,40}")
-RED = ("failed", "timeout")
+RED = ("failed", "timeout", "cancelled")
 
 
 class ApprovedMain:

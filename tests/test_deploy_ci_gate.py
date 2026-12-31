@@ -42,7 +42,8 @@ def pr_run(conclusion=None, status=None, sha=PR_HEAD, name="ci"):
 
 
 class FakeGitHub:
-    def __init__(self, sha="a" * 40, age=5, workflows=True, runs=(), pulls=(), pr_runs=()):
+    def __init__(self, sha="a" * 40, age=5, workflows=True, runs=(), pulls=(), pr_runs=(), ci_on_main=False):
+        self.ci_on_main = ci_on_main
         self.sha, self.age, self.workflows, self.runs = sha, age, workflows, list(runs)
         self.pulls, self.pr_runs = list(pulls), list(pr_runs)
 
@@ -57,6 +58,8 @@ class FakeGitHub:
         if "/actions/runs" in path and "event=pull_request" in path:
             assert f"head_sha={PR_HEAD}" in path  # the PR's head commit, not the merge commit
             return {"workflow_runs": self.pr_runs}
+        if "branch=main&event=push" in path:
+            return {"workflow_runs": [run("success", sha="f" * 40)] if self.ci_on_main else []}
         if "/actions/runs" in path:
             assert f"head_sha={self.sha}" in path
             return {"workflow_runs": self.runs}
@@ -80,8 +83,13 @@ class Gate(unittest.TestCase):
     def test_red_wins_over_a_run_still_busy(self):
         self.assertEqual(self.gate(runs=[run(), run("failure")])["status"], "failed")
 
-    def test_cancelled_is_not_green(self):
-        self.assertEqual(self.gate(runs=[run("cancelled")])["status"], "failed")
+    def test_cancelled_is_its_own_verdict_and_names_the_run(self):
+        g = self.gate(runs=[run("success"), {**run("cancelled", url="https://x/run/9"), "id": 9}])
+        self.assertEqual((g["status"], g["run"], g["url"]), ("cancelled", 9, "https://x/run/9"))
+
+    def test_red_or_busy_wins_over_cancelled(self):
+        self.assertEqual(self.gate(runs=[run("cancelled"), run("failure")])["status"], "failed")
+        self.assertEqual(self.gate(runs=[run("cancelled"), run()])["status"], "waiting")
 
     def test_waiting_then_timed_out(self):
         self.assertEqual(self.gate(age=10, runs=[run()])["status"], "waiting")
@@ -114,6 +122,12 @@ class Gate(unittest.TestCase):
     def test_runs_on_main_win_over_the_pr(self):
         g = self.gate(runs=[run("success")], pulls=[pr()], pr_runs=[pr_run("failure")])
         self.assertEqual(g["status"], "ok")
+
+    def test_repo_with_ci_on_main_waits_for_that_run_before_looking_at_the_pr(self):
+        pr_green = {"pulls": [pr()], "pr_runs": [pr_run("success")]}
+        self.assertEqual(self.gate(age=1, ci_on_main=True, **pr_green)["status"], "waiting")
+        self.assertEqual(self.gate(age=1, ci_on_main=False, **pr_green)["status"], "ok")
+        self.assertEqual(self.gate(age=6, ci_on_main=True, **pr_green)["status"], "ok")  # that run never came
 
     def test_not_a_github_repo(self):
         with self.assertRaises(hd.StepError):
@@ -154,8 +168,8 @@ class Base(unittest.TestCase):
         self.patch("deploy", fake_deploy)
         self.gates["o/homelab"] = {"sha": "h" * 40, "status": "none", "url": None, "detail": "no CI"}
 
-    def set_app(self, sha, status, url=None, detail=""):
-        self.gates["o/app"] = {"sha": sha * 40, "status": status, "url": url, "detail": detail}
+    def set_app(self, sha, status, url=None, detail="", run=None):
+        self.gates["o/app"] = {"sha": sha * 40, "status": status, "url": url, "detail": detail, "run": run}
 
 
 class Cycle(Base):
@@ -240,6 +254,51 @@ class Cycle(Base):
             "ok": False, "retry": True, "message": "build mislukt"}})
         hd.cycle()
         self.assertEqual(self.deployed, [("app", "1" * 40)])
+
+
+class Cancelled(Base):
+    """A cancelled run is not a failure (HL-6)."""
+
+    def setUp(self):
+        super().setUp()
+        self.asked, self.answer = [], None
+        self.patch("rerun_ci", lambda repo, run: (self.asked.append((repo, run)), self.answer)[1])
+        self.set_app("1", "ok")
+        hd.cycle()
+        self.deployed.clear()
+        self.set_app("2", "cancelled", "https://x/run/9", "ci was cancelled", run=9)
+
+    def test_is_started_again_once_without_a_message(self):
+        hd.cycle()
+        self.assertEqual(self.asked, [("o/app", 9)])
+        self.assertEqual((self.deployed, self.messages), ([], []))
+        self.set_app("2", "ok")
+        hd.cycle()
+        self.assertEqual(self.deployed, [("app", "2" * 40)])
+
+    def test_cancelled_again_sends_one_message(self):
+        for _ in range(3):
+            hd.cycle()
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(len(self.messages), 1)
+        self.assertIn("CI not judged: app", self.messages[0][0])
+
+    def test_refusal_is_in_the_message(self):
+        self.answer = "HTTP 403"
+        hd.cycle()
+        hd.cycle()
+        self.assertEqual(len(self.messages), 1)
+        self.assertIn("GitHub refused to start it again (HTTP 403)", self.messages[0][1])
+        self.assertIn("https://x/run/9", self.messages[0][1])
+
+    def test_shows_as_not_judged_and_does_not_turn_the_deploy_check_red(self):
+        hd.cycle()
+        hd.write_state("_loop", {"at": hd.now(), "poll_seconds": 600})
+        line = hd.ci_line(hd.read_state("app"))
+        self.assertIn("not judged: ci was cancelled https://x/run/9", line)
+        self.assertIn("1111111 keeps running", line)
+        with mock.patch("builtins.print"):
+            self.assertEqual(hd.cmd_status(), 0)
 
 
 class Hints(Base):

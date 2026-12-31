@@ -21,6 +21,9 @@ fi
 EXPECTED_GPU_NAME="${BASH_REMATCH[1]}"
 EXPECTED_VRAM_MIB="${BASH_REMATCH[2]}"
 
+# Only for the tests: a folder that stands in for / in the file checks (boot, proc, run, etc).
+SYS="${HEALTH_SYS_ROOT:-}"
+
 failed=0
 report() { # report OK|WARN|FAIL <check> <tekst>
   printf '%-4s  %-10s %s\n' "$1" "$2" "$3"
@@ -78,8 +81,8 @@ fi
 
 # Elke geïnstalleerde kernel heeft kant-en-klare NVIDIA-modules nodig, anders werkt de GPU na de volgende reboot niet.
 missing_mod=()
-for img in /boot/vmlinuz-*; do
-  kver="${img#/boot/vmlinuz-}"
+for img in "$SYS"/boot/vmlinuz-*; do
+  kver="${img##*/vmlinuz-}"
   if ! dpkg-query -W -f='${Status}\n' "linux-modules-nvidia-*-$kver" 2>/dev/null | grep -q 'install ok installed'; then
     missing_mod+=("$kver")
   fi
@@ -139,7 +142,7 @@ else
   report OK disk "/ is ${pct}% vol, ${avail} GB vrij"
 fi
 
-swap_kb=$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)
+swap_kb=$(awk '/^SwapTotal:/ {print $2}' "$SYS/proc/meminfo")
 if (( swap_kb > 0 )); then
   report OK swap "$(( (swap_kb + 524288) / 1048576 )) GB"
 else
@@ -147,9 +150,9 @@ else
 fi
 
 # --- Pending reboot
-newest=$(ls /boot/vmlinuz-* 2>/dev/null | sed 's|/boot/vmlinuz-||' | sort -V | tail -n1)
-if [[ -e /run/reboot-required ]]; then
-  pkgs=$(sort -u /run/reboot-required.pkgs 2>/dev/null | paste -sd' ')
+newest=$(ls "$SYS"/boot/vmlinuz-* 2>/dev/null | sed 's|.*/vmlinuz-||' | sort -V | tail -n1)
+if [[ -e $SYS/run/reboot-required ]]; then
+  pkgs=$(sort -u "$SYS/run/reboot-required.pkgs" 2>/dev/null | paste -sd' ')
   report FAIL reboot "reboot nodig${pkgs:+ voor: $pkgs}"
 elif [[ -n "$newest" && "$newest" != "$(uname -r)" ]]; then
   report FAIL reboot "kernel $(uname -r) draait, $newest is geïnstalleerd"
@@ -166,6 +169,26 @@ if [[ -r "$CONFDIR/llm.conf" ]]; then
     report FAIL llm "helper antwoordt niet op poort ${llm_port:-8017}: $(jq -r '.error // empty' <<<"$h" 2>/dev/null || echo "$h")"
   fi
 fi
+
+# The app's own answer (HL-5): homelab-deploy puts its address from config/health-urls.conf in the state file. A process
+# that runs but answers with an error is a FAIL. Prints the problem; no output means fine, or that it has no address.
+url_problem() { # url_problem <state file>
+  local url want got
+  url=$(jq -r '.health.url // empty' "$1"); want=$(jq -r '.health.status // empty' "$1")
+  [[ -n $url ]] || return 0
+  # -k: these are the box's own addresses, some with a certificate of their own.
+  got=$(curl -ks -o /dev/null --max-time 5 -w '%{http_code}' "$url" 2>/dev/null)
+  if [[ ! $got =~ ^[1-5][0-9][0-9]$ ]]; then
+    echo "$url does not answer"
+  elif [[ -n $want && $got != "$want" ]] || [[ -z $want && ! $got =~ ^[23] ]]; then
+    echo "$url answers with HTTP $got"
+  fi
+}
+report_app() { # report_app <name> <state file> <text when it is fine>
+  local problem
+  problem=$(url_problem "$2")
+  if [[ -n $problem ]]; then report FAIL "svc:$1" "runs, but $problem"; else report OK "svc:$1" "$3"; fi
+}
 
 # --- Gedeployde diensten (F-018): de sync-lus, en per service of compose-repo of hij draait
 if [[ -d $STATE_DIR ]] && command -v homelab-deploy >/dev/null; then
@@ -184,7 +207,7 @@ if [[ -d $STATE_DIR ]] && command -v homelab-deploy >/dev/null; then
     kind=$(jq -r .kind "$f")
     if [[ $kind == service ]]; then
       if systemctl is-active --quiet "homelab-app-$name.service"; then
-        report OK "svc:$name" "homelab-app-$name draait"
+        report_app "$name" "$f" "homelab-app-$name draait"
       else
         report FAIL "svc:$name" "homelab-app-$name draait niet ($(systemctl is-active "homelab-app-$name.service"))"
       fi
@@ -193,7 +216,7 @@ if [[ -d $STATE_DIR ]] && command -v homelab-deploy >/dev/null; then
       if [[ -z $at ]] || (( $(date +%s) - $(date -d "$at" +%s) > fresh )); then
         report FAIL "svc:$name" "geen recente status van homelab-deploy"
       elif [[ $(jq -r .running "$f") == true ]]; then
-        report OK "svc:$name" "$(jq -r .running_detail "$f")"
+        report_app "$name" "$f" "$(jq -r .running_detail "$f")"
       else
         report FAIL "svc:$name" "$(jq -r .running_detail "$f")"
       fi
@@ -203,6 +226,28 @@ fi
 
 if [[ -d $STATE_DIR ]]; then
   check_webhook
+fi
+
+# --- Forge (HL-5): paused, and nothing new in its log for more than FORGE_PAUSED_MAX_HOURS. Forge logs the start of a
+# pause and then stays silent, so its last line says since when nothing happened.
+forge_url=$(sed -n 's/^FORGE_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$CONFDIR/inbox.conf" 2>/dev/null)
+if [[ -e $STATE_DIR/forge.json && -n $forge_url ]]; then
+  if ! forge=$(curl -fsS --max-time 5 "$forge_url/api/state" 2>/dev/null) ||
+     ! paused=$(jq -er 'if .paused == true then "yes" else "no" end' <<<"$forge" 2>/dev/null); then
+    report WARN forge "$forge_url/api/state gives no readable state"
+  elif [[ $paused == no ]]; then
+    report OK forge "not paused ($(jq -r '.status // "unknown"' <<<"$forge"))"
+  else
+    why=$(jq -r '.pause_reason // "no reason given"' <<<"$forge")
+    since=$(jq -r '(.log // [])[-1] // "" | tostring | split(" ")[0]' <<<"$forge")
+    if ! since_s=$(date -d "${since:-unknown}" +%s 2>/dev/null); then
+      report WARN forge "paused, since when is unknown: $why"
+    elif (( $(date +%s) - since_s > ${FORGE_PAUSED_MAX_HOURS:-24} * 3600 )); then
+      report WARN forge "paused, nothing done since $since: $why"
+    else
+      report OK forge "paused since $since: $why"
+    fi
+  fi
 fi
 
 # --- Task inbox (F-021): since H-028 the Java backend is the inbox
@@ -248,13 +293,18 @@ fi
 
 # --- Voice (H-034): the last run of bin/homelab-voice-check, started by homelab-deploy after every deploy
 # (systemd/homelab-voice-check.path). The unit writes the result as JSON; this only reads it. Missing file: WARN
-# (the check is not installed or has not run yet). A failed run is FAIL, with the calls that failed.
+# (the check is not installed or has not run yet). A failed run is FAIL, with the calls that failed. A good result older
+# than VOICE_MAX_AGE_HOURS is WARN (HL-5): it says nothing about today.
 VOICE_CHECK_RESULT="${VOICE_CHECK_RESULT:-/var/lib/homelab-voice-check/last.json}"
-if [[ -e /etc/systemd/system/homelab-voice-check.path || -e $VOICE_CHECK_RESULT ]]; then
+if [[ -e $SYS/etc/systemd/system/homelab-voice-check.path || -e $VOICE_CHECK_RESULT ]]; then
   if [[ ! -r $VOICE_CHECK_RESULT ]]; then
     report WARN voice "no voice check run yet (scripts/33-voice-check.sh; it runs after each deploy)"
   elif ! jq -e '.ok | type == "boolean"' "$VOICE_CHECK_RESULT" >/dev/null 2>&1; then
     report FAIL voice "$VOICE_CHECK_RESULT is not a voice check result"
+  elif [[ $(jq -r .ok "$VOICE_CHECK_RESULT") == true ]] &&
+       ! { voice_at=$(date -d "$(jq -r '.at // "unknown"' "$VOICE_CHECK_RESULT")" +%s 2>/dev/null) &&
+           (( $(date +%s) - voice_at <= ${VOICE_MAX_AGE_HOURS:-48} * 3600 )); }; then
+    report WARN voice "last voice check is from $(jq -r '.at // "an unknown time"' "$VOICE_CHECK_RESULT"), older than ${VOICE_MAX_AGE_HOURS:-48} hours"
   elif [[ $(jq -r .ok "$VOICE_CHECK_RESULT") == true ]]; then
     report OK voice "voice check passed at $(jq -r .at "$VOICE_CHECK_RESULT") ($(jq '.calls | length' "$VOICE_CHECK_RESULT") calls)"
   else

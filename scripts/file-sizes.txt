@@ -5,7 +5,6 @@
 413 backend/src/main/java/dev/homelab/inbox/conversation/ConversationStore.java
 542 backend/src/main/java/dev/homelab/inbox/conversation/ConversationSummaries.java
 465 backend/src/main/java/dev/homelab/inbox/core/BriefParsing.java
-424 backend/src/main/java/dev/homelab/inbox/core/JobEngine.java
 458 backend/src/main/java/dev/homelab/inbox/db/SqliteImporter.java
 667 backend/src/main/java/dev/homelab/inbox/door/ChatActions.java
 1322 backend/src/main/java/dev/homelab/inbox/door/KittDoor.java

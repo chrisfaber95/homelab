@@ -164,11 +164,16 @@ class CoreConfig {
 
     /** Jobs and research (K6). */
     @Bean
-    JobEngine jobEngine(JobRuns runs, TaskStore store, CoreSettings core, JobSettings settings, Jobs jobs, JobIo io,
-                        Notifier notifier, TaskLog log, ConversationNotes notes, WorkingCopies copies, Clock clock,
-                        java.util.concurrent.ExecutorService coreExecutor, Settings conf) {
-        return new JobEngine(runs, store, core, settings, jobs::load, io, notifier, log, notes, copies,
-                new Cancellations(), coreExecutor, clock, pageBase(conf));
+    JobEngine jobEngine(JobRuns runs, TaskStore store, CoreSettings core, JobSettings settings, Jobs jobs,
+                        JobEngine.Outside outside, Clock clock, java.util.concurrent.ExecutorService coreExecutor,
+                        Settings conf) {
+        return new JobEngine(runs, store, core, settings, jobs::load, outside,
+                new CoreRuntime(new Cancellations(), coreExecutor, clock, pageBase(conf)));
+    }
+
+    @Bean
+    JobEngine.Outside jobEffects(JobIo io, Notifier notifier, TaskLog log, ConversationNotes notes) {
+        return new JobEngine.Outside(io, notifier, log, notes);
     }
 
     @Bean

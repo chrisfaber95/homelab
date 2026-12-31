@@ -11,6 +11,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import types
 from pathlib import Path
 from unittest import mock
 
@@ -70,7 +71,9 @@ class AdminBox:
         def pause(seconds):
             raise RoundOver
 
-        with mock.patch.object(self.admin.time, "sleep", pause):
+        # Only the program's own pauses: subprocess also uses time.sleep, when a process takes a moment to end.
+        clock = types.SimpleNamespace(**{**vars(self.admin.time), "sleep": pause})
+        with mock.patch.object(self.admin, "time", clock):
             try:
                 self.admin.apply_loop()
             except RoundOver:

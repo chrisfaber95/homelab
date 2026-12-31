@@ -71,6 +71,25 @@ sudo homelab-admin skip-ci <commit> --reason "why"
 It lets through that one commit, and only when it is the newest on `main`. Only a sudo user can do this: the service
 looks at who asks and refuses `claude` and `inbox`. It is in the change log as `skip-ci`.
 
+## Protecting `main` on GitHub (HL-2)
+
+A commit on `main` runs as root, so GitHub should refuse one that did not come from a pull request with green CI. The
+ruleset is `config/github-ruleset-main.json`: a pull request (no approval needed), the CI jobs `checks`, `frontend` and
+`backend` green, no force push and no deleting of `main`. Nobody bypasses it, Chris included.
+
+**Turning it on (only Chris):** on GitHub open the homelab repo, Settings > Rules > Rulesets > New ruleset > Import a
+ruleset, choose that file and press Create. Check: `gh api repos/chrisfaber95/homelab/rulesets` shows it.
+**Off in an emergency:** the same page, set Enforcement status to Disabled.
+
+What writes to homelab's `main` (searched on 2026-12-31): only merges of pull requests.
+
+| Who | How | With the ruleset |
+| --- | --- | --- |
+| Chris, and a merge confirmed in kitt (`WorkGate`) | merge of a PR | works once CI is green |
+| A setup PR when its build starts (`Briefs.mergeSetupPr`) | merge of a PR, before 2027 sometimes within a minute after it was opened | waits up to 15 minutes for the checks (`ChecksWait`) |
+| Inbox tasks, skills, memory and jobs | their own branches or repos, never this `main` | not affected |
+| A file edited on github.com and committed straight to `main` | direct commit (last: 2026-11-11) | refused: choose "Create a new branch" |
+
 ## Install scripts after a merge
 
 A merge that changes an install script, or a file it installs, is also the approval to run that script again. Each

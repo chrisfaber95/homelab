@@ -69,7 +69,8 @@ part load automatically from `.claude/rules/` when you work on that part.
 | F-017 LLM helper (OpenAI API, port 8017) | `llm/helper.py`, `llm/jobs.py`, `bin/llm`, `scripts/17-llm.sh` | `config/llm.conf` | `docs/llm.md` |
 | H-012 LLM router (port 8018) | `llm/router.py`, `bin/llm-route`, `scripts/17-llm.sh` | `config/router.json` | `docs/router.md` |
 | F-018 projects and deploy | `bin/homelab-deploy`, `deploy/`, `scripts/18-projects.sh` | `config/repos.conf`, `config/deploy.conf` | `docs/projects.md` |
-| F-019 root changes, ntfy | `bin/homelab-admin`, `changes/`, `scripts/19-admin.sh` | `config/machine.conf`, `config/admin.conf` | `docs/admin.md` |
+| Shared Python code of the programs in `bin/`: CI gate, GitHub client (HL-1) | `python/homelab_shared/`, installed by `scripts/lib/shared-python.sh` | | `docs/admin.md` |
+| F-019 root changes, ntfy | `bin/homelab-admin`, `python/homelab_admin/`, `changes/`, `scripts/19-admin.sh` | `config/machine.conf`, `config/admin.conf` | `docs/admin.md` |
 | F-020 monitor, overview, backups | `bin/homelab-monitor`, `bin/homelab-backup`, `scripts/20-monitor.sh` | `config/backup.conf`, `config/backup.list` | `docs/monitor.md` |
 | F-021 task inbox (port 8105) | `backend/` (the Java inbox since H-028; the Python inbox was removed in X2), `bin/homelab-inbox-task`, `runner/round.py`, `runner/route.py` and `runner/draft.py` (Claude work as process contracts, H-025 R1/R2; `runner/SCHEMA.md`), `scripts/21-inbox.sh` (accounts, runners, task script), `scripts/27-backend.sh` (jar and unit) | `config/inbox.conf` | `docs/inbox.md` |
 | H-016 conversation (store in Java since H-024 M4, client permissions, loopback door) | `backend/src/main/java/dev/homelab/inbox/conversation/`, `.../door/` (loopback door) | `config/clients.json` | `docs/conversation.md` |

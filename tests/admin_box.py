@@ -9,11 +9,13 @@ import json
 import os
 import shutil
 import socket
+import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "python"))
 
 
 class RoundOver(BaseException):
@@ -39,7 +41,8 @@ class AdminBox:
         (self.network / "lan.yaml").write_text("before\n")
         env = {"HOMELAB_ADMIN_FAKE": "1", "NO_FETCH": "1", "STATE_DIR": self.root / "state", "REPO_DIR": self.repo,
                "LOG_FILE": self.root / "changes.jsonl", "SNAP_PATHS": self.network, "AUTH_KEYS_DIR": self.keys,
-               "SSH_KEY_USER": getpass.getuser(), "SUMMARY_HOUR": "24", "CONFIRM_SECONDS": "300", **settings}
+               "SSH_KEY_USER": getpass.getuser(), "SUMMARY_HOUR": "24", "CONFIRM_SECONDS": "300",
+               "GIT_HOME": self.root, **settings}
         patch = mock.patch.dict(os.environ, {key: str(value) for key, value in env.items()})
         patch.start()
         test.addCleanup(patch.stop)

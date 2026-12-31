@@ -8,7 +8,7 @@ Claude ──homelab-admin <actie> --reason──> /run/homelab-admin.sock ─�
 Claude ──branch + PR: changes/NNNN-naam/apply.sh──> GitHub ──jij merget──> main
                                                                 │  elke 30 s: fetch naar /var/lib/homelab/repo (van root)
                                                                 ▼
-                                                  homelab-admin voert apply.sh uit ── vangnet ── health check ── ntfy
+                                                  CI on main green? then homelab-admin voert apply.sh uit ── vangnet ── health check ── ntfy
 ```
 
 ## Direct pad (zonder te vragen)
@@ -42,9 +42,34 @@ netplan, DNS, Tailscale-instellingen, pakketten verwijderen.
 1. Claude maakt `changes/<NNNN-naam>/apply.sh` (root, idempotent, `set -euo pipefail`; de eerste commentaarregel is
    de samenvatting), eventueel met `revert.sh` voor wat het vangnet niet zelf terugzet, en opent een PR.
 2. Binnen een minuut krijg je een melding met de titel en een knop naar de PR.
-3. **Mergen = goedkeuren.** Binnen een minuut haalt `homelab-admin` main op in zijn eigen clone
+3. **Mergen = goedkeuren.** Once CI on `main` is green ([below](#waiting-for-ci)) haalt `homelab-admin` main op in zijn eigen clone
    (`/var/lib/homelab/repo`, alleen root kan die wijzigen) en voert hij `apply.sh` uit.
 4. Elke wijziging wordt één keer uitgevoerd. Een mislukte wijziging gaat pas opnieuw als `apply.sh` verandert.
+
+## Waiting for CI
+
+Since HL-1 a commit on `main` only reaches root's clone after its CI on `main` itself is green (`CiGate` in
+`python/homelab_shared/ci_gate.py`, the same gate as `homelab-deploy` uses, in its strict form). Until then the box stays on
+the previous commit, so nothing of the new one runs: no `changes/`, no install script, no `config/machine.conf`.
+
+| CI on `main` | What the box does |
+| --- | --- |
+| Green | Uses the commit, within 30 seconds |
+| Still running | Waits; `homelab-admin status` shows it |
+| Red, or not finished after 30 minutes | Stays on the previous version and sends one message. A run that still turns green counts |
+| No workflow in the commit, or every run skipped | Treated as red: nothing judged it |
+| GitHub can't be asked | Stays on the previous version and asks again |
+
+The green CI of the pull request is not enough: `main` can hold more than that pull request saw.
+
+**Emergency**, when the box is broken and CI can't judge the repair: log in over SSH and run
+
+```
+sudo homelab-admin skip-ci <commit> --reason "why"
+```
+
+It lets through that one commit, and only when it is the newest on `main`. Only a sudo user can do this: the service
+looks at who asks and refuses `claude` and `inbox`. It is in the change log as `skip-ci`.
 
 ## Install scripts after a merge
 
@@ -69,7 +94,7 @@ script in `scripts/` names its account and inputs in a header line:
 | --- | --- | --- |
 | `13-health-check.sh` | root | `bin/homelab-health`, `config/health.conf` |
 | `17-llm.sh` | root | `bin/llm`, `bin/llm-route`, `llm/`, `config/llm.conf`, `config/router.json` |
-| `18-projects.sh` | root | `bin/homelab-deploy`, `config/deploy.conf`, `deploy/` (new or changed units) |
+| `18-projects.sh` | root | `bin/homelab-deploy`, `python/`, `config/deploy.conf`, `deploy/` (new or changed units) |
 | `18-claude.sh` | claude | `claude/`, `config/claude.conf` |
 | `20-monitor.sh` | root | the `bin/` and `config/` files it installs |
 | `21-inbox.sh` | root | the `bin/` and `config/` files it installs |
@@ -88,7 +113,11 @@ file doesn't reach the box. `homelab-admin` runs scripts with `HOMELAB_RERUN=1`,
 recorded, if the script replaced its program file. A run that stops anyway counts as failed ("interrupted") and isn't
 retried in a loop.
 
-**Review accordingly:** after a merge, changes to `bin/`, `deploy/`, `claude/` and `config/` are live within
+**Shared Python code.** `python/` holds the code that several programs share (`homelab_shared`) and the parts of
+`homelab-admin` (`homelab_admin`). `scripts/lib/shared-python.sh` installs it next to `bin/`, in one step, and only
+after the new programs start; otherwise the script stops and the installed version keeps running.
+
+**Review accordingly:** after a merge and a green CI, changes to `bin/`, `deploy/`, `claude/` and `config/` are live within
 a minute, just like `changes/`.
 
 ## Vangnet

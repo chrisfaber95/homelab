@@ -8,7 +8,7 @@
 #   van DATA_REPO, een eigen privé repo (de homelab-repo mag public).
 # Opnieuw draaien na een wijziging aan bin/homelab-inbox-task, runner/, bin/homelab-admin, bin/homelab-health, frontend/ of config/inbox.conf.
 # Draai als: sudo bash /var/lib/homelab/repo/scripts/21-inbox.sh
-# homelab-rerun: root runner bin/homelab-inbox-task bin/homelab-kitt-assist bin/homelab-kitt-work bin/homelab-kitt-gh bin/homelab-kitt-idea bin/homelab-kitt-session bin/homelab-kitt-door bin/homelab-admin bin/homelab-health frontend config/inbox.conf config/services.conf config/clients.json config/idea-context.json config/admin.conf config/deploy.conf config/llm.conf config/backup.conf
+# homelab-rerun: root runner bin/homelab-inbox-task bin/homelab-kitt-assist bin/homelab-kitt-work bin/homelab-kitt-gh bin/homelab-kitt-idea bin/homelab-kitt-session bin/homelab-kitt-door bin/homelab-admin bin/homelab-health python scripts/lib/shared-python.sh frontend config/inbox.conf config/services.conf config/clients.json config/idea-context.json config/admin.conf config/deploy.conf config/llm.conf config/backup.conf
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -127,6 +127,9 @@ fi
 
 echo "== Programma's naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/config"
+# shellcheck source=lib/shared-python.sh
+source "$REPO/scripts/lib/shared-python.sh"
+install_shared_python "$REPO" "$DEST"
 for f in homelab-inbox-task homelab-kitt-assist homelab-kitt-work homelab-kitt-gh homelab-kitt-idea homelab-kitt-session homelab-kitt-door homelab-admin homelab-health; do
   install -m 755 "$REPO/bin/$f" "$DEST/bin/$f"
 done

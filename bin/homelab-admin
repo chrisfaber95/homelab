@@ -11,13 +11,14 @@ Inzien:
   homelab-admin status              lopende bevestigingen, mislukte wijzigingen, wat nog niet in de repo staat
 Alleen voor de gebruiker (root of de groep sudo), niet voor Claude:
   sudo homelab-admin confirm <id>   een firewall- of netwerkwijziging, of een SSH-sleutel (key-...), bevestigen
+  sudo homelab-admin skip-ci <commit> --reason "..."   emergency: run this commit of main without waiting for its CI
 SSH-sleutels: alleen de homelab-pagina (account inbox-runner) mag er een aanvragen, voor SSH_KEY_USER. De sleutel komt pas
 in authorized_keys na de knop Bevestig in de melding (of sudo homelab-admin confirm key-...), binnen CONFIRM_SECONDS.
 De dienst zelf (root, systemd-unit homelab-admin):
   homelab-admin serve
 
 Goedkeuringspad: een map changes/<NNNN-naam>/ met apply.sh (en eventueel revert.sh) in de homelab-repo. Na de merge
-naar main voert de dienst apply.sh als root uit, vanuit zijn eigen clone. Verandert daarbij de firewall-, netwerk- of
+naar main voert de dienst apply.sh als root uit, vanuit zijn eigen clone, once CI on main is green (HL-1). Verandert daarbij de firewall-, netwerk- of
 SSH-configuratie, dan moet de gebruiker binnen CONFIRM_SECONDS bevestigen; anders zet de dienst alles terug.
 Elke wijziging komt in LOG_FILE, daarna draait homelab-health; faalt die, dan volgt een pushmelding.
 
@@ -51,6 +52,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "python"))
+
+from homelab_admin.approved_main import ApprovedMain  # noqa: E402
+from homelab_shared.ci_gate import CiGate  # noqa: E402
+from homelab_shared.github import DEFAULT_API, GitHubApi  # noqa: E402
 
 
 def load_config():
@@ -351,15 +357,28 @@ def git(*args, timeout=120):
     helper = ('!f() { test "$1" = get && echo username=x-access-token && '
               f'echo "password=$(cat {CONF["TOKEN_FILE"]})"; }}; f')
     return run(["git", "-c", "credential.helper=", "-c", f"credential.helper={helper}", "-C", str(REPO), *args],
-               timeout=timeout, env={"GIT_TERMINAL_PROMPT": "0", "HOME": "/root"})[1]
+               timeout=timeout, env={"GIT_TERMINAL_PROMPT": "0", "HOME": os.environ.get("GIT_HOME", "/root")},
+               always=True)[1]
+
+
+class StateFiles:
+    """The state files, for the parts in python/homelab_admin."""
+
+    def load(self, name, default):
+        return state(name, default)
+
+    def save(self, name, value):
+        save_state(name, value)
+
+
+def approved_main():
+    api = GitHubApi(CONF["TOKEN_FILE"], CONF.get("GITHUB_API", DEFAULT_API), "homelab-admin")
+    return ApprovedMain(CONF["HOMELAB_REPO"], CiGate(api.get, strict=True), git, StateFiles(), record, notify)
 
 
 def update_repo():
-    if os.environ.get("NO_FETCH") == "1":
-        return
-    git("fetch", "--quiet", "origin", "main")
-    git("reset", "--quiet", "--hard", "origin/main")
-    git("clean", "-ffdxq")
+    if os.environ.get("NO_FETCH") != "1":
+        approved_main().sync()
 
 
 def change_summary(path):
@@ -649,13 +668,21 @@ def rerun_scripts(pending):
 
 
 SELF = Path(__file__).resolve()
-SELF_HASH = file_hash(SELF)
+
+
+def program_hash():
+    """This file and the shared code it runs, in the order of their names."""
+    files = [SELF] + sorted((ROOT / "python").resolve().rglob("*.py"))
+    return hashlib.sha256(b"".join(file_hash(f).encode() for f in files)).hexdigest()
+
+
+SELF_HASH = program_hash()
 
 
 def restart_if_updated():
     """An install script (20-monitor.sh, 21-inbox.sh) may have replaced this program. Exit, and systemd
     (Restart=always) starts the new version. All state is on disk, open confirmations included."""
-    if FAKE or not SELF.is_file() or file_hash(SELF) == SELF_HASH:
+    if FAKE or not SELF.is_file() or program_hash() == SELF_HASH:
         return
     say("new version of homelab-admin installed; restarting")
     os._exit(0)
@@ -938,6 +965,9 @@ def status_text():
     lines = []
     loop = state("loop", {})
     lines.append(f"Dienst: laatste ronde {loop.get('at', 'nooit')}")
+    gate = approved_main().status_line()
+    if gate:
+        lines.append(gate)
     for cid, item in state("pending", {}).items():
         lines.append(f"WACHT OP BEVESTIGING: {cid} ({item['summary']}), uiterlijk {item['deadline']}")
     for kid, item in state("keys", {}).items():
@@ -956,7 +986,7 @@ def status_text():
         lines.append(f"PR-meldingen werken niet: {prs['error']} (het token heeft 'Pull requests: Read-only' nodig)")
     unrecorded = unrecorded_changes()
     lines += [f"NIET IN DE REPO: {u}" for u in unrecorded] or ["Alle directe wijzigingen staan in de repo."]
-    bad = any(l.startswith(("WACHT", "MISLUKT", "NIET", "PR-")) for l in lines)
+    bad = any(l.startswith(("WACHT", "MISLUKT", "NIET", "PR-", "MAIN IS")) for l in lines)
     return bad, "\n".join(lines)
 
 
@@ -966,7 +996,7 @@ def changes_text(n):
         mark = "ok  " if e.get("ok") else "FOUT"
         if e["kind"] in ("instant", "refused"):
             what = f"{e.get('action')} {' '.join(e.get('args') or [])} — {e.get('reason') or ''} [{e.get('user', '?')}]"
-        elif e["kind"] in ("approved", "rollback", "confirmed", "sshkey", "script"):
+        elif e["kind"] in ("approved", "rollback", "confirmed", "sshkey", "script", "skip-ci"):
             what = f"{e['change']}: {e.get('summary', '')}"
         else:
             what = "machine.conf"
@@ -1023,6 +1053,17 @@ def handle(conn):
                 ok = confirm(str(req.get("change")), user)
                 reply = {"ok": ok, "text": "bevestigd" if ok else "die wijziging wacht niet op bevestiging "
                          "(of toevoegen mislukte: zie homelab-admin changes)"}
+            elif cmd == "skip-ci":
+                if not admin:
+                    raise Refused("only a sudo user can skip CI (sudo homelab-admin skip-ci), not Claude")
+                commit, reason = str(req.get("commit") or ""), (req.get("reason") or "").strip()
+                if len(reason) < 5:
+                    raise Refused("give a reason (--reason), at least a few words")
+                try:
+                    approved_main().let_through(commit, user, reason)
+                except ValueError as e:
+                    raise Refused(str(e))
+                reply = {"ok": True, "text": f"{commit} runs without waiting for CI, once it is the newest on main"}
             elif cmd == "status":
                 bad, text = status_text()
                 reply = {"ok": not bad, "text": text}
@@ -1036,6 +1077,9 @@ def handle(conn):
                        reason=req.get("reason"), ok=False, result=str(e))
             elif req.get("cmd") == "sshkey" and user != KEY_REQUESTER and not admin:
                 record(kind="refused", user=user, action="sshkey", args=[], reason="", ok=False, result=str(e))
+            elif req.get("cmd") == "skip-ci":
+                record(kind="refused", user=user, action="skip-ci", args=[str(req.get("commit"))],
+                       reason=req.get("reason"), ok=False, result=str(e))
             reply = {"ok": False, "text": f"geweigerd: {e}"}
         except Exception as e:
             reply = {"ok": False, "text": f"fout: {e}"}
@@ -1132,6 +1176,9 @@ def main():
     sub.add_parser("status")
     f = sub.add_parser("confirm")
     f.add_argument("change")
+    e = sub.add_parser("skip-ci", help="emergency, sudo only: run a commit of main without waiting for its CI")
+    e.add_argument("commit")
+    e.add_argument("--reason", required=True)
     sub.add_parser("serve")
     a = p.parse_args()
     if a.cmd == "serve":
@@ -1142,6 +1189,8 @@ def main():
         sys.exit(ask({"cmd": "changes", "n": a.n}))
     elif a.cmd == "confirm":
         sys.exit(ask({"cmd": "confirm", "change": a.change}))
+    elif a.cmd == "skip-ci":
+        sys.exit(ask({"cmd": "skip-ci", "commit": a.commit, "reason": a.reason}))
     else:
         sys.exit(ask({"cmd": "status"}))
 

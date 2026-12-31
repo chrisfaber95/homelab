@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code GET /api/research}, {@code POST /research/ask}, {@code POST /agents/{name}/on} and
  * {@code POST /discord/(discord|discord_approvals|kitt|kitt_voice|kitt_voice_approve|kitt_speaks)/(on|off)}. Same paths, status codes, bodies and Dutch texts as
  * Python. Like {@link TaskController}, the owner, Origin and CSRF checks are the front door's, not this class's. A
- * research question starts Claude through {@link JobEngine}, so in shadow nothing runs.
+ * research question starts Claude through {@link JobEngine}.
  */
 @RestController
 public class ResearchController {

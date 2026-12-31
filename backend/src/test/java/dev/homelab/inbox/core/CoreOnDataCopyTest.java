@@ -73,8 +73,8 @@ class CoreOnDataCopyTest {
                 "http://h").poll();
         java.util.Map<String, dev.homelab.inbox.read.Jobs.Job> jobs = java.util.Map.of("daily",
                 JobFixture.parse("daily", "---\nschedule: \"0 7 * * *\"\nkind: box-report\nmodel: claude\n---\nReport.\n"));
-        JobEngine engine = new JobEngine(runs, store, off, JobFixture.SETTINGS, () -> jobs, fx, fx, fx, fx, fx,
-                cancellations, Runnable::run, clock, "http://h");
+        JobEngine engine = new JobEngine(runs, store, off, JobFixture.SETTINGS, () -> jobs,
+                new JobEngine.Outside(fx, fx, fx, fx), new CoreRuntime(cancellations, Runnable::run, clock, "http://h"));
         engine.tick();
         engine.releaseHeld();
         Briefs briefs = new Briefs(store, fx, fx, fx, fx, fx, Briefs.Settings.defaults(), clock);

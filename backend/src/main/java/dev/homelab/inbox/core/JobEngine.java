@@ -4,7 +4,6 @@ import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.Effects.JobIo;
 import dev.homelab.inbox.core.Effects.Notifier;
 import dev.homelab.inbox.core.Effects.TaskLog;
-import dev.homelab.inbox.core.Effects.WorkingCopies;
 import dev.homelab.inbox.read.Jobs.Job;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,9 +22,9 @@ import java.util.function.Supplier;
  * since its last run runs once, also after downtime), dispatch, the daily cap of Claude runs with its one held run per
  * job, local runs through the local model, research questions, delivery of a result and the end of a research task.
  *
- * <p>Shadow only: every contact with the outside goes through {@link Effects}, the scheduler tick does nothing while
- * {@code core.scheduler.enabled} is off, and nothing here is reachable from a route. A Claude job only becomes a
- * {@code queued} row in {@code tasks}; starting it is the scheduler's job (K1), which is off as well.
+ * <p>Every contact with the outside goes through {@link Effects}, and the scheduler tick does nothing while
+ * {@code core.scheduler.enabled} is off. A Claude job only becomes a {@code queued} row in {@code tasks}; starting it is
+ * the job of the {@link Scheduler}.
  */
 public class JobEngine {
 
@@ -38,34 +37,33 @@ public class JobEngine {
     private final Notifier notifier;
     private final TaskLog log;
     private final ConversationNotes notes;
-    private final WorkingCopies copies;
+    private final JobGatherer gatherer;
     private final Cancellations cancelledRuns;
     private final Executor background;
     private final Clock clock;
     private final String pageBase;
+    /** Guards the daily cap: counting the Claude runs of today and adding one happen together. Never held while gathering. */
     private final Object lock = new Object();
 
+    /** The effects a job run uses. */
+    public record Outside(JobIo io, Notifier notifier, TaskLog log, ConversationNotes notes) {}
+
     public JobEngine(JobRuns runs, TaskStore tasks, CoreSettings core, JobSettings settings,
-                     Supplier<Map<String, Job>> jobs, JobIo io, Notifier notifier, TaskLog log, ConversationNotes notes,
-                     WorkingCopies copies, Cancellations cancelledRuns, Executor background, Clock clock, String pageBase) {
+                     Supplier<Map<String, Job>> jobs, Outside outside, CoreRuntime runtime) {
         this.runs = runs;
         this.tasks = tasks;
         this.core = core;
         this.settings = settings;
         this.jobs = jobs;
-        this.io = io;
-        this.notifier = notifier;
-        this.log = log;
-        this.notes = notes;
-        this.copies = copies;
-        this.cancelledRuns = cancelledRuns;
-        this.background = background;
-        this.clock = clock;
-        this.pageBase = pageBase;
-    }
-
-    private String pageUrl(Long taskId) {
-        return taskId == null ? pageBase : pageBase + "/task/" + taskId;
+        this.io = outside.io();
+        this.notifier = outside.notifier();
+        this.log = outside.log();
+        this.notes = outside.notes();
+        this.gatherer = new JobGatherer(io, runs, settings, runtime.clock());
+        this.cancelledRuns = runtime.cancellations();
+        this.background = runtime.background();
+        this.clock = runtime.clock();
+        this.pageBase = runtime.pageBase();
     }
 
     /** {@code today_start}: midnight in the job time zone, as UTC. */
@@ -152,24 +150,18 @@ public class JobEngine {
     /** A Claude job becomes an inbox task, under a daily cap shared by jobs and research. At the cap the run is held
      * (at most one held run per job: a second one is dropped) and the user is told once a day. */
     public void startClaude(long runId, Job job) {
-        synchronized (lock) {
-            int cap = settings.dailyCap();
-            if (claudeRunsToday() >= cap) {
-                if (runs.otherHeldRun(job.name(), runId)) {
-                    runs.deleteRun(runId);
-                } else {
-                    runs.updateRun(runId, TaskStore.fields("status", "held", "note",
-                            "daily limit of " + cap + " Claude runs reached; runs tomorrow"));
-                }
-                if (!runs.kvGet("cap_notified").equals(Optional.of(todayStart()))) {
-                    runs.kvSet("cap_notified", todayStart());
-                    notifier.notify("Jobs: daily Claude limit reached", cap + " Claude runs today; further Claude jobs "
-                            + "wait until tomorrow. Local jobs and your own tasks run as usual.", pageBase + "/jobs");
-                }
+        String data = "";
+        if (JobGatherer.claudeNeeds(job)) {
+            if (heldAtCap(runId, job)) {
                 return;
             }
-            String text = JobText.jobPrompt(job, needsData(job) ? gather(job, runId) : "",
-                    settings.researchLimits(job.mode()));
+            data = gather(job, runId); // without the lock: a slow site must not hold up the other jobs (HL-10)
+        }
+        synchronized (lock) {
+            if (heldAtCap(runId, job)) { // the last place may have gone while the data was gathered
+                return;
+            }
+            String text = JobText.jobPrompt(job, data, settings.researchLimits(job.mode()));
             String now = tasks.now();
             long taskId = runs.insertJobTask(job.repo() == null ? "homelab" : job.repo(), text, now,
                     UUID.randomUUID().toString(), job.name(), runId);
@@ -177,8 +169,31 @@ public class JobEngine {
         }
     }
 
-    private static boolean needsData(Job job) {
-        return List.of("box-report", "digest", "repo-watch").contains(job.kind());
+    /** Holds (or drops) the run when today's Claude runs are used up; false when there is still room. */
+    private boolean heldAtCap(long runId, Job job) {
+        synchronized (lock) {
+            int cap = settings.dailyCap();
+            if (claudeRunsToday() < cap) {
+                return false;
+            }
+            if (runs.otherHeldRun(job.name(), runId)) {
+                runs.deleteRun(runId);
+            } else {
+                runs.updateRun(runId, TaskStore.fields("status", "held", "note",
+                        "daily limit of " + cap + " Claude runs reached; runs tomorrow"));
+            }
+            if (!runs.kvGet("cap_notified").equals(Optional.of(todayStart()))) {
+                runs.kvSet("cap_notified", todayStart());
+                notifier.notify("Jobs: daily Claude limit reached", cap + " Claude runs today; further Claude jobs "
+                        + "wait until tomorrow. Local jobs and your own tasks run as usual.", pageBase + "/jobs");
+            }
+            return true;
+        }
+    }
+
+    /** The text a local job (or a Claude box report or digest) works with. */
+    String gather(Job job, long runId) {
+        return gatherer.gather(job, runId);
     }
 
     /** What was held yesterday or earlier goes first today. */
@@ -344,56 +359,6 @@ public class JobEngine {
 
     private static String tail(String s, int n) {
         return s.length() > n ? s.substring(s.length() - n) : s;
-    }
-
-    // ---- gathering ----
-
-    /** The text a local job (or a Claude box report or digest) works with. */
-    String gather(Job job, long runId) {
-        try {
-            switch (job.kind()) {
-                case "box-report":
-                    return io.boxOverview();
-                case "digest": {
-                    int per = settings.localMaxChars() / job.sources().size();
-                    List<String> parts = job.sources().stream().map(s -> head(fetchSource(s), per)).toList();
-                    if (parts.stream().allMatch(p -> p.contains(SourceReader.FETCH_FAILED))) {
-                        throw new IllegalStateException("not a single source could be fetched");
-                    }
-                    return String.join("\n\n", parts);
-                }
-                case "repo-watch": {
-                    String since = JobText.sinceDay(runs.previousRunTime(job.name(), runId).orElse(null), clock.instant(),
-                            settings.tz(), 31);
-                    List<String> parts = job.sources().stream()
-                            .map(s -> SourceReader.watchRepo(io, s.substring("github:".length()), since)).toList();
-                    if (parts.stream().allMatch(p -> p.contains(SourceReader.FETCH_FAILED))) {
-                        throw new IllegalStateException("not a single repo could be fetched");
-                    }
-                    return String.join("\n\n", parts);
-                }
-                case "script": {
-                    Effects.ScriptResult r = io.runScript(job.repo(), job.script(), job.args(), runId);
-                    if (r.code() == 65) { // repo or path invalid, the script did not run
-                        throw new IllegalStateException(tail(r.output(), 300));
-                    }
-                    return "$ " + job.script() + " " + String.join(" ", job.args()) + "\n(exitcode " + r.code() + ")\n\n"
-                            + r.output();
-                }
-                default:
-                    throw new IllegalStateException("a " + job.kind() + " doesn't run locally");
-            }
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException(e.getMessage(), e);
-        }
-    }
-
-    private String fetchSource(String src) {
-        return SourceReader.fetchSource(io, src, clock.instant());
-    }
-
-    private static String head(String s, int n) {
-        return s.length() > n ? s.substring(0, n) : s;
     }
 
     // ---- the history ----

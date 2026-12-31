@@ -11,9 +11,7 @@ import dev.homelab.inbox.core.Effects.Repos;
 import dev.homelab.inbox.core.Effects.Research;
 import dev.homelab.inbox.core.Effects.Sessions;
 import dev.homelab.inbox.core.Effects.TaskCommands;
-import dev.homelab.inbox.core.Effects.Followups;
 import dev.homelab.inbox.core.Effects.JobIo;
-import dev.homelab.inbox.core.Effects.Notifier;
 import dev.homelab.inbox.read.Jobs;
 import dev.homelab.inbox.core.Effects.RoundRunner;
 import dev.homelab.inbox.core.Effects.TaskLog;
@@ -32,9 +30,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Wires the inbox core (H-026 K1): the effects are {@link ShadowEffects} unless {@code core.effects=live} wires
- * {@link LiveEffects} (H-028 W1), and the scheduler loop ({@link SchedulerLoop}) exists only when {@code core.scheduler.enabled=true}. Nothing here
- * opens a database connection at start.
+ * Wires the inbox core (H-026 K1): the effects are {@link ShadowEffects} unless {@code core.effects=live} (the box) wires
+ * the real ones ({@link LiveConfig}), and the scheduler loop ({@link SchedulerLoop}) exists only when
+ * {@code core.scheduler.enabled=true}. Nothing here opens a database connection at start.
  */
 @Configuration
 class CoreConfig {
@@ -59,10 +57,7 @@ class CoreConfig {
                 conf.confInt("MAX_TURNS", 80), conf.confInt("MAX_MINUTES", 30), conf.confInt("CAPPED_KEEP_DAYS", 7), 2);
     }
 
-    /**
-     * The one shadow implementation of every effect interface. A later task that adds a real implementation of an
-     * interface replaces this bean (and must then provide all of them), so shadow and real are never mixed by accident.
-     */
+    /** One implementation of every effect interface for tests and staging, so shadow and real are never mixed. */
     @Bean
     @ConditionalOnProperty(name = "core.effects", havingValue = "shadow", matchIfMissing = true)
     @ConditionalOnMissingBean(RoundRunner.class)
@@ -74,51 +69,6 @@ class CoreConfig {
     @ConditionalOnMissingBean(CommandRunner.class)
     CommandRunner commandRunner(LimitReports limit) {
         return new LimitWatch(new ProcessCommandRunner(), limit);
-    }
-
-    /** The real effects: only with {@code core.effects=live}. The beans these effects call back into are looked up late. */
-    @Bean
-    @ConditionalOnProperty(name = "core.effects", havingValue = "live")
-    LiveEffects liveEffects(CommandRunner commands, Settings conf, TaskStore store,
-                            dev.homelab.inbox.conversation.ConversationStore conversation,
-                            org.springframework.beans.factory.ObjectProvider<RoundFlow> flow,
-                            org.springframework.beans.factory.ObjectProvider<Router> router,
-                            org.springframework.beans.factory.ObjectProvider<BriefRounds> briefRounds,
-                            org.springframework.beans.factory.ObjectProvider<JobEngine> engine, Jobs jobs,
-                            dev.homelab.inbox.memory.MemoryRepo memoryRepo, dev.homelab.inbox.memory.MemoryWriter memoryWriter,
-                            dev.homelab.inbox.read.MemoryReader memoryReader, Cancellations cancellations,
-                            CoreSettings settings, dev.homelab.inbox.push.ChangeBus changes, RunRecords runs) {
-        Effects.Research[] research = new Effects.Research[1];
-        LiveEffects.Late late = new LiveEffects.Late() {
-            @Override
-            public RoundFlow flow() {
-                return flow.getObject();
-            }
-
-            @Override
-            public Router router() {
-                return router.getObject();
-            }
-
-            @Override
-            public BriefRounds briefRounds() {
-                return briefRounds.getObject();
-            }
-
-            @Override
-            public Effects.Research research() {
-                if (research[0] == null) {
-                    research[0] = new JobResearch(engine.getObject(), jobs::load);
-                }
-                return research[0];
-            }
-        };
-        LiveEffects effects = new LiveEffects(commands, conf, store,
-                (author, client, kind, text, link, ref) -> conversation.append(author, client, kind, text, link, ref), late,
-                cancellations, settings, new MemoryDoor(memoryRepo, memoryWriter, memoryReader), jobs::load);
-        effects.changes(changes);
-        effects.runs(runs);
-        return effects;
     }
 
     /** kitt's run records (H-040, docs/kitt-runs.md): files under {@code <runner home>/kitt-runs}. */
@@ -180,12 +130,11 @@ class CoreConfig {
     TaskActions taskActions(TaskStore store, CoreSettings settings, Cancellations cancellations, RoundRunner runner,
                             WorkingCopies copies, TaskLog log, ConversationNotes notes, FollowupChain followups,
                             java.util.concurrent.ExecutorService coreExecutor, Clock clock, Settings conf) {
-        String base = "http://" + conf.conf("TAILNET_NAME", "homelab") + ":" + conf.conf("INBOX_PORT", "8105");
         return new TaskActions(store, settings, cancellations, runner, copies, log, notes, followups, coreExecutor,
-                clock, base);
+                clock, pageBase(conf));
     }
 
-    /** The follow-up chain and the router (K3): nothing calls them while the scheduler is off. */
+    /** The follow-up chain and the router (K3). */
     @Bean
     FollowupChain followupChain(TaskStore store, CoreSettings settings, WorkingCopies copies, TaskLog log,
                                 Notifier notifier, Effects.TaskHistory history, Settings conf) {
@@ -213,15 +162,18 @@ class CoreConfig {
         return runs;
     }
 
-    /** Jobs and research in shadow (K6): the engine exists, nothing calls it, and its ticks do nothing while the
-     * scheduler is off. */
+    /** Jobs and research (K6). */
     @Bean
-    JobEngine jobEngine(JobRuns runs, TaskStore store, CoreSettings core, JobSettings settings, Jobs jobs, JobIo io,
-                        Notifier notifier, TaskLog log, ConversationNotes notes, WorkingCopies copies, Clock clock,
-                        java.util.concurrent.ExecutorService coreExecutor, Settings conf) {
-        String base = "http://" + conf.conf("TAILNET_NAME", "homelab") + ":" + conf.conf("INBOX_PORT", "8105");
-        return new JobEngine(runs, store, core, settings, jobs::load, io, notifier, log, notes, copies,
-                new Cancellations(), coreExecutor, clock, base);
+    JobEngine jobEngine(JobRuns runs, TaskStore store, CoreSettings core, JobSettings settings, Jobs jobs,
+                        JobEngine.Outside outside, Clock clock, java.util.concurrent.ExecutorService coreExecutor,
+                        Settings conf) {
+        return new JobEngine(runs, store, core, settings, jobs::load, outside,
+                new CoreRuntime(new Cancellations(), coreExecutor, clock, pageBase(conf)));
+    }
+
+    @Bean
+    JobEngine.Outside jobEffects(JobIo io, Notifier notifier, TaskLog log, ConversationNotes notes) {
+        return new JobEngine.Outside(io, notifier, log, notes);
     }
 
     @Bean
@@ -275,7 +227,7 @@ class CoreConfig {
         return briefs;
     }
 
-    /** Planner, reviewer and handoff of the briefs: not called by anything while the scheduler is off. */
+    /** Planner, reviewer and handoff of the briefs. */
     @Bean
     BriefRounds briefRounds(TaskStore store, Briefs briefs, Repos repos, Effects.RepoProfiles profiles,
                             Effects.BriefClaude claude, Effects.Diffs diffs, Effects.BriefGitHub github,
@@ -324,7 +276,7 @@ class CoreConfig {
         return new BriefPages(briefs, store, conf.tz().toString(), TaskActions.STATUS_NL::get);
     }
 
-    private static String pageBase(Settings conf) {
+    static String pageBase(Settings conf) {
         return "http://" + conf.conf("TAILNET_NAME", "homelab") + ":" + conf.conf("INBOX_PORT", "8105");
     }
 }

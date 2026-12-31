@@ -22,8 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The router of the inbox (H-026 K3): a message for the pseudo-repo {@code auto} is split by Claude (no tools) into child
  * tasks, one per repo, or comes back as one question. Ports {@code ROUTE_SYSTEM}, {@code parse_route} and
- * {@code route_task} of {@code router.py}. The Claude run is {@link RouteClaude}; in shadow it only records the call and
- * reports a failure, so a routed task ends as failed and no child is created from a real answer.
+ * {@code route_task} of {@code router.py}. The Claude run is {@link RouteClaude}.
  * One difference: Python inserts the children in one transaction, here one insert per child.
  */
 public class Router {

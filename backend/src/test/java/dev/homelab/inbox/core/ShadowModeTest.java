@@ -110,7 +110,8 @@ class ShadowModeTest {
         JobFixture.Recorder fx = new JobFixture.Recorder();
         CoreFixture.MutableClock clock = new CoreFixture.MutableClock("2026-11-18T10:00:00Z");
         JobEngine engine = new JobEngine(runs, new TaskStore(db, clock), CoreSettings.shadowDefaults(), JobFixture.SETTINGS,
-                () -> jobs, fx, fx, fx, fx, fx, new Cancellations(), Runnable::run, clock, "http://h");
+                () -> jobs, new JobEngine.Outside(fx, fx, fx, fx),
+                new CoreRuntime(new Cancellations(), Runnable::run, clock, "http://h"));
         engine.tick();
         engine.releaseHeld();
         assertThat(fx.calls()).isEmpty();

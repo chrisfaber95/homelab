@@ -5,109 +5,28 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.homelab.inbox.core.CommandRunner.Command;
 import dev.homelab.inbox.core.CommandRunner.Finished;
+import dev.homelab.inbox.core.LiveFixture.AllEffects;
+import dev.homelab.inbox.core.LiveFixture.FakeLate;
+import dev.homelab.inbox.core.LiveFixture.FakeRunner;
+import dev.homelab.inbox.core.LiveFixture.FakeStore;
 import dev.homelab.inbox.read.Settings;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** LiveEffects with a fake {@link CommandRunner} only: nothing here starts the real Claude, gh, git or ntfy. */
+/** The live effects with a fake {@link CommandRunner} only: nothing here starts the real Claude, gh, git or ntfy. */
 class LiveEffectsTest {
-
-    /** Records every command and answers with the first matching rule, else exit 0 and no output. */
-    static final class FakeRunner implements CommandRunner {
-        final List<Command> commands = new ArrayList<>();
-        final List<String> lines = new ArrayList<>();
-        Function<Command, Finished> answer = c -> new Finished(0, "", "", false);
-
-        @Override
-        public Finished run(Command c) {
-            commands.add(c);
-            Finished f = answer.apply(c);
-            if (c.onLine() != null) {
-                lines.forEach(c.onLine());
-            }
-            return f;
-        }
-
-        List<String> joined() {
-            return commands.stream().map(c -> String.join(" ", c.args())).toList();
-        }
-    }
-
-    /** The beans of the core the effects call back into: none of them is used by these tests. */
-    static final class FakeLate implements LiveEffects.Late {
-        RoundFlow flow = org.mockito.Mockito.mock(RoundFlow.class);
-        Router router = org.mockito.Mockito.mock(Router.class);
-        BriefRounds briefRounds = org.mockito.Mockito.mock(BriefRounds.class);
-        Effects.Research research = org.mockito.Mockito.mock(Effects.Research.class);
-
-        @Override
-        public RoundFlow flow() {
-            return flow;
-        }
-
-        @Override
-        public Router router() {
-            return router;
-        }
-
-        @Override
-        public BriefRounds briefRounds() {
-            return briefRounds;
-        }
-
-        @Override
-        public Effects.Research research() {
-            return research;
-        }
-    }
-
-    /** An in-memory memory store: what it was asked is in {@code calls}. */
-    static final class FakeStore implements LiveMemory.Store {
-        final List<String> calls = new ArrayList<>();
-        List<java.util.Map<String, Object>> entries = new ArrayList<>();
-        Path dir;
-
-        @Override
-        public void sync() {
-            calls.add("sync");
-        }
-
-        @Override
-        public Path file(String id) {
-            return dir.resolve(id + ".md");
-        }
-
-        @Override
-        public List<java.util.Map<String, Object>> entries() {
-            return entries;
-        }
-
-        @Override
-        public List<String> learned(List<String[]> blocks, String source, String link, String labelLower) {
-            blocks.forEach(b -> calls.add("learned " + String.join("|", b) + " from " + source + " " + link));
-            return List.of("1 item(s) saved to memory");
-        }
-
-        @Override
-        public boolean history(Task t, String label, String labelLower, String link, String statusNl, String title,
-                               String asked, String result) {
-            calls.add("history " + t.id() + " " + label + " " + statusNl + " " + title);
-            return true;
-        }
-    }
 
     @TempDir
     Path tmp;
     FakeRunner runner;
     List<String> notes;
-    LiveEffects fx;
+    AllEffects fx;
     FakeLate late;
     FakeStore memory;
     ConnectionSource db;
@@ -127,9 +46,8 @@ class LiveEffectsTest {
         db = CoreFixture.db();
         CoreFixture.clear(db);
         TaskStore store = new TaskStore(db, new CoreFixture.MutableClock("2026-11-26T10:00:00Z"));
-        fx = new LiveEffects(runner, new Settings(tmp.resolve("config"), env), store,
-                (a, c, k, t, l, r) -> notes.add(k + " " + t), late, new Cancellations(),
-                new CoreSettings(false, 4, 3, 80, 30, 7, 2), memory, Map::of);
+        fx = LiveFixture.live(runner, new Settings(tmp.resolve("config"), env), store,
+                (a, c, k, t, l, r) -> notes.add(k + " " + t), late, memory);
     }
 
     @Test

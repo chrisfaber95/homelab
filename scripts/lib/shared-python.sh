@@ -5,7 +5,7 @@
 # The switch is one rename of a link, so a program that starts meanwhile sees the old folder or the new one, whole.
 install_shared_python() {
   local repo=$1 dest=$2 program new link
-  for program in homelab-admin homelab-backup homelab-deploy; do
+  for program in homelab-admin homelab-backup homelab-deploy homelab-monitor; do
     python3 -B "$repo/bin/$program" --help >/dev/null
   done
   new=$(mktemp -d "$dest/.python-XXXXXXXX")

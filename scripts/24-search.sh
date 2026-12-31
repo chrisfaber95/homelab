@@ -10,7 +10,7 @@
 # query|ask`) and the MCP tool for Claude sessions (`homelab-search-mcp`, registered for the user claude).
 # The index is in the PostgreSQL database `search` (HL-19): the tables come from search/sql/. The first run moves the old
 # SQLite index over, vectors included, and keeps that file for 30 days.
-# homelab-rerun: root bin/homelab-search bin/homelab-search-mcp search config/search.json systemd/homelab-search-sync.service systemd/homelab-search-sync.timer systemd/homelab-search-api.service scripts/lib/postgres.sh scripts/lib/old-files.sh
+# homelab-rerun: root bin/homelab-search bin/homelab-search-mcp search python/homelab_shared/tailnet.py scripts/lib/shared-python.sh config/search.json systemd/homelab-search-sync.service systemd/homelab-search-sync.timer systemd/homelab-search-api.service scripts/lib/postgres.sh scripts/lib/old-files.sh
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -53,6 +53,9 @@ fi
 
 echo "== Programma's naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/search" "$DEST/config"
+# shellcheck source=lib/shared-python.sh
+source "$REPO/scripts/lib/shared-python.sh"
+install_shared_python "$REPO" "$DEST"
 for f in "$REPO"/search/*.py; do install -m 644 "$f" "$DEST/search/$(basename "$f")"; done
 install -m 755 "$REPO/bin/homelab-search" "$DEST/bin/homelab-search"
 install -m 755 "$REPO/bin/homelab-search-mcp" "$DEST/bin/homelab-search-mcp"

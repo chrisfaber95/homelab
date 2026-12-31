@@ -117,7 +117,7 @@ script in `scripts/` names its account and inputs in a header line:
 | `18-claude.sh` | claude | `claude/`, `config/claude.conf` |
 | `20-monitor.sh` | root | the `bin/` and `config/` files it installs |
 | `21-inbox.sh` | root | the `bin/` and `config/` files it installs |
-| `24-search.sh` | root | `bin/homelab-search`, `bin/homelab-search-mcp`, `search/`, `config/search.json`, its three units, `scripts/lib/postgres.sh`, `scripts/lib/old-files.sh` |
+| `24-search.sh` | root | `bin/homelab-search`, `bin/homelab-search-mcp`, `search/`, `python/homelab_shared/tailnet.py`, `scripts/lib/shared-python.sh`, `config/search.json`, its three units, `scripts/lib/postgres.sh`, `scripts/lib/old-files.sh` |
 | `27-backend.sh` | root | `backend/`, `systemd/homelab-inbox-backend.service`, `config/inbox.conf`; see `docs/inbox-backend.md` |
 | `28-inbox-db.sh` | root | the script itself, `scripts/lib/postgres.sh`; see `docs/inbox-db.md` |
 | `05-09-base.sh`, `19-admin.sh`, `22-claude-chris.sh` | manual | |
@@ -134,8 +134,16 @@ recorded, if the script replaced its program file. A run that stops anyway count
 retried in a loop.
 
 **Shared Python code.** `python/` holds the code that several programs share (`homelab_shared`) and the parts of
-`homelab-admin` (`homelab_admin`). `scripts/lib/shared-python.sh` installs it next to `bin/`, in one step, and only
+`homelab-admin`, `homelab-deploy` (`docs/projects.md`), `homelab-backup` and `homelab-voice-bench`. A program's start file in
+`bin/` finds it next to `bin/`. `scripts/lib/shared-python.sh` installs it next to `bin/`, in one step, and only
 after the new programs start; otherwise the script stops and the installed version keeps running.
+
+| In `homelab_shared` | For |
+| --- | --- |
+| `settings.py`, `json_file.py`, `clock.py` | `config/*.conf`, state files, times |
+| `ntfy.py` | messages to the phone |
+| `tailnet.py` | an HTTP server that only answers loopback and the tailnet |
+| `github.py`, `ci_gate.py`, `ci_rules.py` | GitHub, and whether a commit passed its CI |
 
 **The parts of `homelab-admin`.** `bin/homelab-admin` only starts `python/homelab_admin/cli.py`; `service.py` puts the
 parts together and each one gets what it needs through its constructor. A change to any of them is a new version, so the

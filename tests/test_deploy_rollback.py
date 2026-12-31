@@ -9,7 +9,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from admin_box import load_program
+from deploy_box import ROOT
+
+from homelab_deploy.config import DeployConfig
+from homelab_deploy.service import DeployService
 
 OLD, NEW = "a" * 40, "b" * 40
 # Logs what is asked; a unit counts as running only when the release in use has a file `works`.
@@ -31,12 +34,14 @@ class Rollback(unittest.TestCase):
         systemctl.chmod(0o755)
         env = {"DEPLOY_ROOT": str(self.root), "SYSTEMCTL": str(systemctl), "SERVICE_SETTLE_SECONDS": "0", "NTFY_FAKE": "1",
                "HEALTH_WAIT_SECONDS": "0"}
-        with mock.patch.dict(os.environ, env):
-            self.deploy = load_program("homelab-deploy")
-        self.deploy.log = lambda name, message: None
+        service = DeployService(DeployConfig.load(ROOT / "config", {**os.environ, **env}))
+        self.deploy = service.rollout
+        quiet = mock.patch("homelab_deploy.rollout.log")
+        quiet.start()
+        self.addCleanup(quiet.stop)
         (self.root / "repos" / "app").mkdir(parents=True)
         self.release(OLD, works=True)
-        self.deploy.point_current("app", OLD)
+        service.releases.point_current("app", OLD)
 
     def release(self, sha, works):
         """A release that has been built already."""

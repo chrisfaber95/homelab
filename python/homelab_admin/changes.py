@@ -1,5 +1,6 @@
 """Approved changes: changes/<NNNN-name>/apply.sh in the repo, each run once as root after its merge."""
-from .clock import now
+from homelab_shared.clock import now
+
 from .hashing import file_hash
 from .safety_net import Job
 

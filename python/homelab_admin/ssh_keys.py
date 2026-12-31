@@ -5,7 +5,8 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime
 
-from .clock import has_passed
+from homelab_shared.clock import has_passed
+
 from .errors import Refused
 
 STATE = "keys"

@@ -397,7 +397,8 @@ Do not reinstall the voice service for that. Running `homelab-voice-check` as a 
 ## Measuring speed (`bin/homelab-voice-bench`)
 
 Brief H-033's speed criteria are measured with `bin/homelab-voice-bench` (Python stdlib only; run it on the box, as `inbox`,
-`claude` or any account that can reach the services; it switches nothing and writes no audio or text to disk):
+`claude` or any account that can reach the services; it switches nothing and writes no audio or text to disk;
+the code is in `python/homelab_voice_bench/`):
 
 ```
 bin/homelab-voice-bench turns --runs 10 [--kinds home,status] [--json out.json]   # per-step medians of a home and a status turn

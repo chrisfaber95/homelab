@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from homelab_shared.github import DEFAULT_API
+from homelab_shared.settings import read_settings
 
 FILES = ("deploy.conf", "admin.conf", "backup.conf")
 # What the box keeps before an approved change, to be able to go back.
@@ -37,7 +38,7 @@ class AdminConfig:
     @classmethod
     def load(cls, folder, env):
         """A setting in one of the files can be replaced by an environment variable of the same name."""
-        conf = {key: env.get(key, value) for key, value in read_files(folder).items()}
+        conf = read_settings(*(folder / name for name in FILES), env=env)
         return cls(
             state_dir=Path(conf["STATE_DIR"]),
             repo_dir=Path(conf["REPO_DIR"]),
@@ -76,15 +77,3 @@ class TestMode:
             return None
         return cls(ufw_status=env.get("FAKE_UFW_STATUS", ""), reachable=env.get("FAKE_REACHABLE", "1") == "1",
                    keys_dir=Path(env["AUTH_KEYS_DIR"]))
-
-
-def read_files(folder):
-    """KEY="value" lines; a later file wins."""
-    conf = {}
-    for path in (folder / name for name in FILES):
-        for line in path.read_text().splitlines() if path.exists() else []:
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                conf[key.strip()] = value.strip().strip('"')
-    return conf

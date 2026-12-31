@@ -1,7 +1,7 @@
 """The log of every change to the box: one JSON line each, readable for everyone."""
 import json
 
-from .clock import now
+from homelab_shared.clock import now
 
 
 class ChangeLog:

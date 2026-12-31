@@ -19,7 +19,7 @@ Turns box events (`docs/events.md`) into announcements and delivers them to kitt
 5. **Kitt open** (an announcement stream is open): a conversation entry with ref `announce:<id>:kitt`, and the announcement
    on the stream. **No tab open**: the entry has ref `announce:<id>:discord` and a `link` that opens it in kitt
    (`KITT_PUBLIC_URL`, default the HTTPS gate). The Discord bot skips entries from client `announcer` whose ref ends `:kitt`
-   (`shown_in_kitt` in `discord-bot/bot_core.py`) and posts the others, one message per group.
+   (`shown_in_kitt` in `discord-bot/bot_relay.py`) and posts the others, one message per group.
 6. Test events appear on the stream only: no conversation entry, never spoken, counted or sent to Discord.
 
 Texts are templates in English and Dutch (formal "u"), in the persona's voice; failures are plain. No Claude call, no model.

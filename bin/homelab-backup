@@ -14,7 +14,6 @@ Voor tests overschrijfbaar met BACKUP_DIR, BACKUP_STATUS, BACKUP_LIST, RESTORE_R
 """
 import argparse
 import glob
-import json
 import os
 import shutil
 import sqlite3
@@ -23,7 +22,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,28 +30,17 @@ sys.path.insert(0, str(ROOT / "python"))
 
 from homelab_backup.databases import DumpError, database_of  # noqa: E402
 from homelab_backup.dumps import DumpFolder  # noqa: E402
+from homelab_shared.clock import now  # noqa: E402
+from homelab_shared.json_file import read_json, write_json  # noqa: E402
+from homelab_shared.settings import read_settings  # noqa: E402
 
 
-def load_config():
-    conf = {}
-    for line in (ROOT / "config" / "backup.conf").read_text().splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            conf[key.strip()] = os.environ.get(key.strip(), value.strip().strip('"'))
-    return conf
-
-
-CONF = load_config()
+CONF = read_settings(ROOT / "config" / "backup.conf", env=os.environ)
 BACKUP_DIR = Path(CONF["BACKUP_DIR"])
 STATUS = Path(CONF["BACKUP_STATUS"])
 LIST = Path(os.environ.get("BACKUP_LIST", ROOT / "config" / "backup.list"))
 # Wat er tijdens een restore stil moet liggen, zodat niets de teruggezette bestanden overschrijft.
 SERVICES = ["tailscaled", "ntfy", "llm-helper", "homelab-admin", "homelab-app-claude-dashboard"]
-
-
-def now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def paths():
@@ -107,14 +95,6 @@ def free_space():
     return st.f_bavail * st.f_frsize, round(100 * st.f_bavail / st.f_blocks)
 
 
-def write_status(status):
-    STATUS.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATUS.with_suffix(".tmp")
-    tmp.write_text(json.dumps(status, indent=2))
-    tmp.chmod(0o644)
-    tmp.replace(STATUS)
-
-
 def cmd_run():
     status = {"at": now(), "ok": False, "dir": str(BACKUP_DIR)}
     try:
@@ -151,17 +131,10 @@ def cmd_run():
         status["free_bytes"], status["free_pct"] = free_space()
     except OSError:
         pass
-    last_ok = read_status().get("last_ok")
+    last_ok = read_json(STATUS, {}).get("last_ok")
     status["last_ok"] = status["at"] if status["ok"] else last_ok
-    write_status(status)
+    write_json(STATUS, status, mode=0o644)
     return 0 if status["ok"] else 1
-
-
-def read_status():
-    try:
-        return json.loads(STATUS.read_text())
-    except (OSError, ValueError):
-        return {}
 
 
 def backups():
@@ -188,7 +161,7 @@ def cmd_list():
         print(f"{f.name}  {f.stat().st_size // 1024:>8} KiB")
     for f in sorted(BACKUP_DIR.glob("homelab-*.dump"), reverse=True):
         print(f"{f.name}  {f.stat().st_size // 1024:>8} KiB")
-    s = read_status()
+    s = read_json(STATUS, {})
     if s:
         print(f"\nLaatste run {s['at']}: {'ok' if s.get('ok') else 'MISLUKT: ' + s.get('error', '')}; "
               f"vrij {s.get('free_bytes', 0) // 2**30} GB ({s.get('free_pct', '?')}%)")

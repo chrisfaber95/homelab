@@ -121,6 +121,21 @@ het script opnieuw.
 - Na een reboot: de rootless Docker van `deploy` en `homelab-deploy` starten via systemd (linger), en
   `homelab-deploy` doet `compose up` voor elke compose-repo. Services zijn gewone systemd-units.
 
+### The parts of `homelab-deploy`
+
+`bin/homelab-deploy` only starts `python/homelab_deploy/cli.py`; `service.py` puts the parts together and each one gets
+what it needs through its constructor. A new kind of repo is a class in `kinds/`, listed in `service.py` and `repo_list.py`.
+
+| File | Job |
+| --- | --- |
+| `cli.py`, `config.py`, `status_report.py` | command line, settings, `homelab-deploy status` |
+| `loop.py`, `round.py`, `hints.py` | when to look, and one round: check every repo, then at most one deploy |
+| `repo_list.py`, `repo_check.py`, `removal.py` | `config/repos.conf`, the check of one repo, a repo that left the list |
+| `commit_gate.py` | which commit may be deployed, and the message when one may not |
+| `repo_sync.py`, `releases.py` | the deploy-clones, the releases and `current` |
+| `rollout.py`, `app_health.py` | one deploy, and the way back when it doesn't start or answer |
+| `kinds/` | how a `sync`, `compose` or `service` repo is built, started and stopped |
+
 ## Status
 
 ```

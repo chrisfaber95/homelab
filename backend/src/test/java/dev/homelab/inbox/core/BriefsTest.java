@@ -1036,35 +1036,35 @@ class BriefsTest {
         assertThat(fx.comments).containsExactly("**Brief review** (" + BID + ", round 1): all fine\n\n- ✅ c: n"
                 + "\n\n⚠️ Outside this task (a note, not a miss):\n- docs/a.md: the docs task does this"
                 + "\n\n<!-- homelab-inbox review -->");
-        assertThat(BriefRounds.REVIEW_SYSTEM).contains("\"outside\" lists changes in the diff that serve none of this task's criteria")
+        assertThat(BriefReview.SYSTEM).contains("\"outside\" lists changes in the diff that serve none of this task's criteria")
                 .contains("It never changes a\ncriterion's verdict");
     }
 
     /** new: the reviewer's "outside" list is optional, cut per entry, capped at 10 and skips empty entries */
     @Test
     void theOutsideListIsOptional() {
-        assertThat(BriefParsing.parseReview(review(row("c", "pass"))).outside()).isEmpty();
+        assertThat(BriefReview.parse(review(row("c", "pass"))).outside()).isEmpty();
         StringBuilder many = new StringBuilder("\"\", \"" + "o".repeat(400) + "\"");
         for (int i = 0; i < 12; i++) {
             many.append(", \"x").append(i).append("\"");
         }
-        BriefParsing.Review r = BriefParsing.parseReview("```review\n{\"criteria\":[" + row("c", "pass") + "],\"outside\":["
+        BriefReview r = BriefReview.parse("```review\n{\"criteria\":[" + row("c", "pass") + "],\"outside\":["
                 + many + "]}\n```");
         assertThat(r.outside()).hasSize(10);
         assertThat(r.outside().get(0)).hasSize(300);
         assertThat(r.outside().get(1)).isEqualTo("x0");
-        assertThat(BriefParsing.parseReview("```review\n{\"criteria\":[" + row("c", "pass") + "],\"outside\":\"x\"}\n```")
+        assertThat(BriefReview.parse("```review\n{\"criteria\":[" + row("c", "pass") + "],\"outside\":\"x\"}\n```")
                 .outside()).isEmpty();
     }
 
     /** new: parse_review rules: no block, no criteria, unknown verdicts become unclear, long text is cut */
     @Test
     void theReviewIsChecked() {
-        assertThatThrownBy(() -> BriefParsing.parseReview("x")).hasMessage("the reviewer gave no review block");
-        assertThatThrownBy(() -> BriefParsing.parseReview("```review\n{\"criteria\":[]}\n```")).hasMessage("the reviewer judged no criteria");
-        BriefParsing.Review r = BriefParsing.parseReview(review("{\"criterion\":\"c\",\"verdict\":\"PASS\"}",
+        assertThatThrownBy(() -> BriefReview.parse("x")).hasMessage("the reviewer gave no review block");
+        assertThatThrownBy(() -> BriefReview.parse("```review\n{\"criteria\":[]}\n```")).hasMessage("the reviewer judged no criteria");
+        BriefReview r = BriefReview.parse(review("{\"criterion\":\"c\",\"verdict\":\"PASS\"}",
                 "{\"criterion\":\"d\",\"verdict\":\"maybe\",\"note\":\"" + "n".repeat(400) + "\"}", "{\"criterion\":\"e\"}", "\"junk\""));
-        assertThat(r.rows()).extracting(BriefParsing.ReviewRow::verdict).containsExactly("pass", "unclear", "unclear");
+        assertThat(r.rows()).extracting(BriefReview.Row::verdict).containsExactly("pass", "unclear", "unclear");
         assertThat(r.rows().get(1).note()).hasSize(300);
         assertThat(r.summary()).isEqualTo("all fine");
     }

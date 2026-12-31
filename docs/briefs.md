@@ -128,6 +128,8 @@ large scaffold PR is still reviewed on its code.
 - The reviewer also lists changes outside the task (serving none of its criteria, e.g. another task's work) under
   "⚠️ Outside this task" in its comment and in the verdict. That is a note, not a ❌: it never sends the task back and
   doesn't stop a "build without me" merge.
+- It also lists new code that breaks the structure rule of `claude/CLAUDE.md` under "📐 Structure" (HL-14), a note as
+  well. File sizes are not up to the reviewer: `scripts/check-file-sizes.py` fails CI on those.
 - The reviewer's comments carry `<!-- homelab-inbox review -->` and never trigger a round themselves.
 
 ## Build without me

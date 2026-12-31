@@ -30,7 +30,7 @@ class LimitReachesTheEndpointTest {
     @TempDir
     Path tmp;
     final LimitBox box = new LimitBox(new LimitBox.At("2026-12-09T10:00:00Z"));
-    final LiveEffectsTest.FakeRunner claude = new LiveEffectsTest.FakeRunner();
+    final LiveFixture.FakeRunner claude = new LiveFixture.FakeRunner();
     final CommandRunner commands = new LimitWatch(claude, box.memory);
 
     @BeforeEach
@@ -50,11 +50,10 @@ class LimitReachesTheEndpointTest {
         ConnectionSource db = CoreFixture.db();
         CoreFixture.clear(db);
         CoreFixture.insert(db, 11, "homelab", "running");
-        LiveEffects effects = new LiveEffects(commands, new Settings(tmp.resolve("config"), Map.of("RUNNER_DIR", "/r",
-                "TASK_CMD", "fake", "INBOX_RUNNER_HOME", tmp.toString())),
+        LiveFixture.AllEffects effects = LiveFixture.live(commands, new Settings(tmp.resolve("config"), Map.of("RUNNER_DIR",
+                "/r", "TASK_CMD", "fake", "INBOX_RUNNER_HOME", tmp.toString())),
                 new TaskStore(db, new CoreFixture.MutableClock("2026-12-09T10:00:00Z")), (a, c, k, t, l, r) -> { },
-                new LiveEffectsTest.FakeLate(), new Cancellations(), new CoreSettings(false, 4, 3, 80, 30, 7, 2),
-                new LiveEffectsTest.FakeStore(), Map::of);
+                new LiveFixture.FakeLate(), new LiveFixture.FakeStore());
         String event = "{\"event\":\"result\",\"raw\":" + REFUSED + "}";
         claude.lines.add(event);
         claude.answer = c -> new Finished(1, event, "", false);

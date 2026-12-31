@@ -13,10 +13,15 @@ import zlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+import psycopg2
+import shared_postgres
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "search"))
 import chunkers  # noqa: E402
+import embedder  # noqa: E402
 import index  # noqa: E402
+from query import SearchQuery  # noqa: E402
 
 FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKE1234567890abcdef"
 FAKE_PASSWORD = "hunter2-planted-pw"
@@ -35,7 +40,7 @@ class FakeEmbedder:
         v = [0.0] * DIMS
         for w in text.lower().split():
             v[zlib.crc32(w.strip(".,:;()[]\"'").encode()) % DIMS] += 1.0  # not hash(): that is salted per run
-        return index.normalize(v)
+        return embedder.normalize(v)
 
     def documents(self, texts):
         self.embedded += texts
@@ -49,7 +54,9 @@ def jline(role, text, ts, cwd="/var/lib/inbox/work/9/repo"):
     return json.dumps({"type": role, "timestamp": ts, "cwd": cwd, "message": {"role": role, "content": text}})
 
 
-class SearchTest(unittest.TestCase):
+class SearchFixture(unittest.TestCase):
+    """A vault, a product repo, transcripts, repos and a memory branch, a fake embedder, and an empty index."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -92,16 +99,36 @@ class SearchTest(unittest.TestCase):
             s["paths"] = paths[s["name"]]
         conf["sources"][-1]["git_branch"] = "memory"
         conf["sources"][-1]["fetch"] = False
-        conf["db"] = str(t / "index.db")
+        shared_postgres.new_database("search", ("search_writer", "search_reader"), ROOT / "search" / "sql")
+        conf["database"] = f"host={shared_postgres.server().root} dbname=search"
         self.conf, self.emb = conf, FakeEmbedder()
-        self.idx = index.Index(conf, self.emb)
-        self.addCleanup(self.idx.close)
+
+    def sync(self, log=lambda *_: None):
+        return index.sync(self.conf, self.emb, log=log)
+
+    def query(self, text, **options):
+        reader = SearchQuery(self.conf, self.emb)
+        try:
+            return reader.query(text, **options)
+        finally:
+            reader.close()
+
+    def rows(self, statement):
+        conn = psycopg2.connect(self.conf["database"], user="postgres")
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(statement)
+                return cursor.fetchall()
+        finally:
+            conn.close()
 
     def all_rows(self):
-        return self.idx.db.execute("SELECT source, type, path, location, date, project, text FROM chunks").fetchall()
+        return self.rows("SELECT source, type, path, location, date, project, text FROM live.chunks ORDER BY id")
 
+
+class SearchTest(SearchFixture):
     def test_covers_every_source_type_with_metadata(self):
-        self.idx.sync(log=lambda *_: None)
+        self.sync()
         types = {r[1] for r in self.all_rows()}
         self.assertEqual(types, {"wiki", "product", "transcript", "repo-doc", "repo-code", "memory"})
         by = {(r[0], r[2], r[3]): r for r in self.all_rows()}
@@ -117,36 +144,33 @@ class SearchTest(unittest.TestCase):
         self.assertNotIn("tool output not indexed", " ".join(r[6] for r in self.all_rows()))
 
     def test_fake_secrets_are_not_stored_or_returned(self):
-        self.idx.sync(log=lambda *_: None)
+        self.sync()
         secrets = (FAKE_KEY, FAKE_PASSWORD, FAKE_ENV, FAKE_PEM)
         for r in self.all_rows():
             for s in secrets:
                 self.assertNotIn(s, " ".join(map(str, r)))
-        self.idx.close()
-        raw = Path(self.conf["db"]).read_bytes()
+        dump = shared_postgres.server().run("pg_dump", "search")  # every table and column
         for s in secrets:
-            self.assertNotIn(s.encode(), raw)
+            self.assertNotIn(s, dump)
         for s in secrets:  # a query for the secret itself returns nothing that contains it
-            hits = index.Index(self.conf, self.emb).query(s, k=50)
+            hits = self.query(s, k=50)
             self.assertFalse([h for h in hits if s in json.dumps(h)])
-        self.assertNotIn(FAKE_ENV.encode(), b"".join(  # the .env file is excluded outright
-            r[6].encode() for r in index.Index(self.conf, self.emb).db.execute(
-                "SELECT source, type, path, location, date, project, text FROM chunks WHERE path LIKE '%.env%'")))
+        self.assertFalse([r for r in self.all_rows() if ".env" in r[2]])  # the .env file is excluded outright
         # nor did the embedder ever receive one
         for text in self.emb.embedded:
             for s in secrets:
                 self.assertNotIn(s, text)
 
     def test_incremental_only_changed_file_is_reindexed(self):
-        self.idx.sync(log=lambda *_: None)
+        self.sync()
         n = len(self.emb.embedded)
-        again = self.idx.sync(log=lambda *_: None)
+        again = self.sync()
         self.assertEqual((again["files_indexed"], again["files_removed"], len(self.emb.embedded)), (0, 0, n))
         p = self.tmp / "vault/wiki/projects/alpha.md"
         p.write_text(p.read_text().replace("Nothing open.", "One open question about vectors."))
         os.utime(p, (1, 1))  # key changes even on a coarse clock
         log = []
-        st = self.idx.sync(log=log.append)
+        st = self.sync(log=log.append)
         self.assertEqual(st["files_indexed"], 1)
         self.assertEqual(log, ["indexed second-brain: wiki/projects/alpha.md"])
         self.assertEqual(st["chunks_embedded"], 1)  # unchanged sections reuse their vectors
@@ -154,52 +178,51 @@ class SearchTest(unittest.TestCase):
         self.assertIn("vectors", " ".join(r[6] for r in self.all_rows()))
         # touched but identical content: hashed, not re-indexed
         os.utime(p, (2, 2))
-        self.assertEqual(self.idx.sync(log=lambda *_: None)["files_indexed"], 0)
+        self.assertEqual(self.sync()["files_indexed"], 0)
 
     def test_deleted_and_switched_off_sources_leave_the_index(self):
-        self.idx.sync(log=lambda *_: None)
+        self.sync()
         (self.tmp / "repos/one/README.md").unlink()
-        st = self.idx.sync(log=lambda *_: None)
+        st = self.sync()
         self.assertEqual(st["files_removed"], 1)
         self.assertFalse([r for r in self.all_rows() if r[2].endswith("README.md")])
         for s in self.conf["sources"]:
             if s["name"] == "inbox-transcripts":
                 s["enabled"] = False
-        st = self.idx.sync(log=lambda *_: None)
+        st = self.sync()
         self.assertEqual(st["sources_removed"], 1)
         self.assertNotIn("transcript", {r[1] for r in self.all_rows()})
 
     def test_filters_by_project_and_type(self):
-        self.idx.sync(log=lambda *_: None)
-        hits = self.idx.query("deploy dashboard", k=50, type="transcript")
+        self.sync()
+        hits = self.query("deploy dashboard", k=50, type="transcript")
         self.assertTrue(hits and {h["type"] for h in hits} == {"transcript"})
-        hits = self.idx.query("sqlite storage", k=50, project="alpha")
+        hits = self.query("sqlite storage", k=50, project="alpha")
         self.assertTrue(hits and {h["project"] for h in hits} == {"alpha"})
         self.assertEqual(hits[0]["location"], "Alpha > Decisions")
 
     def test_sources_are_never_written(self):
         def snapshot():
             return {str(p): (p.stat().st_mtime_ns, p.read_bytes()) for p in self.tmp.rglob("*")
-                    if p.is_file() and "index.db" not in p.name and ".git/" not in str(p)}
+                    if p.is_file() and ".git/" not in str(p)}
         before = snapshot()
-        self.idx.sync(log=lambda *_: None)
+        self.sync()
         self.assertEqual(before, snapshot())
 
     def test_changed_scrub_patterns_need_a_rebuild(self):
-        self.idx.sync(log=lambda *_: None)
+        self.sync()
         self.conf["scrub"] = self.conf["scrub"][:-1]
         with self.assertRaises(index.FingerprintMismatch):
-            index.Index(self.conf, self.emb).sync(log=lambda *_: None)
+            self.sync()
         index.rebuild(self.conf, self.emb, log=lambda *_: None)
-        self.assertGreater(index.Index(self.conf, self.emb).status()["chunks"], 0)
+        self.assertGreater(len(self.all_rows()), 0)
+        self.assertEqual(self.sync()["files_indexed"], 0)
 
     def test_rebuild_matches_a_fresh_sync(self):
-        self.idx.sync(log=lambda *_: None)
+        self.sync()
         want = sorted(self.all_rows())
-        self.idx.close()
         index.rebuild(self.conf, self.emb, log=lambda *_: None)
-        self.assertEqual(sorted(index.Index(self.conf, self.emb).db.execute(
-            "SELECT source, type, path, location, date, project, text FROM chunks").fetchall()), want)
+        self.assertEqual(sorted(self.all_rows()), want)
 
 
 class ChunkerTest(unittest.TestCase):
@@ -248,7 +271,7 @@ class EmbedderHttpTest(unittest.TestCase):
         srv = HTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
-        e = index.Embedder({"model": "m", "url": f"http://127.0.0.1:{srv.server_port}", "doc_prefix": "d: "})
+        e = embedder.Embedder({"model": "m", "url": f"http://127.0.0.1:{srv.server_port}", "doc_prefix": "d: "})
         vecs = e.documents(["a", "b"])
         self.assertEqual(seen["path"], "/api/embed")
         self.assertEqual(seen["body"]["input"], ["d: a", "d: b"])

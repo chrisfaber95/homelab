@@ -23,8 +23,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>PUT, PATCH, DELETE: on {@code /api/*} the same checks, then 405; elsewhere 501, unchecked, like Python.</li>
  *   <li>Any other method: 501.</li>
  * </ul>
- * Errors are {@code {"error": "..."}} on {@code /api/*} and a small HTML page elsewhere. Not active until H-027
- * ({@link FrontDoorEnabled}). {@code /api/chat/action} is the chat door's (loopback and bearer token, H-028 W4a) and skips the owner and CSRF
+ * Errors are {@code {"error": "..."}} on {@code /api/*} and a small HTML page elsewhere. Active where
+ * {@link FrontDoorEnabled} says so (the box). {@code /api/chat/action} is the chat door's (loopback and bearer token, H-028 W4a) and skips the owner and CSRF
  * checks. {@code GET /api/backend/health} from a loopback address skips them too: the box's own scripts check it, and it
  * answers a fixed body. The kitt door answers before this filter (`KittDoorFilter`, H-028 W4b); the gate on 8121 is W5.
  */

@@ -15,7 +15,8 @@ from throwaway_postgres import ThrowawayPostgres
 
 ROOT = Path(__file__).resolve().parent.parent
 PRETEND = f"""set -euo pipefail
-source "{ROOT}/scripts/lib/postgres.sh"; source "{ROOT}/scripts/lib/llm-db.sh"
+source "{ROOT}/scripts/lib/postgres.sh"; source "{ROOT}/scripts/lib/old-files.sh"
+source "{ROOT}/scripts/lib/llm-db.sh"
 as_postgres() {{ PGUSER=postgres "$@"; }}
 as_account() {{ shift; env -u PGUSER "$@"; }}
 systemctl() {{ echo "systemctl $*"; }}
@@ -23,7 +24,7 @@ systemd-tmpfiles() {{ mkdir -p "$LLM_OLD_LOGS"; }}
 chown() {{ :; }}
 sleep() {{ command sleep 0.2; }}
 LLM_ROUTER_SQLITE=$BOX/llm-router/router.db; LLM_HELPER_SQLITE=$BOX/llm-helper/usage.db
-LLM_OLD_LOGS=$BOX/old; LLM_TMPFILES=$BOX/tmpfiles.conf
+LLM_OLD_LOGS=$BOX/old; TMPFILES_DIR=$BOX
 """
 
 
@@ -118,8 +119,8 @@ class OldLogs(InstallCase):
         self.assertEqual((self.count("requests"), self.count("calls")), ("1", "1"))
         kept = [self.box / "old" / file.name for file in self.old]
         self.assertTrue(all(time.time() - file.stat().st_mtime < 60 for file in kept))  # the 30 days start now
-        self.assertIn(f"d {self.box}/old 0700 root root m:30d", (self.box / "tmpfiles.conf").read_text())
-        self.assertEqual([p.name for p in self.box.iterdir() if "llm" in p.name], [])  # no empty folder, no dead link
+        self.assertIn(f"d {self.box}/old 0700 root root m:30d", (self.box / "homelab-llm-sqlite.conf").read_text())
+        self.assertEqual([p.name for p in self.box.iterdir() if p.name.startswith("llm-")], [])  # no empty folder, no dead link
         self.assertEqual(self.ok(f'llm_import_old_logs "{ROOT}"'), "")  # again: nothing to do, nothing stopped
 
     def test_a_failed_import_leaves_the_files_and_the_script_goes_on(self):

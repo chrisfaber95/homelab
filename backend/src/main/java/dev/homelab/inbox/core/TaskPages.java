@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The data of the task pages ({@code overview.tasks_view}, {@code task_view}, {@code task_row_view}; H-026 final coverage
  * check), as the maps the JSON API shows: the queue and history, and one task with every derived fact, the forms that
  * apply ({@code actions}) and the log so far. Pure: it reads through {@link TaskStore}, {@link FollowupChain} and
- * {@link Briefs}. No route uses it yet (the route stays in Python until H-027).
+ * {@link Briefs}.
  */
 public class TaskPages {
 

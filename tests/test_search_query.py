@@ -17,12 +17,17 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import psycopg2
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "search"))
 import answer  # noqa: E402
 import index  # noqa: E402
 import server  # noqa: E402
-from test_search_index import FAKE_KEY, SearchTest  # noqa: E402
+import store  # noqa: E402
+import query  # noqa: E402
+from query import SearchQuery  # noqa: E402
+from test_search_index import FAKE_KEY, SearchFixture  # noqa: E402
 
 
 def load_script(name):
@@ -43,12 +48,10 @@ class FakeRouter:
         return {"output": self.output, "backend": "local", "outcome": "ok", "request_id": "abc123def456"}
 
 
-class QueryTest(unittest.TestCase):
-    setUp = SearchTest.setUp  # the same fixture: vault, product, transcripts, repos, memory, fake embedder
-
+class QueryTest(SearchFixture):
     def synced(self):
-        self.idx.sync(log=lambda *_: None)
-        self.ro = index.Index(self.conf, self.emb, readonly=True)
+        self.sync()
+        self.ro = SearchQuery(self.conf, self.emb)
         self.addCleanup(self.ro.close)
         return self.ro
 
@@ -132,22 +135,26 @@ class QueryTest(unittest.TestCase):
 
     def test_query_side_never_writes_the_index(self):
         self.synced()
-        before = Path(self.conf["db"]).read_bytes()
-        ro = index.Index(self.conf, self.emb, readonly=True)
-        answer.search(ro, self.conf, "sqlite")
-        with self.assertRaises(Exception):
-            ro.db.execute("DELETE FROM chunks")
-        ro.close()
-        self.assertEqual(Path(self.conf["db"]).read_bytes(), before)
-        missing = dict(self.conf, db=str(self.tmp / "none.db"))
-        with self.assertRaises(FileNotFoundError):
-            index.Index(missing, self.emb, readonly=True)
-        self.assertFalse((self.tmp / "none.db").exists())
+        before = self.all_rows()
+        conn = store.connect(self.conf["database"], store.READER)
+        self.addCleanup(conn.close)
+        conn.autocommit = True
+        for statement in ("DELETE FROM chunks", "UPDATE meta SET value = 'x'", "INSERT INTO meta VALUES ('a', 'b')",
+                          "TRUNCATE files", "CREATE TABLE live.x (n int)", "CREATE SCHEMA building", "SET ROLE search_writer"):
+            with self.subTest(statement=statement), self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                conn.cursor().execute(statement)
+        self.assertEqual(self.all_rows(), before)
+
+    def test_no_database_and_no_index_are_clear_errors(self):
+        with self.assertRaisesRegex(store.IndexUnavailable, "cannot be reached"):
+            SearchQuery(dict(self.conf, database="host=/nonexistent dbname=search"), self.emb)
+        with self.assertRaisesRegex(index.FingerprintMismatch, "there is no index yet"):
+            self.query("anything")
 
     def test_stale_index_is_refused_on_query(self):
         self.synced()
         self.conf["scrub"] = self.conf["scrub"] + [{"name": "x", "regex": "zzz"}]
-        ro = index.Index(self.conf, self.emb, readonly=True)
+        ro = SearchQuery(self.conf, self.emb)
         with self.assertRaises(index.FingerprintMismatch):
             ro.query("sqlite")
         ro.close()
@@ -156,9 +163,8 @@ class QueryTest(unittest.TestCase):
         self.assertIsNone(answer.link_for(self.conf, {"source": "inbox-transcripts", "path": "a/b.jsonl"}))
 
 
-class ApiTest(unittest.TestCase):
+class ApiTest(SearchFixture):
     """HTTP API, MCP tool and CLI on top of the same fixture."""
-    setUp = SearchTest.setUp
     synced = QueryTest.synced
 
     def start(self, router=None):
@@ -248,8 +254,8 @@ class ApiTest(unittest.TestCase):
         conf_file = self.tmp / "search.json"
         conf_file.write_text(json.dumps(self.conf))
         cli = load_script("homelab-search")
-        old = (index.Embedder, answer.route_http, os.environ.get("SEARCH_CONFIG"))
-        index.Embedder = lambda c: self.emb
+        old = (query.Embedder, answer.route_http, os.environ.get("SEARCH_CONFIG"))
+        query.Embedder = lambda c: self.emb
         answer.route_http = FakeRouter()
         os.environ["SEARCH_CONFIG"] = str(conf_file)
 
@@ -270,7 +276,7 @@ class ApiTest(unittest.TestCase):
             self.assertIn("request id abc123def456", out)
             self.assertEqual(answer.route_http.calls[0]["tier"], "hard")
         finally:
-            index.Embedder, answer.route_http = old[0], old[1]
+            query.Embedder, answer.route_http = old[0], old[1]
             if old[2] is None:
                 os.environ.pop("SEARCH_CONFIG", None)
             else:

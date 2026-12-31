@@ -14,7 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The shadow-mode implementation of every {@link Effects} interface: nothing leaves the process. Each call is logged
+ * Every {@link Effects} interface for tests and staging: nothing leaves the process. Each call is logged
  * and kept in {@link #calls()} (so a test, or a person looking at the log, can see what the core would have done).
  * It never starts a process, never writes to a file, GitHub, ntfy or the conversation.
  */

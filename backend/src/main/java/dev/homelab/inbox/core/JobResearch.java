@@ -9,8 +9,7 @@ import java.util.function.Supplier;
 
 /**
  * What {@link RoundFinisher} (K2) asks about jobs and research, answered from the job tables ({@code jobs.research_run},
- * {@code job_of_task}, {@code deliver_result}). Not a bean: the shadow wiring keeps {@link ShadowEffects} as the one
- * {@link Research}; this replaces it at the cut-over (H-027).
+ * {@code job_of_task}, {@code deliver_result}).
  */
 public class JobResearch implements Research {
 

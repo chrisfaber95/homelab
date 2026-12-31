@@ -7,7 +7,7 @@
 # Opnieuw draaien na elke wijziging aan llm/, bin/llm, bin/llm-route, config/llm.conf of config/router.json.
 # Draai als: sudo bash /home/claude/homelab/scripts/17-llm.sh
 # The logs of both are in the PostgreSQL database `llm` (HL-18): scripts/lib/llm-db.sh.
-# homelab-rerun: root bin/llm bin/llm-route llm config/llm.conf config/router.json scripts/lib/llm-db.sh scripts/lib/postgres.sh
+# homelab-rerun: root bin/llm bin/llm-route llm config/llm.conf config/router.json scripts/lib/llm-db.sh scripts/lib/postgres.sh scripts/lib/old-files.sh
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -21,6 +21,8 @@ fi
 source "$REPO/config/llm.conf"
 # shellcheck source=lib/postgres.sh
 source "$REPO/scripts/lib/postgres.sh"
+# shellcheck source=lib/old-files.sh
+source "$REPO/scripts/lib/old-files.sh"
 # shellcheck source=lib/llm-db.sh
 source "$REPO/scripts/lib/llm-db.sh"
 

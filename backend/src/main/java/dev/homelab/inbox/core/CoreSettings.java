@@ -3,8 +3,8 @@ package dev.homelab.inbox.core;
 /**
  * The limits and switches of the core. Defaults and names are those of {@code config/inbox.conf} and the Python
  * inbox ({@code MAX_RUNNING}, {@code MAX_PER_REPO}, {@code MAX_TURNS}, {@code MAX_MINUTES}, {@code CAPPED_KEEP_DAYS},
- * {@code RESTART_ROUNDS}). {@code schedulerEnabled} is the shadow switch ({@code core.scheduler.enabled}, default off):
- * while it is false the scheduler loop does not exist and {@link Scheduler} and {@link Recovery} do nothing.
+ * {@code RESTART_ROUNDS}). {@code schedulerEnabled} is {@code core.scheduler.enabled} (default off; the box has it
+ * on): while it is false the scheduler loop does not exist and {@link Scheduler} and {@link Recovery} do nothing.
  */
 public record CoreSettings(boolean schedulerEnabled, int maxRunning, int maxPerRepo, int maxTurns, int maxMinutes,
                            int cappedKeepDays, int restartRounds) {

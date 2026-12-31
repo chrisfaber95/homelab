@@ -2,26 +2,22 @@ package dev.homelab.inbox.work;
 
 import dev.homelab.inbox.conversation.ConversationSessions;
 import dev.homelab.inbox.conversation.ConversationSessions.LookupSession;
-import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.RunRecords;
-import dev.homelab.inbox.limit.LimitMessage;
 import dev.homelab.inbox.limit.LimitReports;
+import dev.homelab.inbox.work.Work.State;
 import java.io.IOException;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
-import java.util.regex.Pattern;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * kitt's working sessions (H-041, docs/kitt-work.md): one long-lived {@code claude} process per conversation, in
@@ -66,77 +62,32 @@ public final class WorkingSessions {
         }
     }
 
-    /** A Discord message that came while a run was busy: its prompt is built when its turn comes. */
-    private record Queued(boolean act, Prompter prompter) { }
-
     /** Builds the prompt for the message from the conversation's session (what Claude has not been told yet goes in it). */
     public interface Prompter {
         String prompt(LookupSession session);
     }
 
-    enum State { IDLE, BUSY, PAUSED }
-
     private static final Logger LOG = LoggerFactory.getLogger(WorkingSessions.class);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-    /** What this class is called in the state of the usage limit. */
-    static final String LIMIT_SOURCE = "kitt's working session";
-    static final Pattern GO_ON = Pattern.compile("(?i)\\s*(?:ok(?:ay)?[, ]+)?(?:go on|go ahead|continue|carry on|resume|proceed"
-            + "|yes(?: please)?|ja|ga door|ga maar door|doorgaan|verder)[.! ]*");
-    private static final DateTimeFormatter UTC_TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneOffset.UTC);
-    static final String CONTINUE = "Chris says to go on: his usage limit is lifted. Continue where you stopped.";
-    private static final int PROGRESS_MAX = 240;
 
-    private final class Work {
-        final long conv;
-        String session;
-        boolean act;
-        boolean runWork = true;
-        WorkProc proc;
-        int gen;
-        volatile State state = State.IDLE;
-        RunRecords.Run run;
-        int outstanding;
-        String tab;
-        boolean interrupted;
-        boolean ending;
-        boolean retried;
-        Instant resets;            // when the usage limit lifts; null when the CLI gave no time
-        LimitMessage.Hit limitSeen;  // a rejected rate-limit event of this turn
-        String lastPrompt;
-        Prompter lastPrompter;
-        final java.util.ArrayDeque<Queued> queue = new java.util.ArrayDeque<>();
-        Work(long conv) {
-            this.conv = conv;
-        }
-    }
-
-    private final WorkLauncher launcher;
     private final ConversationSessions sessions;
-    private final RunRecords runs;
-    private final ConversationNotes notes;
-    private final Executor background;
-    private final LimitReports limits;
+    private final WorkRecords records;
+    private final WorkRunner runner;
     private final Map<Long, Work> works = new ConcurrentHashMap<>();
     private final AtomicInteger requests = new AtomicInteger();
-    private volatile BiConsumer<String, String> answered = (tab, text) -> { };
-    private volatile long stopWaitMillis = 3000;
-    private final java.util.List<Runnable> changed = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<Runnable> changed = new CopyOnWriteArrayList<>();
 
     public WorkingSessions(WorkLauncher launcher, ConversationSessions sessions, RunRecords runs, ConversationNotes notes,
                            Executor background, LimitReports limits) {
-        this.launcher = launcher;
         this.sessions = sessions;
-        this.runs = runs;
-        this.notes = notes;
-        this.background = background;
-        this.limits = limits;
+        this.records = new WorkRecords(runs);
+        this.runner = new WorkRunner(launcher, sessions, records, new WorkTalk(notes), background, limits);
         sessions.busyWhen(this::busy);
         sessions.onEnd(this::end);
     }
 
     /** Told with (tab, answer) for every real answer, to speak it in the tab it was asked in (H-037). */
     public void onAnswer(BiConsumer<String, String> hook) {
-        this.answered = hook;
+        runner.onAnswer(hook);
     }
 
     /**
@@ -147,11 +98,7 @@ public final class WorkingSessions {
         changed.add(hook);
     }
 
-    private void set(Work w, State s) {
-        if (w.state == s) {
-            return;
-        }
-        w.state = s;
+    private void changed(Work w) {
         for (Runnable r : changed) {
             try {
                 r.run();
@@ -161,39 +108,39 @@ public final class WorkingSessions {
         }
     }
 
+    /** The switch "Kitt may run work", read when a process starts; off keeps subagents out of it (H-041). */
+    public void runWorkSwitch(BooleanSupplier s) {
+        runner.runWorkSwitch(s);
+    }
+
     /** Tests: how long the exit of a process waits for H-040's Stop to mark its record (default 3 s). */
     void stopWait(long millis) {
-        this.stopWaitMillis = millis;
+        records.stopWait(millis);
     }
 
     // --- state --------------------------------------------------------------------------------------------------------
 
     /** True while any session is working or paused: the conversation is not quiet then (H-037's rule, H-041). */
     public boolean busy() {
-        for (Work w : works.values()) {
-            if (w.state != State.IDLE) {
-                return true;
-            }
-        }
-        return false;
+        return works.values().stream().anyMatch(w -> w.state() != State.IDLE);
     }
 
     /** True when the current conversation's session is busy or paused: a message then goes straight into it. */
     public boolean engaged() {
         Work w = works.get(sessions.currentId());
-        return w != null && w.state != State.IDLE;
+        return w != null && w.state() != State.IDLE;
     }
 
     /** {@code state} (none, idle, busy, paused), the conversation, the process id, and when the limit lifts, for the API. */
     public Map<String, Object> state() {
         Work w = works.get(sessions.currentId());
         Map<String, Object> m = new LinkedHashMap<>();
-        boolean up = w != null && w.proc != null && w.proc.alive();
-        m.put("state", w == null || !up && w.state == State.IDLE ? "none" : w.state.name().toLowerCase());
+        boolean up = w != null && w.up();
+        m.put("state", w == null || !up && w.state() == State.IDLE ? "none" : w.state().name().toLowerCase());
         m.put("conversation", sessions.currentId());
         m.put("pid", up ? w.proc.pid() : null);
         m.put("session", w == null ? null : w.session);
-        m.put("resets_at", w == null ? null : clockTime(w.resets));
+        m.put("resets_at", w == null ? null : UsagePause.clockTime(w.resets));
         return m;
     }
 
@@ -203,29 +150,22 @@ public final class WorkingSessions {
      * Gives Chris's message to the current conversation's session, starting its process when there is none (or resuming
      * the Claude session when the process is gone). While the session is paused at the usage limit only "go on" goes in.
      */
-    private volatile java.util.function.BooleanSupplier runWork = () -> true;
-
-    /** The switch "Kitt may run work", read when a process starts; off keeps subagents out of it (H-041). */
-    public void runWorkSwitch(java.util.function.BooleanSupplier s) {
-        this.runWork = s;
-    }
-
     public Sent send(String text, String tab, boolean act, Prompter prompter) {
         LookupSession s = sessions.lookupSession();
-        Work w = works.computeIfAbsent(s.conversation(), Work::new);
+        Work w = works.computeIfAbsent(s.conversation(), c -> new Work(c, this::changed));
         String prompt = null;
         synchronized (w) {
-            if (w.state == State.PAUSED) {
-                if (!GO_ON.matcher(text).matches()) {
-                    return Sent.said(pausedSentence(w));
+            if (w.state() == State.PAUSED) {
+                if (!UsagePause.goOn(text)) {
+                    return Sent.said(UsagePause.sentence(w));
                 }
-                prompt = CONTINUE;
+                prompt = UsagePause.CONTINUE;
             }
         }
         if (prompt == null) {
             prompt = prompter.prompt(s);
         }
-        return deliver(w, s, prompt, tab, act, prompter);
+        return runner.deliver(w, s, prompt, tab, act, prompter);
     }
 
     /**
@@ -235,107 +175,27 @@ public final class WorkingSessions {
      */
     public Sent sendQueued(boolean act, Prompter prompter) {
         LookupSession s = sessions.lookupSession();
-        Work w = works.computeIfAbsent(s.conversation(), Work::new);
+        Work w = works.computeIfAbsent(s.conversation(), c -> new Work(c, this::changed));
         synchronized (w) {
-            if (w.state == State.PAUSED) {
-                return Sent.said(pausedSentence(w));
+            if (w.state() == State.PAUSED) {
+                return Sent.said(UsagePause.sentence(w));
             }
-            if (w.state == State.BUSY) {
-                w.queue.add(new Queued(act, prompter));
+            if (w.state() == State.BUSY) {
+                w.queue.add(new Work.Queued(act, prompter));
                 return Sent.waiting();
             }
         }
-        return deliver(w, s, prompter.prompt(s), null, act, prompter);
-    }
-
-    /** The run is over: the first Discord message that waited goes in now (the next one after that run, and so on). */
-    private void drainQueue(Work w) {
-        Queued q;
-        synchronized (w) {
-            if (w.state != State.IDLE || w.ending) {
-                return;
-            }
-            q = w.queue.poll();
-        }
-        if (q == null) {
-            return;
-        }
-        background.execute(() -> {
-            try {
-                LookupSession s = sessions.lookupSession();
-                if (s.conversation() != w.conv) {
-                    return;  // the conversation ended meanwhile: the message belongs to one that is closed
-                }
-                Sent sent = deliver(w, s, q.prompter().prompt(s), null, q.act(), q.prompter());
-                if (!sent.handed()) {
-                    say(w, sent.say());
-                }
-            } catch (RuntimeException e) {
-                LOG.error("kitt work {}: a queued Discord message could not be sent", w.conv, e);
-                say(w, "I could not send a queued message to my working session; please send it again.");
-            }
-        });
+        return runner.deliver(w, s, prompter.prompt(s), null, act, prompter);
     }
 
     /** The resume of a paused session (the API): only Chris's call does this, never a timer. False when nothing is paused. */
     public Sent resume(String tab, boolean act) {
         LookupSession s = sessions.lookupSession();
         Work w = works.get(s.conversation());
-        if (w == null || w.state != State.PAUSED) {
+        if (w == null || w.state() != State.PAUSED) {
             return Sent.said("Nothing is paused.");
         }
-        return deliver(w, s, CONTINUE, tab, act, null);
-    }
-
-    private Sent deliver(Work w, LookupSession s, String prompt, String tab, boolean act, Prompter prompter) {
-        String failed = null;
-        RunRecords.Run started = null;
-        synchronized (w) {
-            try {
-                boolean fresh = w.proc == null || !w.proc.alive() || w.state == State.IDLE && (w.act != act || w.runWork != runWork.getAsBoolean());
-                if (fresh) {
-                    if (w.proc != null && w.proc.alive()) {
-                        w.gen++;
-                        w.proc.kill();  // the mode (acting or not) is fixed when claude starts: restart it, same session
-                    }
-                    w.gen++;
-                    int gen = w.gen;
-                    w.session = s.session();
-                    w.act = act;
-                    w.runWork = runWork.getAsBoolean();
-                    w.retried = false;
-                    w.proc = launcher.start(new WorkLauncher.Launch(s.conversation(), s.session(), s.resume(), act, w.runWork),
-                            line -> onLine(w, gen, line), code -> onExit(w, gen, code));
-                    LOG.info("kitt work {}: process {} started ({} session {})", w.conv, w.proc.pid(),
-                            s.resume() ? "resumed" : "new", s.session());
-                }
-                w.proc.write(userMessage(prompt));
-                w.outstanding++;
-                w.tab = tab;
-                w.lastPrompt = prompt;
-                w.lastPrompter = prompter;
-                if (w.state != State.BUSY) {
-                    set(w, State.BUSY);
-                    started = runs.start(s.session(), "lookup", act ? "act" : "read", String.valueOf(s.conversation()), 0);
-                    w.run = started;
-                }
-            } catch (IOException | RuntimeException e) {
-                LOG.error("kitt work {}: the message could not be given to the session", w.conv, e);
-                failed = "I could not reach my working session just now; please send that again.";
-                if (w.proc != null && !w.proc.alive()) {
-                    w.proc = null;
-                }
-            }
-        }
-        if (failed != null) {
-            return Sent.said(failed);
-        }
-        sessions.lookupDone(s.session(), sessions.lastId());  // from here on the session knows the conversation so far
-        return Sent.ok();
-    }
-
-    static String userMessage(String prompt) {
-        return JSON.writeValueAsString(Map.of("type", "user", "message", Map.of("role", "user", "content", prompt)));
+        return runner.deliver(w, s, UsagePause.CONTINUE, tab, act, null);
     }
 
     // --- interrupt ------------------------------------------------------------------------------------------------------
@@ -347,12 +207,12 @@ public final class WorkingSessions {
             return false;
         }
         synchronized (w) {
-            if (w.state != State.BUSY || w.proc == null) {
+            if (w.state() != State.BUSY || w.proc == null) {
                 return false;
             }
             w.interrupted = true;
             try {
-                w.proc.write(JSON.writeValueAsString(Map.of("type", "control_request",
+                w.proc.write(WorkRunner.JSON.writeValueAsString(Map.of("type", "control_request",
                         "request_id", "interrupt-" + requests.incrementAndGet(), "request", Map.of("subtype", "interrupt"))));
                 return true;
             } catch (IOException | RuntimeException e) {
@@ -361,268 +221,6 @@ public final class WorkingSessions {
                 return false;
             }
         }
-    }
-
-    // --- what the process says ------------------------------------------------------------------------------------------
-
-    private void onLine(Work w, int gen, String line) {
-        JsonNode ev;
-        try {
-            ev = JSON.readTree(line);
-        } catch (RuntimeException e) {
-            LOG.debug("kitt work {}: a line that is not JSON: {}", w.conv, line);
-            return;
-        }
-        String type = ev.path("type").asString("");
-        synchronized (w) {
-            if (gen != w.gen) {
-                return;  // a process that was replaced
-            }
-        }
-        switch (type) {
-            case "assistant" -> {
-                JsonNode content = ev.path("message").path("content");
-                for (int i = 0; i < content.size(); i++) {
-                    JsonNode block = content.get(i);
-                    if ("tool_use".equals(block.path("type").asString(""))) {
-                        progress(w, describe(block.path("name").asString("tool"), block.path("input")));
-                    }
-                }
-            }
-            case "rate_limit_event" -> {
-                JsonNode info = ev.path("rate_limit_info");
-                if ("rejected".equals(info.path("status").asString(""))) {
-                    synchronized (w) {
-                        w.limitSeen = new LimitMessage.Hit(LimitMessage.ofEpoch(info.path("resetsAt").asLong(0)));
-                    }
-                }
-            }
-            case "result" -> result(w, ev);
-            default -> { }
-        }
-    }
-
-    private void progress(Work w, String line) {
-        String clean = ConversationStore.scrub(line);
-        try {
-            notes.note("box", "kitt", "notification", clean, null, PROGRESS);
-        } catch (RuntimeException e) {
-            LOG.error("kitt work {}: a progress line could not be stored", w.conv, e);
-        }
-    }
-
-    /** One line for a tool call: the command, file or pattern it works on, short. */
-    static String describe(String tool, JsonNode input) {
-        String what = "";
-        for (String key : new String[] {"command", "file_path", "pattern", "url", "query", "description", "path", "prompt"}) {
-            String v = input.path(key).asString("");
-            if (!v.isBlank()) {
-                what = v;
-                break;
-            }
-        }
-        if (what.isEmpty() && !input.isMissingNode()) {
-            what = input.toString();
-        }
-        what = what.strip().replaceAll("\\s+", " ");
-        String line = what.isEmpty() ? tool : tool + ": " + what;
-        return line.length() > PROGRESS_MAX ? line.substring(0, PROGRESS_MAX) + "…" : line;
-    }
-
-    private void result(Work w, JsonNode ev) {
-        String text = ev.path("result").asString("");
-        boolean error = ev.path("is_error").asBoolean(false);
-        String say = null;
-        boolean answer = false;
-        RunRecords.Run finish = null;
-        String outcome = RunRecords.DONE;
-        boolean retry = false;
-        String tab;
-        synchronized (w) {
-            tab = w.tab;
-            w.outstanding = Math.max(0, w.outstanding - 1);
-            LimitMessage.Hit limit = limitOf(w, error, text);
-            if (limit != null) {
-                set(w, State.PAUSED);
-                w.outstanding = 0;
-                w.resets = limit.resetsAt();
-                w.limitSeen = null;
-                limits.reached(LIMIT_SOURCE, w.resets);
-                outcome = RunRecords.FAILED;
-                say = pausedSentence(w);
-                text = "Paused at the usage limit.";
-            } else if (w.interrupted) {
-                w.interrupted = false;
-                w.outstanding = 0;
-                outcome = RunRecords.STOPPED;
-                say = "Interrupted. I am ready for your next message.";
-            } else if (error) {
-                if (text.contains("No conversation found") && !w.retried && w.lastPrompter != null) {
-                    retry = true;
-                } else {
-                    LOG.error("kitt work {}: the run ended with an error: {}", w.conv, text,
-                            new IllegalStateException("claude reported an error result"));
-                    outcome = RunRecords.FAILED;
-                    say = "That run ended with an error, so there is no answer. Ask again and I will retry.";
-                }
-            } else {
-                answer = !text.isBlank();
-                limits.answered(LIMIT_SOURCE);
-                say = answer ? text : "The run finished without an answer.";
-            }
-            if (!retry && w.outstanding == 0) {
-                if (w.state != State.PAUSED) {
-                    set(w, State.IDLE);
-                }
-                finish = w.run;
-                w.run = null;
-            }
-        }
-        if (retry) {
-            retryLost(w);
-            return;
-        }
-        if (finish != null) {
-            finishRun(w, finish, outcome, answer ? text : say);
-        }
-        say(w, say);
-        if (answer) {
-            try {
-                answered.accept(tab, say);
-            } catch (RuntimeException e) {
-                LOG.error("kitt work {}: the answer could not be spoken", w.conv, e);
-            }
-        }
-        if (finish != null) {
-            drainQueue(w);
-        }
-    }
-
-    /** The Claude session could not be resumed (it is gone): the conversation gets a new one and the message is sent again. */
-    private void retryLost(Work w) {
-        LOG.warn("kitt work {}: the Claude session {} could not be resumed, starting a new one", w.conv, w.session);
-        LookupSession s = sessions.lookupLost(w.session);
-        Prompter p;
-        boolean act;
-        RunRecords.Run old;
-        synchronized (w) {
-            p = w.lastPrompter;
-            act = w.act;
-            w.retried = true;
-            w.outstanding = 0;
-            set(w, State.IDLE);
-            old = w.run;
-            w.run = null;
-            w.gen++;
-            if (w.proc != null) {
-                WorkProc dead = w.proc;
-                w.proc = null;
-                background.execute(() -> kill(dead));
-            }
-        }
-        if (old != null) {
-            finishRun(w, old, RunRecords.FAILED, "The session was lost; starting a new one.");
-        }
-        Sent sent = deliver(w, s, p.prompt(s), w.tab, act, p);
-        if (!sent.handed()) {
-            say(w, sent.say());
-        }
-    }
-
-    private void onExit(Work w, int gen, int code) {
-        RunRecords.Run run;
-        State was;
-        synchronized (w) {
-            if (gen != w.gen) {
-                return;
-            }
-            w.proc = null;
-            was = w.state;
-            run = w.run;
-            if (w.ending || was != State.BUSY) {
-                if (was == State.BUSY) {
-                    set(w, State.IDLE);
-                }
-                return;
-            }
-        }
-        boolean stopped = waitForStop(run);
-        synchronized (w) {
-            if (gen != w.gen) {
-                return;
-            }
-            set(w, State.IDLE);
-            w.outstanding = 0;
-            w.run = null;
-        }
-        if (stopped) {
-            finishRun(w, run, RunRecords.STOPPED, "Stopped.");
-            say(w, "The run was stopped, so there is no answer.");
-        } else {
-            LOG.error("kitt work {}: the process ended during a run (exit {})", w.conv, code,
-                    new IllegalStateException("claude exited with " + code + " while a run was busy"));
-            finishRun(w, run, RunRecords.FAILED, "The session ended during the run.");
-            say(w, "My working session ended before it answered, so there is no answer. Send your message again and it "
-                    + "carries on from where we were.");
-        }
-        drainQueue(w);
-    }
-
-    /** H-040's Stop signals the process first and marks the record after: give it a moment before calling an exit a crash. */
-    private boolean waitForStop(RunRecords.Run run) {
-        if (run == null) {
-            return false;
-        }
-        long until = System.nanoTime() + stopWaitMillis * 1_000_000L;
-        do {
-            try {
-                if (runs.get(run.id()).map(r -> RunRecords.STOPPED.equals(r.outcome())).orElse(false)) {
-                    return true;
-                }
-                Thread.sleep(50);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            } catch (RuntimeException e) {
-                LOG.error("kitt work: the run record could not be read", e);
-                return false;
-            }
-        } while (System.nanoTime() < until);
-        return false;
-    }
-
-    private void finishRun(Work w, RunRecords.Run run, String outcome, String text) {
-        try {
-            runs.finish(run.id(), outcome, text);
-        } catch (RuntimeException e) {
-            LOG.error("kitt work {}: the run record could not be finished", w.conv, e);
-        }
-    }
-
-    private void say(Work w, String text) {
-        try {
-            notes.note("box", "kitt", "answer", text, null, ANSWER_REF);
-        } catch (RuntimeException e) {
-            LOG.error("kitt work {}: the answer could not be stored", w.conv, e);
-        }
-    }
-
-    // --- the usage limit --------------------------------------------------------------------------------------------
-
-    /** The limit this turn ran into, or null: the event of the turn knows best, else the words of the error. */
-    private static LimitMessage.Hit limitOf(Work w, boolean error, String text) {
-        LimitMessage.Hit said = error ? LimitMessage.read(text, Instant.now()).orElse(null) : null;
-        boolean eventKnows = w.limitSeen != null && (said == null || w.limitSeen.resetsAt() != null);
-        return eventKnows ? w.limitSeen : said;
-    }
-
-    private static String clockTime(Instant at) {
-        return at == null ? null : UTC_TIME.format(at) + " UTC";
-    }
-
-    private static String pausedSentence(Work w) {
-        return "I have paused at your Claude usage limit" + (w.resets == null ? "" : "; it lifts at " + clockTime(w.resets))
-                + ". Say \"go on\" when you want me to continue.";
     }
 
     // --- the end of a conversation ----------------------------------------------------------------------------------
@@ -640,29 +238,16 @@ public final class WorkingSessions {
             w.gen++;
             proc = w.proc;
             w.proc = null;
-            run = w.run;
-            w.run = null;
-            set(w, State.IDLE);
+            run = w.takeRun();
+            w.state(State.IDLE);
             w.queue.clear();
         }
         if (run != null) {
-            try {
-                runs.markOutcome(run.id(), RunRecords.STOPPED);
-            } catch (RuntimeException e) {
-                LOG.error("kitt work {}: the run record could not be marked", conversation, e);
-            }
+            records.markStopped(w, run);
         }
         if (proc != null) {
             LOG.info("kitt work {}: the conversation ended, ending process {}", conversation, proc.pid());
-            background.execute(() -> kill(proc));
-        }
-    }
-
-    private void kill(WorkProc proc) {
-        try {
-            proc.kill();
-        } catch (RuntimeException e) {
-            LOG.error("kitt work: process {} could not be taken down", proc.pid(), e);
+            runner.kill(proc);
         }
     }
 
@@ -670,7 +255,7 @@ public final class WorkingSessions {
     public void sweep() {
         long current = sessions.currentId();
         for (Work w : works.values()) {
-            if (w.state != State.IDLE) {
+            if (w.state() != State.IDLE) {
                 continue;
             }
             if (w.conv != current || sessions.quiet()) {
@@ -681,7 +266,7 @@ public final class WorkingSessions {
 
     /** The backend stops: every process goes (their stdin would close anyway). */
     public void close() {
-        for (Long conv : java.util.List.copyOf(works.keySet())) {
+        for (Long conv : List.copyOf(works.keySet())) {
             end(conv);
         }
     }

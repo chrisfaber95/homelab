@@ -19,7 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code POST /api/chat/action}, loopback only, a client token per request, the client's switches, and then the action
  * the client names, each checked against its permissions in {@link ChatActions}. Free text never reaches an action, except a plain message the local model reads as a home command (H-019, {@code message}).
  * {@code /api/chat/entries} and {@code /api/chat/state} are already Java's (the conversation controller, H-024 M4) and
- * are not handled here. Shadow: nothing binds this to a port.
+ * are not handled here. {@link ChatDoorController} serves it.
  */
 public class ChatDoor {
 

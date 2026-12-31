@@ -10,7 +10,6 @@ import dev.homelab.inbox.read.Settings;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -28,26 +27,17 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
     private RunRecords runs;
     private final CommandRunner commands;
     private final Settings conf;
-    private final Runner runner;
-
-    /** What the runner scripts and {@code homelab-inbox-task} need: the commands (see {@link LiveEffects}). */
-    interface Runner {
-        List<String> taskCmdBase();
-
-        Path runnerDir();
-
-        Effects.Result taskCmd(Duration timeout, Object... args);
-    }
+    private final InboxTaskCli cli;
 
     /** Where the lookup runs leave their records (H-040); none: no records. */
     void runs(RunRecords runs) {
         this.runs = runs;
     }
 
-    LiveClaude(CommandRunner commands, Settings conf, Runner runner) {
+    LiveClaude(CommandRunner commands, Settings conf, InboxTaskCli cli) {
         this.commands = commands;
         this.conf = conf;
-        this.runner = runner;
+        this.cli = cli;
     }
 
     private Path share(String id) {
@@ -75,8 +65,8 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
     }
 
     private Finished runScript(String script, String arg, Duration timeout) {
-        return commands.run(Command.of("python3", "-I", runner.runnerDir().resolve(script).toString(), arg)
-                .withEnv(Map.of("TASK_CMD", String.join(" ", runner.taskCmdBase()))).withTimeout(timeout));
+        return commands.run(Command.of("python3", "-I", cli.runnerDir().resolve(script).toString(), arg)
+                .withEnv(cli.env()).withTimeout(timeout));
     }
 
     @Override
@@ -95,9 +85,9 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
         try {
             Share.write(dir, prompt, system);
             Finished o = answer
-                    ? commands.run(Command.of("python3", "-I", runner.runnerDir().resolve("route.py").toString(),
+                    ? commands.run(Command.of("python3", "-I", cli.runnerDir().resolve("route.py").toString(),
                             String.valueOf(taskId), "answer")
-                            .withEnv(Map.of("TASK_CMD", String.join(" ", runner.taskCmdBase()))).withTimeout(ROUTE_TIMEOUT))
+                            .withEnv(cli.env()).withTimeout(ROUTE_TIMEOUT))
                     : runScript("route.py", taskId, ROUTE_TIMEOUT);
             if (o.timedOut()) {
                 return new RouteAnswer("", true, "the router took longer than " + ROUTE_TIMEOUT.toSeconds() + " s");
@@ -134,7 +124,7 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
     public RouteAnswer assist(long id, String prompt, boolean mayAct, String session, boolean resume,
                               String conversation) {
         Duration limit = Duration.ofSeconds(conf.confInt("ASSIST_SECONDS", 300));
-        String bin = runner.runnerDir().resolveSibling("bin").resolve("homelab-kitt-assist").toString();
+        String bin = cli.runnerDir().resolveSibling("bin").resolve("homelab-kitt-assist").toString();
         String cmd = conf.env("ASSIST_CMD");
         List<String> base = cmd == null || cmd.isBlank() ? List.of("sudo", "-n", "-u", "claude", bin)
                 : List.of(cmd.strip().split("\\s+"));
@@ -220,7 +210,7 @@ final class LiveClaude implements RouteClaude, BriefClaude, Effects.DraftClaude 
         Path dir = share("r" + taskId);
         try {
             Share.write(dir, prompt, system);
-            Effects.Result r = runner.taskCmd(PLAN_TIMEOUT, "plan", "r" + taskId);
+            Effects.Result r = cli.run(PLAN_TIMEOUT, "plan", "r" + taskId);
             JsonNode result = claudeResult(r.out());
             boolean error = r.code() != 0 || result.path("is_error").asBoolean(false);
             return new ClaudeAnswer(!error, result.path("result").asString(""), r.out());

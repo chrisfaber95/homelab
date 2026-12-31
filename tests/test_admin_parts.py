@@ -2,6 +2,7 @@
 button and apt's plan. Run: python3 -m unittest discover -s tests"""
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -79,8 +80,12 @@ class CommandLine(unittest.TestCase):
         self.addCleanup(service.wait)
         self.addCleanup(service.terminate)
         end = time.monotonic() + 20
-        while not (self.box.root / "s").exists() and time.monotonic() < end:
+        while time.monotonic() < end:
+            with socket.socket(socket.AF_UNIX) as connection:
+                if connection.connect_ex(self.env["SOCKET"]) == 0:  # the file alone is there before anyone listens
+                    return
             time.sleep(0.05)
+        self.fail("the service did not start listening")
 
     def test_service_answers_the_command(self):
         self.serve()

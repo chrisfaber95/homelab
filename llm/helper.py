@@ -6,30 +6,31 @@ Een OpenAI-compatibele API voor twee jobs op het lokale model via Ollama:
   GET  /v1/models            de jobs
   GET  /usage?days=7         totalen uit het usage-log per caller en per job
   GET  /usage/hourly?days=8  aantal calls per uur (UTC), voor de dashboard (F-024)
-  GET  /health               draait Ollama en is het model er
+  GET  /health               draait Ollama en is het model er; and can the log be written
 
 Sinds H-012 is dit een dunne shim op de router (llm/router.py): een chat-aanroep gaat als verzoek met tier "easy"
 en caller "f017-legacy" (of de opgegeven caller) naar de router, die het model kiest, de timeout bewaakt en
 logt. De Ollama-kern staat in llm/jobs.py. Het eigen usage-log blijft voor /usage en de dashboard.
 
-Alleen stdlib. Instellingen: config/llm.conf naast llm/. Voor tests overschrijfbaar met
-OLLAMA_URL, LLM_PORT, ROUTER_PORT en LLM_DB.
+The log is in PostgreSQL (call_log.py); a call never fails because it cannot be written.
+
+Stdlib and psycopg2. Settings: config/llm.conf next to llm/. Tests may set OLLAMA_URL, LLM_PORT, ROUTER_PORT and LLM_DSN.
 """
 import ipaddress
 import json
+import os
 import socket
-import sqlite3
 import subprocess
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import call_log  # noqa: E402
+import log_db  # noqa: E402
 from jobs import CONF, JOBS, MAX_TIMEOUT, JobError, gpu_pct, ollama  # noqa: E402
 from netutil import Server, client_allowed  # noqa: E402
 
@@ -37,52 +38,9 @@ LEGACY_CALLER = "f017-legacy"
 LEGACY_TIER = "easy"
 ROUTER_URL = "http://127.0.0.1:{port}"
 
-# --- Usage-log
+# --- Usage-log: this service's role may add and read rows, nothing else (llm/sql/001_logs.sql)
 
-_db_lock = threading.Lock()
-
-
-def db():
-    conn = sqlite3.connect(CONF["db"])
-    conn.execute("""CREATE TABLE IF NOT EXISTS calls (
-        ts TEXT NOT NULL, caller TEXT NOT NULL, device TEXT NOT NULL, job TEXT NOT NULL,
-        model TEXT NOT NULL, duration_ms INTEGER NOT NULL, ok INTEGER NOT NULL, error TEXT,
-        prompt_tokens INTEGER, completion_tokens INTEGER, gpu_pct INTEGER)""")
-    return conn
-
-
-def log_call(**row):
-    row["ts"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    cols = ", ".join(row)
-    with _db_lock, db() as conn:
-        conn.execute(f"INSERT INTO calls ({cols}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
-
-
-def usage_totals(days):
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-    out = {"days": days, "since": since}
-    with _db_lock, db() as conn:
-        for group in ("caller", "job"):
-            rows = conn.execute(f"""SELECT {group}, COUNT(*), AVG(duration_ms), SUM(1 - ok)
-                                    FROM calls WHERE ts >= ? GROUP BY {group} ORDER BY COUNT(*) DESC""", (since,))
-            out["by_" + group] = [{group: g, "count": n, "avg_seconds": round(avg / 1000, 1), "failures": f}
-                                  for g, n, avg, f in rows]
-        n, avg, f = conn.execute("SELECT COUNT(*), AVG(duration_ms), SUM(1 - ok) FROM calls WHERE ts >= ?",
-                                 (since,)).fetchone()
-        out["total"] = {"count": n, "avg_seconds": round((avg or 0) / 1000, 1), "failures": f or 0}
-        out["min_gpu_pct"] = dict(conn.execute("""SELECT model, MIN(gpu_pct) FROM calls
-                                                  WHERE ts >= ? AND gpu_pct IS NOT NULL GROUP BY model""", (since,)))
-    return out
-
-
-def usage_hourly(days):
-    """Calls per uur in UTC ("2026-10-26T13"); de dashboard telt ze op per dag in zijn eigen tijdzone."""
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-    with _db_lock, db() as conn:
-        rows = conn.execute("""SELECT substr(ts, 1, 13), COUNT(*), SUM(1 - ok) FROM calls WHERE ts >= ?
-                               GROUP BY substr(ts, 1, 13) ORDER BY 1""", (since,))
-        return {"days": days, "since": since,
-                "hours": [{"hour": h, "count": n, "failures": f} for h, n, f in rows]}
+LOG = call_log.CallLog(log_db.LogDatabase(os.environ.get("LLM_DSN") or "dbname=llm user=llm_helper"))
 
 
 # --- Wie belt er: het Tailscale-apparaat bij het IP-adres
@@ -172,13 +130,17 @@ class Handler(BaseHTTPRequestHandler):
                 days = min(90, max(1, int(params.get("days", 7))))
             except ValueError:
                 return self.send_error_json(400, "days moet een getal zijn.", "bad_request")
-            self.send_json(200, usage_totals(days) if path == "/usage" else usage_hourly(days))
+            try:
+                self.send_json(200, LOG.totals(days) if path == "/usage" else LOG.hourly(days))
+            except log_db.LogUnavailable as e:
+                self.send_error_json(503, f"The log cannot be read: {e}", "log_unavailable")
         elif path == "/health":
             try:
                 names = {m["name"] for m in ollama("/api/tags", timeout=3).get("models", [])}
                 ok = CONF["model"] in names or CONF["model"] + ":latest" in names
                 self.send_json(200 if ok else 503, {"ok": ok, "model": CONF["model"],
-                                                    "error": None if ok else "model is niet gedownload"})
+                                                    "error": None if ok else "model is niet gedownload",
+                                                    "log": LOG.state()})
             except JobError as e:
                 self.send_json(503, {"ok": False, "model": CONF["model"], "error": str(e)})
         else:
@@ -225,28 +187,27 @@ class Handler(BaseHTTPRequestHandler):
                              "message": {"role": "assistant", "content": result["output"]}}],
                 "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
                           "total_tokens": prompt_tokens + completion_tokens}})
-            ok, error = 1, None
+            ok, error = True, None
         except JobError as e:
             self.send_error_json(e.status, str(e), e.code)
-            ok, error = 0, f"{e.code}: {e}"
+            ok, error = False, f"{e.code}: {e}"
         except Exception as e:
             self.send_error_json(500, f"Interne fout: {e}", "internal")
-            ok, error = 0, f"internal: {e}"
+            ok, error = False, f"internal: {e}"
         finally:
             try:
                 local = result.get("backend") == "local"
                 usage = result.get("usage") or {}
-                log_call(caller=caller, device=device_name(self.client_ip()), job=job,
-                         model=CONF["model"] if local or not result else "claude",
-                         duration_ms=int((time.monotonic() - start) * 1000), ok=ok, error=error,
-                         prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"),
-                         gpu_pct=gpu_pct() if local else None)
+                LOG.add(caller=caller, device=device_name(self.client_ip()), job=job,
+                        model=CONF["model"] if local or not result else "claude",
+                        duration_ms=int((time.monotonic() - start) * 1000), ok=ok, error=error,
+                        prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"),
+                        gpu_pct=gpu_pct() if local else None)
             except Exception as e:
                 sys.stderr.write(f"usage-log schrijven mislukt: {e}\n")
 
 
 def main():
-    db().close()
     server = Server(("::", CONF["port"]), Handler)
     sys.stderr.write(f"llm-helper op poort {CONF['port']}, model {CONF['model']}, Ollama {CONF['ollama']}\n")
     server.serve_forever()

@@ -121,8 +121,8 @@ table also decides what the legacy callers get, including `on_failure`. The help
 
 ## Usage log
 
-SQLite `requests` in `/var/lib/llm-router/router.db`, **append-only** (triggers refuse UPDATE and DELETE). One row per
-request:
+Table `requests` in the PostgreSQL database `llm` (HL-18), **append-only**: the router's role `llm_router` may add and
+read rows, not change or delete them. One row per request:
 
 | Column | Meaning |
 | --- | --- |
@@ -135,6 +135,23 @@ request:
 | `prompt_tokens`, `completion_tokens` | as the backend reports them; local from Ollama; Claude from the CLI's JSON `usage` (input plus cache tokens as prompt). `NULL` when not reported |
 
 Bad requests (no caller, unknown tier, ...) are rejected with 400 before routing and are not logged.
+
+### Where the log lives
+
+| What | Value |
+| --- | --- |
+| Database | `llm`, on the box's one PostgreSQL server; unix socket only, no password. Made by `scripts/17-llm.sh` (`scripts/lib/llm-db.sh`, and `scripts/lib/postgres.sh`, which `scripts/28-inbox-db.sh` uses too) |
+| Tables | `requests` and `feedback` (router), `calls` (helper, `docs/llm.md`), from the numbered files in `llm/sql/`. A file runs once; to change a table, add the next number |
+| Roles | `llm_router` for the account `claude`, `llm_helper` for the account `llm-helper` (peer authentication, map `homelab_llm`). Each may `SELECT` and `INSERT` in its own tables, nothing else |
+| Backup | `pg_dump: llm` in `config/backup.list`: `homelab-<date>.llm.dump` |
+
+**When PostgreSQL is down** the router and the helper still answer; the row is lost. `GET /health` then has
+`"log": {"ok": false, "lost": <rows since the start>, "error": "..."}`, the usage view gives 503 `log_unavailable`, and
+`homelab-health` shows `WARN llm`.
+
+**The old SQLite files.** The first run of `scripts/17-llm.sh` after HL-18 copied `router.db` and `usage.db` to PostgreSQL
+(`llm/import_sqlite.py`: one transaction, nothing is imported when a count differs) and moved them to
+`/var/lib/homelab/llm-sqlite`. systemd-tmpfiles removes them there after 30 days.
 
 ## Usage view and thumbs-down
 

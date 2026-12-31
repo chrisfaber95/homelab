@@ -67,7 +67,7 @@ part load automatically from `.claude/rules/` when you work on that part.
 |---|---|---|---|
 | F-016 base box, health check | `scripts/05-09-base.sh`, `bin/homelab-health` (`scripts/13-health-check.sh`) | `config/health.conf` | `CHECKLIST.md` |
 | F-017 LLM helper (OpenAI API, port 8017) | `llm/helper.py`, `llm/jobs.py`, `bin/llm`, `scripts/17-llm.sh` | `config/llm.conf` | `docs/llm.md` |
-| H-012 LLM router (port 8018) | `llm/router.py`, `bin/llm-route`, `scripts/17-llm.sh` | `config/router.json` | `docs/router.md` |
+| H-012 LLM router (port 8018); its log and the helper's in PostgreSQL `llm` (HL-18) | `llm/router.py`, `llm/request_log.py`, `llm/sql/`, `bin/llm-route`, `scripts/17-llm.sh`, `scripts/lib/llm-db.sh` | `config/router.json` | `docs/router.md` |
 | F-018 projects and deploy | `bin/homelab-deploy`, `deploy/`, `scripts/18-projects.sh` | `config/repos.conf`, `config/deploy.conf` | `docs/projects.md` |
 | Shared Python code of the programs in `bin/`: CI gate, GitHub client (HL-1) | `python/homelab_shared/`, installed by `scripts/lib/shared-python.sh` | | `docs/admin.md` |
 | F-019 root changes, ntfy | `bin/homelab-admin`, `python/homelab_admin/`, `changes/`, `scripts/19-admin.sh` | `config/machine.conf`, `config/admin.conf` | `docs/admin.md` |

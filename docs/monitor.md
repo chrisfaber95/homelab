@@ -57,7 +57,7 @@ zijn alleen voor root: Claude kan ze niet lezen.
 
 **Wat erin zit** (`config/backup.list`): de Tailscale-identiteit, de SSH-hostkeys, de logins van Claude Code en `gh`
 (en Claudes geheugen), de tokens in `/etc/homelab` (deploy, ntfy, heartbeat), de ntfy-gebruikers, de gegevens van de
-claude-dashboard (gekoppelde apparaten), het LLM-gebruikslog, het logboek van machinewijzigingen en de staat van
+claude-dashboard (gekoppelde apparaten), het logboek van machinewijzigingen en de staat van
 `homelab-admin`. SQLite-bestanden worden met de backup-API gekopieerd, zodat ze heel zijn.
 Also the Obsidian second-brain vault (`/srv/obsidian/second-brain`, with its git history). After a restore, link its
 nightly timer again as `claude`: see "Nightly sync" in the vault's `CLAUDE.md`. The code map (`/srv/obsidian/code-map`)
@@ -71,10 +71,11 @@ same mode (`0600`, folder `0700`) and same retention as the tar.gz (14 days, the
 database does not exist yet it is listed under `missing` in the status; a failing `pg_dump` makes the status fail, so
 the health check notices, and the other databases still get their dump. `homelab-backup list` shows the dumps too.
 
-The two games are in it the same way (HL-23):
+The LLM logs (`pg_dump: llm`, HL-18, `docs/router.md`) and the two games (HL-23) are in it the same way:
 
 | Database | Line in `config/backup.list` | Where it runs |
 | --- | --- | --- |
+| `llm` (LLM router and helper) | `pg_dump: llm` | The box's own PostgreSQL |
 | `ashfall` (ashfall-world) | `pg_dump: ashfall` | The box's own PostgreSQL |
 | `pixelquest` (pixel-quest) | `docker_pg_dump: pixel-quest db pixelquest pixelquest` | The project's container, in the rootless Docker of `deploy` |
 
@@ -101,8 +102,8 @@ sudo homelab-backup run         # nu een backup
 3. `sudo homelab-backup restore <bestand>`: stopt Tailscale, ntfy, de LLM-helper, homelab-admin en de dashboard,
    zet de bestanden terug (met eigenaar en rechten), start ze weer en herstart `ssh` (voor de oude hostkeys).
 4. Controle: `tailscale status` toont de box als `homelab` met het oude adres (haal een dubbele `homelab-1` weg in
-   de Tailscale-admin); `ssh homelab` vanaf Windows geeft geen hostkey-waarschuwing; `claude` en `gh auth status` zijn ingelogd; `llm usage` en `homelab-admin changes` tonen de
-   oude geschiedenis; `homelab-health` slaagt.
+   de Tailscale-admin); `ssh homelab` vanaf Windows geeft geen hostkey-waarschuwing; `claude` en `gh auth status` zijn ingelogd; `homelab-admin changes` toont de
+   oude geschiedenis; `homelab-health` slaagt. `llm usage` shows the old calls after the dump of `llm` is restored (below).
 
 Het is een gewone tar.gz: zonder het script kan het ook met `sudo tar -xzpf <bestand> -C /` (diensten eerst stoppen).
 
@@ -132,6 +133,12 @@ sudo runuser -u postgres -- dropdb inbox_restore_test
 **Real restore after a rebuild**: run `scripts/28-inbox-db.sh` (empty `inbox` and role), stop the backend, then
 `pg_restore --clean --if-exists --no-owner --role inbox_app --dbname inbox "$D"` as `postgres`, start the backend again.
 Flyway sees its own history table in the dump and does not run `V1` twice.
+
+### Restore the LLM logs
+
+Run `scripts/17-llm.sh` first: it makes the roles and the empty database. Then stop `llm-router` and `llm-helper`, and as
+`postgres`: `pg_restore --clean --if-exists --dbname llm "$D"` with the `.llm.dump` (its tables belong to `postgres`, so no
+`--no-owner` or `--role`). Start both services again.
 
 ### Restore one of the games
 

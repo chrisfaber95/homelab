@@ -27,6 +27,5 @@
 422 bin/homelab-voice-bench
 458 discord-bot/bot_core.py
 401 frontend/src/pages/overview.ts
-524 llm/router.py
 718 tests/test_discord_bot.py
 854 tests/test_inbox_contract.py

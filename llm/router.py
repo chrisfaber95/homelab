@@ -4,7 +4,8 @@
 A request carries a caller and a tier. config/router.json maps the tier to a backend: the local model (the F-017
 core in jobs.py) or the `claude` CLI (Pro subscription; no API key is used or stored, and the key variables are
 removed from the environment of the CLI). Per tier the config says what happens on failure or timeout: fail, or
-escalate to the other backend. Every request is logged to an append-only SQLite table.
+escalate to the other backend. Every request is logged in PostgreSQL (request_log.py); a request never fails because
+the log cannot be written.
 
   POST /v1/route     {"caller", "tier", "messages" | "prompt", "system"?, "job"?, "timeout"?}
   GET  /v1/tiers     the tier table
@@ -13,34 +14,30 @@ escalate to the other backend. Every request is logged to an append-only SQLite 
   GET  /v1/limit     is Chris's own Claude usage limit reached, and when does it reset (what the inbox backend knows)
   POST /v1/limit/check                         the same after one tiny Claude call, at most every 5 minutes
   GET  /usage?days=7                           the same as a page (tailnet only, like the rest)
-  GET  /health
+  GET  /health       also says whether the log can be written, and how many rows were lost since the start
 
-Only stdlib. Overridable for tests: ROUTER_CONFIG, ROUTER_DB, ROUTER_PORT.
+Stdlib and psycopg2. Overridable for tests: ROUTER_CONFIG, ROUTER_DSN, ROUTER_PORT.
 """
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
-from html import escape
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_limit  # noqa: E402
 import jobs  # noqa: E402
+import log_db  # noqa: E402
 import netutil  # noqa: E402
+import request_log  # noqa: E402
+import usage_view  # noqa: E402
+from tiers import NAME_RE, OTHER, config_path, load_tiers  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent.parent
-CALLER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
-OTHER = {"local": "claude", "claude": "local"}
-ON_FAILURE = ("fail", "escalate")
 MAX_BODY = 1_000_000
 # The claude CLI must run on the subscription: these would switch it to API billing.
 API_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
@@ -52,98 +49,23 @@ class RouterError(Exception):
         self.status, self.code, self.request_id = status, code, request_id
 
 
-# --- Config: the tier table
+# --- Log: the service's role may add and read rows, nothing else (llm/sql/001_logs.sql)
 
-_conf_cache = {}
-
-
-def config_path():
-    return Path(os.environ.get("ROUTER_CONFIG") or ROOT / "config" / "router.json")
-
-
-def load_tiers():
-    """The parsed and validated table, re-read when the file changes (no restart needed)."""
-    path = config_path()
-    mtime = path.stat().st_mtime_ns
-    if _conf_cache.get("key") == (str(path), mtime):
-        return _conf_cache["conf"]
-    raw = json.loads(path.read_text())
-    tiers = raw.get("tiers")
-    if not isinstance(tiers, dict) or not tiers:
-        raise ValueError("router.json: 'tiers' must be an object with at least one tier")
-    for name, t in tiers.items():
-        if not CALLER_RE.match(name):
-            raise ValueError(f"router.json: bad tier name {name!r}")
-        if t.get("backend") not in OTHER:
-            raise ValueError(f"router.json: tier {name}: backend must be one of {', '.join(OTHER)}")
-        if t.get("on_failure", "fail") not in ON_FAILURE:
-            raise ValueError(f"router.json: tier {name}: on_failure must be one of {', '.join(ON_FAILURE)}")
-        if not isinstance(t.get("timeout"), (int, float)) or not 0 < t["timeout"] <= jobs.MAX_TIMEOUT:
-            raise ValueError(f"router.json: tier {name}: timeout must be a number of seconds, 1 to {jobs.MAX_TIMEOUT}")
-    default = raw.get("default_backend", "claude")
-    if default not in OTHER:
-        raise ValueError(f"router.json: default_backend must be one of {', '.join(OTHER)}")
-    for name, t in tiers.items():
-        if t.get("baseline", default) not in OTHER:
-            raise ValueError(f"router.json: tier {name}: baseline must be one of {', '.join(OTHER)}")
-    conf = {"default_backend": default, "tiers": tiers, "claude": {"command": "claude", "model": None, "extra_args": []} | raw.get("claude", {})}
-    _conf_cache.update(key=(str(path), mtime), conf=conf)
-    return conf
-
-
-# --- Log: append-only
-
-_db_lock = threading.Lock()
-
-
-def db_path():
-    return os.environ.get("ROUTER_DB") or str(Path(os.environ.get("STATE_DIRECTORY", ".")) / "router.db")
-
-
-def db():
-    conn = sqlite3.connect(db_path())
-    conn.execute("""CREATE TABLE IF NOT EXISTS requests (
-        id TEXT, ts TEXT NOT NULL, caller TEXT NOT NULL, tier TEXT NOT NULL, backend TEXT NOT NULL,
-        escalated_from TEXT, outcome TEXT NOT NULL CHECK (outcome IN ('ok', 'failed', 'escalated')),
-        duration_ms INTEGER NOT NULL, error TEXT, prompt_tokens INTEGER, completion_tokens INTEGER)""")
-    if "id" not in {r[1] for r in conn.execute("PRAGMA table_info(requests)")}:  # log from before request ids
-        conn.execute("ALTER TABLE requests ADD COLUMN id TEXT")
-    conn.execute("CREATE INDEX IF NOT EXISTS requests_id ON requests (id)")
-    # A thumbs-down copies caller, tier and backend from the request, so it stays readable on its own.
-    conn.execute("""CREATE TABLE IF NOT EXISTS feedback (
-        ts TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL, tier TEXT NOT NULL,
-        backend TEXT NOT NULL, note TEXT)""")
-    for verb in ("UPDATE", "DELETE"):
-        conn.execute(f"""CREATE TRIGGER IF NOT EXISTS requests_no_{verb.lower()} BEFORE {verb} ON requests
-                         BEGIN SELECT RAISE(ABORT, 'requests is append-only'); END""")
-    return conn
-
-
-def log_request(**row):
-    row["ts"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with _db_lock, db() as conn:
-        conn.execute(f"INSERT INTO requests ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
-                     list(row.values()))
+LOG = request_log.RequestLog(log_db.LogDatabase(os.environ.get("ROUTER_DSN") or "dbname=llm user=llm_router"))
 
 
 def add_feedback(request_id, note=None):
-    """Thumbs-down on a logged answer. Idempotent: a second one for the same request returns the first."""
+    """Thumbs-down on a logged answer."""
     if not isinstance(request_id, str) or not request_id.strip():
         raise RouterError(400, "request_id is verplicht.", "bad_request")
     if note is not None and (not isinstance(note, str) or len(note) > 1000):
         raise RouterError(400, "note moet tekst zijn, tot 1000 tekens.", "bad_request")
-    with _db_lock, db() as conn:
-        r = conn.execute("SELECT caller, tier, backend, outcome FROM requests WHERE id = ?", (request_id,)).fetchone()
-        if not r:
-            raise RouterError(404, f"Geen gelogd verzoek met id {request_id!r}.", "unknown_request")
-        if r[3] == "failed":
-            raise RouterError(400, "Dat verzoek gaf geen antwoord; er valt niets af te keuren.", "no_answer")
-        conn.execute("INSERT OR IGNORE INTO feedback (ts, request_id, caller, tier, backend, note) VALUES (?,?,?,?,?,?)",
-                     (datetime.now(timezone.utc).isoformat(timespec="seconds"), request_id, r[0], r[1], r[2],
-                      (note or "").strip() or None))
-        row = conn.execute("SELECT ts, request_id, caller, tier, backend, note FROM feedback WHERE request_id = ?",
-                           (request_id,)).fetchone()
-    return dict(zip(("ts", "request_id", "caller", "tier", "backend", "note"), row))
+    try:
+        return LOG.thumbs_down(request_id, (note or "").replace("\0", "").strip() or None)
+    except request_log.UnknownRequest:
+        raise RouterError(404, f"Geen gelogd verzoek met id {request_id!r}.", "unknown_request")
+    except request_log.NoAnswer:
+        raise RouterError(400, "Dat verzoek gaf geen antwoord; er valt niets af te keuren.", "no_answer")
 
 
 # --- Claude usage limit (HL-7): the inbox backend knows it (claude_limit.py, docs/router.md "Usage limit")
@@ -162,85 +84,13 @@ PROBE = claude_limit.Probe(ask_claude)
 
 
 def usage(days):
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-    with _db_lock, db() as conn:
-        rows = conn.execute("""SELECT caller, tier, backend, outcome, COUNT(*), COALESCE(SUM(duration_ms), 0),
-                                      COALESCE(SUM(prompt_tokens), 0), COALESCE(SUM(completion_tokens), 0)
-                               FROM requests WHERE ts >= ? GROUP BY caller, tier, backend, outcome
-                               ORDER BY COUNT(*) DESC""", (since,)).fetchall()
-        bad = conn.execute("""SELECT caller, tier, backend, COUNT(*), MAX(ts) FROM feedback WHERE ts >= ?
-                              GROUP BY caller, tier, backend ORDER BY COUNT(*) DESC""", (since,)).fetchall()
-        recent = conn.execute("""SELECT ts, request_id, caller, tier, backend, note FROM feedback WHERE ts >= ?
-                                 ORDER BY ts DESC, rowid DESC LIMIT 20""", (since,)).fetchall()
-    keys = ("caller", "tier", "backend", "outcome", "count", "duration_ms", "prompt_tokens", "completion_tokens")
-    groups = [dict(zip(keys, r)) for r in rows]
-    total = sum(g["count"] for g in groups)
-    served = [g for g in groups if g["outcome"] != "failed"]
-    local = sum(g["count"] for g in served if g["backend"] == "local")
+    since = log_db.since(days)
+    totals = LOG.totals(since)
     try:
         conf = load_tiers()
     except (OSError, ValueError):  # the view must still work on a broken table
         conf = {"default_backend": "claude", "tiers": {}}
-    default = conf["default_backend"]
-
-    def baseline(tier):  # what this tier would have used without the router; tiers gone from the table: the default
-        return conf["tiers"].get(tier, {}).get("baseline", default)
-
-    # Estimate (docs/router.md): a request the tier's own local backend answered, where the baseline is claude.
-    # Escalated ones do not count: claude was tried first.
-    avoided = sum(g["count"] for g in groups if g["backend"] == "local" and g["outcome"] == "ok"
-                  and baseline(g["tier"]) == "claude")
-    pairs = {}
-    for g in groups:
-        p = pairs.setdefault((g["caller"], g["tier"]), {"caller": g["caller"], "tier": g["tier"], "count": 0,
-                                                       "local": 0, "claude": 0, "failed": 0})
-        p["count"] += g["count"]
-        p["failed" if g["outcome"] == "failed" else g["backend"]] += g["count"]
-    fkeys = ("ts", "request_id", "caller", "tier", "backend", "note")
-    return {"days": days, "since": since, "total": total, "groups": groups,
-            "by_caller_tier": sorted(pairs.values(), key=lambda p: -p["count"]),
-            "served_locally": local, "share_local": round(local / sum(g["count"] for g in served), 3) if served else None,
-            "escalations": sum(g["count"] for g in groups if g["outcome"] == "escalated"),
-            "default_backend": default, "claude_runs_avoided": avoided,
-            "thumbs_down": {"total": sum(b[3] for b in bad),
-                            "groups": [dict(zip(("caller", "tier", "backend", "count", "last"), b)) for b in bad],
-                            "recent": [dict(zip(fkeys, r)) for r in recent]}}
-
-
-def usage_page(days):
-    u = usage(days)
-    e = escape
-    share = "n/a" if u["share_local"] is None else f"{u['share_local'] * 100:.0f}%"
-
-    def table(head, body):
-        th = "".join(f"<th>{e(h)}</th>" for h in head)
-        tr = "".join("<tr>" + "".join(f"<td>{e(str(c))}</td>" for c in r) + "</tr>" for r in body)
-        return f"<table><tr>{th}</tr>{tr}</table>" if body else "<p>None.</p>"
-
-    pairs = table(["caller", "tier", "requests", "local", "claude", "failed"],
-                  [[p["caller"], p["tier"], p["count"], p["local"], p["claude"], p["failed"]] for p in u["by_caller_tier"]])
-    bad = table(["caller", "tier", "backend", "thumbs-down", "last"],
-                [[b["caller"], b["tier"], b["backend"], b["count"], b["last"]] for b in u["thumbs_down"]["groups"]])
-    recent = table(["when", "request id", "caller", "tier", "backend", "note"],
-                   [[r[k] or "" for k in ("ts", "request_id", "caller", "tier", "backend", "note")]
-                    for r in u["thumbs_down"]["recent"]])
-    nav = " ".join(f'<a href="/usage?days={d}">{d} d</a>' for d in (1, 7, 30, 90))
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>LLM router usage</title>
-<style>body{{font:15px system-ui,sans-serif;margin:1rem;max-width:60rem}}table{{border-collapse:collapse;margin:.5rem 0}}
-td,th{{border:1px solid #8884;padding:.25rem .6rem;text-align:left}}.k{{font-size:1.4rem;font-weight:600}}
-.cards span{{display:inline-block;margin:0 1.5rem .5rem 0}}</style></head><body>
-<h1>LLM router usage</h1><p>Last {u['days']} days. {nav}</p>
-<div class="cards"><span><div class="k">{u['total']}</div>requests</span>
-<span><div class="k">{share}</div>served locally</span>
-<span><div class="k">{u['claude_runs_avoided']}</div>Claude runs avoided (estimate)</span>
-<span><div class="k">{u['escalations']}</div>escalated</span>
-<span><div class="k">{u['thumbs_down']['total']}</div>thumbs-down</span></div>
-<h2>Requests per caller and tier</h2>{pairs}
-<h2>Thumbs-down per caller, tier and backend</h2>{bad}
-<h2>Latest thumbs-down</h2>{recent}
-<p><small>Avoided = answered by the local backend on a tier whose baseline is claude (default_backend
-"{e(u['default_backend'])}" in config/router.json). See docs/router.md.</small></p></body></html>"""
+    return usage_view.summary(days, log_db.stamp(since), totals, conf)
 
 
 # --- Backends: (request, timeout) -> (text, prompt_tokens, completion_tokens); errors are jobs.JobError
@@ -340,7 +190,7 @@ def parse_request(req):
     if not isinstance(req, dict):
         raise RouterError(400, "De body is geen JSON-object.", "bad_request")
     caller, tier = req.get("caller"), req.get("tier")
-    if not isinstance(caller, str) or not CALLER_RE.match(caller):
+    if not isinstance(caller, str) or not NAME_RE.match(caller):
         raise RouterError(400, "caller is verplicht (letters, cijfers, . _ : -, tot 64 tekens).", "bad_request")
     if not isinstance(tier, str) or not tier:
         raise RouterError(400, "tier is verplicht.", "bad_request")
@@ -417,7 +267,7 @@ def _route(req, rid):
 
 def _log(row):
     try:
-        log_request(**row)
+        LOG.add(**row)
     except Exception as e:  # the answer matters more than the log line, but say so
         sys.stderr.write(f"router-log schrijven mislukt: {e}\n")
 
@@ -468,15 +318,19 @@ class Handler(BaseHTTPRequestHandler):
                 days = min(90, max(1, int(params.get("days", 7))))
             except ValueError:
                 return self.send_error_json(400, "days moet een getal zijn.", "bad_request")
+            try:
+                numbers = usage(days)
+            except log_db.LogUnavailable as e:
+                return self.send_error_json(503, f"The log cannot be read: {e}", "log_unavailable")
             if path == "/usage":
-                self.send_json(200, usage_page(days), "text/html; charset=utf-8")
+                self.send_json(200, usage_view.page(numbers), "text/html; charset=utf-8")
             else:
-                self.send_json(200, usage(days))
+                self.send_json(200, numbers)
         elif path == "/v1/limit":
             self.send_json(200, LIMIT.state())
         elif path == "/health":
             try:
-                self.send_json(200, {"ok": True, "tiers": list(load_tiers()["tiers"])})
+                self.send_json(200, {"ok": True, "tiers": list(load_tiers()["tiers"]), "log": LOG.state()})
             except (OSError, ValueError) as e:
                 self.send_json(503, {"ok": False, "error": str(e)})
         else:
@@ -507,6 +361,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, result, request_id=result["request_id"])
         except RouterError as e:
             self.send_error_json(e.status, str(e), e.code, e.request_id)
+        except log_db.LogUnavailable as e:
+            self.send_error_json(503, f"The log cannot be used: {e}", "log_unavailable")
         except Exception as e:
             self.send_error_json(500, f"Interne fout: {e}", "internal")
 
@@ -514,7 +370,6 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     port = int(os.environ.get("ROUTER_PORT") or jobs.CONF["router_port"])
     load_tiers()  # refuse to start on a broken table
-    db().close()
     server = netutil.Server(("::", port), Handler)
     sys.stderr.write(f"llm-router op poort {port}, tabel {config_path()}\n")
     server.serve_forever()

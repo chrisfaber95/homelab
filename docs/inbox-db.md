@@ -4,7 +4,8 @@ PostgreSQL database `inbox` for the Spring Boot backend that will run beside the
 ([`docs/architecture/inbox-split.md`](architecture/inbox-split.md)). Nothing uses it yet and the old SQLite inbox
 (`inbox.db`) is not touched: this script only prepares an empty database.
 
-Installer: `scripts/28-inbox-db.sh` (root, idempotent, `# homelab-rerun: root scripts/28-inbox-db.sh`).
+Installer: `scripts/28-inbox-db.sh` (root, idempotent, runs again when it or `scripts/lib/postgres.sh` changes; the LLM logs
+use the same library).
 Run it from root's clone: `sudo bash /var/lib/homelab/repo/scripts/28-inbox-db.sh`.
 
 ## What it sets up

@@ -164,7 +164,11 @@ fi
 if [[ -r "$CONFDIR/llm.conf" ]]; then
   llm_port=$(sed -n 's/^LLM_PORT=//p' "$CONFDIR/llm.conf")
   if h=$(timeout 8 curl -fsS "http://127.0.0.1:${llm_port:-8017}/health" 2>&1); then
-    report OK llm "helper antwoordt, model $(jq -r .model <<<"$h")"
+    if [[ $(jq -r .log.ok <<<"$h") == false ]]; then
+      report WARN llm "the helper answers, but cannot write its log: $(jq -r '.log.error // empty' <<<"$h" | head -n1)"
+    else
+      report OK llm "helper antwoordt, model $(jq -r .model <<<"$h")"
+    fi
   else
     report FAIL llm "helper antwoordt niet op poort ${llm_port:-8017}: $(jq -r '.error // empty' <<<"$h" 2>/dev/null || echo "$h")"
   fi

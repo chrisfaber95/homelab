@@ -20,6 +20,10 @@ class Machine:
     def authorized_keys(self, user):
         return AuthorizedKeys.of(user)
 
+    def own_addresses(self):
+        """On the tailnet."""
+        return self.runner.run(["tailscale", "ip"], check=False)[1].split()
+
 
 class PretendMachine:
     """Test mode: nothing needs root and nothing outside the folders of the test changes."""
@@ -33,6 +37,9 @@ class PretendMachine:
 
     def authorized_keys(self, user):
         return AuthorizedKeys(self._keys_dir / "authorized_keys")
+
+    def own_addresses(self):
+        return []
 
 
 class PretendRunner(CommandRunner):

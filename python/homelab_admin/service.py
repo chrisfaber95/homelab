@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 
 class AdminService:
     def __init__(self, config, machine, version, github=None):
-        self._config, self._runner = config, machine.runner
+        self._config, self._machine = config, machine
         github = github or GitHubApi(config.token_file, config.github_api, "homelab-admin")
         store, change_log, lock = StateStore(config.state_dir), ChangeLog(config.log_file), threading.Lock()
         health = HealthCheck(machine.runner, machine.notifier)
@@ -77,8 +77,7 @@ class AdminService:
         self._config.state_dir.chmod(0o700)  # the snapshots also hold the SSH host keys
         socket_server = SocketServer(self._config.socket, self.requests)
         threading.Thread(target=self.loop.run, daemon=True).start()
-        _, own = self._runner.run_in_test_mode_too(["tailscale", "ip"], check=False)
-        confirm_server = ConfirmServer(self._config.confirm_port, self.desk, own.split())
+        confirm_server = ConfirmServer(self._config.confirm_port, self.desk, self._machine.own_addresses())
         threading.Thread(target=confirm_server.serve_forever, daemon=True).start()
         log.info("homelab-admin: socket %s, bevestig-knop op poort %s", self._config.socket, self._config.confirm_port)
         socket_server.serve_forever()

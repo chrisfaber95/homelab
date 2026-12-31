@@ -1,0 +1,25 @@
+{
+  "about": "What a commit's CI runs mean (HL-8). python/homelab_shared/ci_rules.py and backend CiRules.java both run every case: tests/test_ci_rules.py and CiRulesTest.java. A run is [status, conclusion] as GitHub gives them; minutes is the time since the commit; run is the index of the run that decided.",
+  "cases": [
+    { "name": "every run passed", "workflows": true, "minutes": 5, "runs": [["completed", "success"], ["completed", "success"]], "expect": "green" },
+    { "name": "neutral and skipped are fine", "workflows": true, "minutes": 5, "runs": [["completed", "neutral"], ["completed", "skipped"]], "expect": "green" },
+    { "name": "green stays green after the time limit", "workflows": true, "minutes": 600, "runs": [["completed", "success"]], "expect": "green" },
+    { "name": "no checks yet, but the repo has workflows", "workflows": true, "minutes": 1, "runs": [], "expect": "pending" },
+    { "name": "no run ever started", "workflows": true, "minutes": 31, "runs": [], "expect": "timeout" },
+    { "name": "no checks and no workflows", "workflows": false, "minutes": 1, "runs": [], "expect": "none" },
+    { "name": "a run without a workflow file counts too", "workflows": false, "minutes": 5, "runs": [["completed", "failure"]], "expect": "red", "run": 0 },
+    { "name": "queued", "workflows": true, "minutes": 5, "runs": [["completed", "success"], ["queued", null]], "expect": "pending", "run": 1 },
+    { "name": "in progress", "workflows": true, "minutes": 30, "runs": [["in_progress", null]], "expect": "pending", "run": 0 },
+    { "name": "waiting for an approval on GitHub", "workflows": true, "minutes": 5, "runs": [["waiting", null]], "expect": "pending", "run": 0 },
+    { "name": "still busy after the time limit", "workflows": true, "minutes": 31, "runs": [["in_progress", null]], "expect": "timeout", "run": 0 },
+    { "name": "one failure among green runs", "workflows": true, "minutes": 5, "runs": [["completed", "success"], ["completed", "failure"]], "expect": "red", "run": 1 },
+    { "name": "a failure while another run is busy", "workflows": true, "minutes": 5, "runs": [["in_progress", null], ["completed", "failure"]], "expect": "red", "run": 1 },
+    { "name": "timed out on GitHub", "workflows": true, "minutes": 5, "runs": [["completed", "timed_out"]], "expect": "red", "run": 0 },
+    { "name": "could not start", "workflows": true, "minutes": 5, "runs": [["completed", "startup_failure"]], "expect": "red", "run": 0 },
+    { "name": "an ending that does not exist today", "workflows": true, "minutes": 5, "runs": [["completed", "exploded"]], "expect": "red", "run": 0 },
+    { "name": "finished without a conclusion", "workflows": true, "minutes": 5, "runs": [["completed", null]], "expect": "red", "run": 0 },
+    { "name": "cancelled says nothing about the code", "workflows": true, "minutes": 5, "runs": [["completed", "success"], ["completed", "cancelled"]], "expect": "cancelled", "run": 1 },
+    { "name": "a failure wins over cancelled", "workflows": true, "minutes": 5, "runs": [["completed", "cancelled"], ["completed", "failure"]], "expect": "red", "run": 1 },
+    { "name": "a busy run wins over cancelled", "workflows": true, "minutes": 5, "runs": [["completed", "cancelled"], ["in_progress", null]], "expect": "pending", "run": 1 }
+  ]
+}

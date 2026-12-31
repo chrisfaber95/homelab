@@ -1,9 +1,10 @@
 package dev.homelab.inbox.results;
 
 import dev.homelab.inbox.announce.AnnounceTexts;
+import dev.homelab.inbox.ci.CiState;
+import dev.homelab.inbox.ci.CommitChecks;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.ConnectionSource;
-import dev.homelab.inbox.core.Effects.GitHubHttpException;
 import dev.homelab.inbox.core.Effects.GitHubReads;
 import dev.homelab.inbox.core.Task;
 import dev.homelab.inbox.events.BoxEvent;
@@ -35,8 +36,6 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Posts the outcome of work kitt started back into the conversation it came from, without Chris asking (H-041,
@@ -75,6 +74,7 @@ public class ResultFollowups {
     private final Supplier<String> language;
     private final Path reposConf;
     private final GitHubReads github;
+    private final CommitChecks checks;
     private final Clock clock;
 
     /** {@code github} may be null (shadow): then {@link #pass()} does nothing. */
@@ -89,6 +89,7 @@ public class ResultFollowups {
         this.language = language;
         this.reposConf = reposConf;
         this.github = github;
+        this.checks = new CommitChecks(github);
         this.clock = clock;
     }
 
@@ -206,8 +207,9 @@ public class ResultFollowups {
             return;
         }
         String sha = pr.path("head").path("sha").asString("");
-        String state = ciState(c.slug, sha);
-        if (!state.equals("green") && !state.equals("red")) {
+        // Only a verdict is worth a line, however long it takes: no age, so never "timeout". A cancelled run is none.
+        CiState state = checks.of(c.slug, sha, Duration.ZERO).state();
+        if (state != CiState.GREEN && state != CiState.RED) {
             return;
         }
         Map<String, Object> p = new LinkedHashMap<>();
@@ -221,52 +223,7 @@ public class ResultFollowups {
             p.put("task", c.task);
         }
         events.emit(events.event("ci:" + c.slug + "#" + c.number + ":" + sha,
-                state.equals("green") ? EventKind.CI_GREEN : EventKind.CI_RED, false, p));
-    }
-
-    /** {@code green}, {@code red}, {@code pending} or {@code none} (no CI on the commit) for a head commit. */
-    String ciState(String slug, String sha) {
-        if (sha.isEmpty()) {
-            return "none";
-        }
-        List<JsonNode> runs;
-        try {
-            runs = list(github.get("/repos/" + slug + "/commits/" + sha + "/check-runs?per_page=100"), "check_runs");
-        } catch (GitHubHttpException e) {
-            if (e.code() != 403) {
-                throw e;
-            }
-            // a fine-grained token gets no check runs; the Actions runs of the commit carry the same status
-            runs = list(github.get("/repos/" + slug + "/actions/runs?head_sha=" + sha + "&per_page=100"), "workflow_runs");
-        }
-        JsonNode status = github.get("/repos/" + slug + "/commits/" + sha + "/status");
-        boolean statuses = status != null && status.path("total_count").asLong(0) != 0;
-        if (runs.isEmpty()) {
-            JsonNode workflows = github.get("/repos/" + slug + "/actions/workflows");
-            if (workflows != null && workflows.path("total_count").asLong(0) != 0) {
-                ObjectNode queued = JsonNodeFactory.instance.objectNode();  // CI that has not started on this commit yet
-                queued.put("status", "queued");
-                runs = List.of(queued);
-            }
-        }
-        boolean pending = runs.stream().anyMatch(r -> !"completed".equals(r.path("status").asString("")))
-                || (statuses && "pending".equals(status.path("state").asString("")));
-        if (pending) {
-            return "pending";
-        }
-        if (runs.stream().anyMatch(r -> !Set.of("success", "neutral", "skipped").contains(r.path("conclusion").asString("")))
-                || (statuses && !"success".equals(status.path("state").asString("")))) {
-            return "red";
-        }
-        return !runs.isEmpty() || statuses ? "green" : "none";
-    }
-
-    private static List<JsonNode> list(JsonNode answer, String field) {
-        List<JsonNode> out = new ArrayList<>();
-        if (answer != null && answer.path(field).isArray()) {
-            answer.get(field).forEach(out::add);
-        }
-        return out;
+                state == CiState.GREEN ? EventKind.CI_GREEN : EventKind.CI_RED, false, p));
     }
 
     private record Candidate(String slug, int number, long conversation, Long task) {}

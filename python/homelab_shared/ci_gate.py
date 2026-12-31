@@ -2,13 +2,11 @@
 import re
 from datetime import datetime, timezone
 
+from .ci_rules import judge
 from .github import GitHubError
 
-TIMEOUT = 30 * 60  # a commit whose CI hasn't finished by then is skipped (a later commit is still judged)
 SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 MAIN_RUN_WAIT = 5 * 60  # how long a repo that runs CI on main gets to start that run
-# A run that ended like this is red; "success", "neutral" and "skipped" are fine. "cancelled" says nothing about the code.
-RED = {"failure", "timed_out", "startup_failure", "action_required", "stale"}
 
 
 class CiGate:
@@ -45,21 +43,18 @@ class CiGate:
         return self._judge(sha, runs, prefix, age)
 
     def _judge(self, sha, runs, prefix, age):
-        red = next((r for r in runs if r.get("status") == "completed" and r.get("conclusion") in RED), None)
-        if red:
-            return self._verdict(sha, "failed", f"{prefix}{red.get('name')}: {red.get('conclusion')}", red)
-        busy = [r for r in runs if r.get("status") != "completed"]
-        if busy or not runs:
-            run = busy[0] if busy else None
-            if age > TIMEOUT:
-                return self._verdict(sha, "timeout", "CI not finished 30 minutes after the commit", run)
-            return self._verdict(sha, "waiting", f"{prefix}{len(busy)} run(s) busy" if busy else "no run started yet", run)
-        cancelled = next((r for r in runs if r.get("conclusion") == "cancelled"), None)
-        if cancelled:
-            return self._verdict(sha, "cancelled", f"{prefix}{cancelled.get('name')} was cancelled", cancelled)
+        state, run = judge(runs, True, age)
+        if state == "red":
+            return self._verdict(sha, "failed", f"{prefix}{run.get('name')}: {run.get('conclusion')}", run)
+        if state == "timeout":
+            return self._verdict(sha, "timeout", "CI not finished 30 minutes after the commit", run)
+        if state == "pending":
+            busy = sum(r.get("status") != "completed" for r in runs)
+            return self._verdict(sha, "waiting", f"{prefix}{busy} run(s) busy" if busy else "no run started yet", run)
+        if state == "cancelled":
+            return self._verdict(sha, "cancelled", f"{prefix}{run.get('name')} was cancelled", run)
         if self._strict and not any(r.get("conclusion") == "success" for r in runs):
-            return self._verdict(sha, "failed", "every run was skipped, so nothing judged this commit",
-                                 runs[0])
+            return self._verdict(sha, "failed", "every run was skipped, so nothing judged this commit", runs[0])
         return self._verdict(sha, "ok", f"{prefix}{len(runs)} run(s) passed")
 
     @staticmethod

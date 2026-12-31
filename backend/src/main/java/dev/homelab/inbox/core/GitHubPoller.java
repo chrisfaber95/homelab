@@ -1,8 +1,8 @@
 package dev.homelab.inbox.core;
 
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
+import dev.homelab.inbox.ci.CiState;
+import dev.homelab.inbox.ci.CommitChecks;
 import dev.homelab.inbox.core.Effects.GitHubHttpException;
 import dev.homelab.inbox.core.Effects.GitHubReads;
 import dev.homelab.inbox.core.Effects.GitHubWrites;
@@ -47,7 +47,6 @@ public class GitHubPoller {
     static final Set<String> MERGE_WATCHED = Set.of("refused", "failed", "capped", "cancelled");
     /** A merge there runs root scripts on the box: always the user. */
     static final Set<String> NEVER_SELF_MERGE = Set.of("homelab");
-    static final Duration CI_WAIT = Duration.ofMinutes(30);
     private static final int WINDOW = 200;
 
     /** {@code OWNER_GITHUB} (or {@code OWNER_LOGIN}): only this account's comments count; {@code CONFLICT_ROUNDS}. */
@@ -68,6 +67,7 @@ public class GitHubPoller {
     private final Pushes pushes;
     private final Research research;
     private final Clock clock;
+    private final CommitChecks checks;
     private final String pageBase;
     private final Map<String, ReentrantLock> repoLocks = new ConcurrentHashMap<>();
 
@@ -90,6 +90,7 @@ public class GitHubPoller {
         this.pushes = pushes;
         this.research = research;
         this.clock = clock;
+        this.checks = new CommitChecks(reads);
         this.pageBase = pageBase;
     }
 
@@ -117,56 +118,6 @@ public class GitHubPoller {
                 }
             }
         }
-    }
-
-    // ---- CI ----
-
-    /** {@code ok} (green), {@code none} (the repo has no CI), {@code pending} or {@code failed} for a PR's head commit. */
-    String ciState(String slug, String sha, String since) {
-        if (sha == null || sha.isEmpty()) {
-            return "none";
-        }
-        List<JsonNode> runs;
-        try {
-            runs = list(reads.get("/repos/" + slug + "/commits/" + sha + "/check-runs?per_page=100"), "check_runs");
-        } catch (GitHubHttpException e) {
-            if (e.code() != 403) {
-                throw e;
-            }
-            // GitHub gives a fine-grained personal token no access to check runs, whatever its permissions. The Actions
-            // runs of the commit carry the same status and conclusion (Actions: read); checks of other apps are not seen.
-            runs = list(reads.get("/repos/" + slug + "/actions/runs?head_sha=" + sha + "&per_page=100"), "workflow_runs");
-        }
-        JsonNode status = reads.get("/repos/" + slug + "/commits/" + sha + "/status");
-        boolean statuses = truthy(status, "total_count");
-        if (runs.isEmpty() && truthy(reads.get("/repos/" + slug + "/actions/workflows"), "total_count")) {
-            ObjectNode queued = JsonNodeFactory.instance.objectNode(); // CI that hasn't started for this commit yet
-            queued.put("status", "queued");
-            runs = List.of(queued);
-        }
-        boolean pending = runs.stream().anyMatch(r -> !"completed".equals(text(r, "status")))
-                || (statuses && "pending".equals(text(status, "state")));
-        if (pending) {
-            boolean waited = Duration.between(OffsetDateTime.parse(since), OffsetDateTime.now(clock)).compareTo(CI_WAIT) > 0;
-            return waited ? "failed" : "pending";
-        }
-        if (runs.stream().anyMatch(r -> !Set.of("success", "neutral", "skipped").contains(text(r, "conclusion")))
-                || (statuses && !"success".equals(text(status, "state")))) {
-            return "failed";
-        }
-        return !runs.isEmpty() || statuses ? "ok" : "none";
-    }
-
-    private static List<JsonNode> list(JsonNode answer, String field) {
-        List<JsonNode> out = new ArrayList<>();
-        if (answer != null && answer.path(field).isArray()) {
-            answer.get(field).forEach(out::add);
-        }
-        return out;
-    }
-
-    private static boolean truthy(JsonNode node, String field) {
-        return node != null && node.path(field).asLong(0) != 0;
     }
 
     private static String text(JsonNode node, String field) {
@@ -232,21 +183,21 @@ public class GitHubPoller {
     /** Returns true when the PR was merged. */
     boolean autoMerge(Task t, String slug, JsonNode pr) {
         String sha = text(pr.path("head"), "sha");
-        String state;
+        CiState state = null;
         String unreadable = null;
         try {
-            state = ciState(slug, sha, t.has("ended") ? t.str("ended") : t.str("created"));
+            OffsetDateTime since = OffsetDateTime.parse(t.has("ended") ? t.str("ended") : t.str("created"));
+            state = checks.of(slug, sha, Duration.between(since, OffsetDateTime.now(clock))).state();
         } catch (GitHubHttpException e) { // e.g. a token without permission to read checks: say so, don't stay silent
-            state = "unreadable";
             String[] parts = e.url().split("api.github.com", -1);
             unreadable = "GitHub refused to show the CI status (" + e.code() + " on " + cut(parts[parts.length - 1], 80) + ")";
         }
-        if (state.equals("pending")) {
+        if (state == CiState.PENDING) {
             return false;
         }
         String prUrl = t.str("pr_url");
         int number = t.num("pr_number");
-        if (state.equals("unreadable")) { // can pass by itself (a token that gets the permission): try again, say so once
+        if (unreadable != null) { // can pass by itself (a token that gets the permission): try again, say so once
             if (!orEmpty(t.str("review")).contains(unreadable)) {
                 store.update(t.id(), TaskStore.fields("review",
                         cut("Not merged yet: " + unreadable + ". " + orEmpty(t.str("review")), 2000))); // first: the cap keeps it
@@ -257,8 +208,9 @@ public class GitHubPoller {
             return false;
         }
         Integer reviewOk = t.numOrNull("review_ok");
-        String why = state.equals("failed") ? "CI failed or didn't finish in 30 minutes"
-                : state.equals("none") && reviewOk != null && reviewOk == 2
+        String why = state == CiState.RED || state == CiState.TIMEOUT ? "CI failed or didn't finish in 30 minutes"
+                : state == CiState.CANCELLED ? "a CI run was cancelled, so nothing judged this commit"
+                : state == CiState.NONE && reviewOk != null && reviewOk == 2
                         ? "a criterion can only be confirmed by CI (🧪) and this repo has none"
                 : pr.path("draft").asBoolean(false) ? "the PR is a draft" : null;
         if (why == null) {
@@ -277,7 +229,7 @@ public class GitHubPoller {
         taskLog.line("t" + t.id(), "info", "build without me: merged PR #" + number);
         prClosed(t, true);
         notifier.notify(label(t) + ": PR #" + number + " merged",
-                "Build without me (" + t.str("brief") + "): every criterion met" + (state.equals("ok") ? ", CI green" : "")
+                "Build without me (" + t.str("brief") + "): every criterion met" + (state == CiState.GREEN ? ", CI green" : "")
                         + ". To undo: revert the PR.", prUrl);
         return true;
     }

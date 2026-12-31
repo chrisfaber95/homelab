@@ -322,15 +322,13 @@ class GitHubPollerTest {
         assertThat(hub.merged()).isTrue();
     }
 
-    /** No Python test: neutral and skipped runs are fine; any other conclusion is not. */
+    /** A cancelled run judged nothing (HL-8): not merged, and the reason doesn't say that CI failed. */
     @Test
-    void neutralAndSkippedRunsPassAndCancelledDoesNot() {
-        hub.checkRuns = json("{\"check_runs\":[{\"status\":\"completed\",\"conclusion\":\"neutral\"},"
-                + "{\"status\":\"completed\",\"conclusion\":\"skipped\"}]}");
-        assertThat(poller(true).ciState(SLUG, "abc", "2026-10-31T13:07:09+00:00")).isEqualTo("ok");
+    void aCancelledRunIsNotMergedAndNotCalledAFailure() {
         hub.checkRuns = json("{\"check_runs\":[{\"status\":\"completed\",\"conclusion\":\"cancelled\"}]}");
-        assertThat(poller(true).ciState(SLUG, "abc", "2026-10-31T13:07:09+00:00")).isEqualTo("failed");
-        assertThat(poller(true).ciState(SLUG, null, "2026-10-31T13:07:09+00:00")).isEqualTo("none");
+        check(42);
+        assertThat(hub.merged()).isFalse();
+        assertThat(t(42).str("review")).contains("a CI run was cancelled").doesNotContain("CI failed");
     }
 
     /** No Python test: GitHub still computing whether the PR merges (mergeable null) is waited out. */

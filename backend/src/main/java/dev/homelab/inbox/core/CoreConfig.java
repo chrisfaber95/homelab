@@ -172,6 +172,11 @@ class CoreConfig {
     }
 
     @Bean
+    InterruptedRuns interruptedRuns(JobRuns runs, JobEngine.Outside outside, Settings conf) {
+        return new InterruptedRuns(runs, outside, pageBase(conf));
+    }
+
+    @Bean
     JobEngine.Outside jobEffects(JobIo io, Notifier notifier, TaskLog log, ConversationNotes notes) {
         return new JobEngine.Outside(io, notifier, log, notes);
     }

@@ -90,6 +90,12 @@ public class JobRuns {
         return rows("SELECT * FROM job_runs WHERE status='held' AND created < ? ORDER BY id", dayStart);
     }
 
+    /** The runs the inbox itself was busy with, made before {@code moment}. A run with a task is not among them. */
+    public List<Map<String, Object>> busyWithoutTaskBefore(String moment) {
+        return rows("SELECT * FROM job_runs WHERE status IN ('queued','running') AND task_id IS NULL AND created < ? ORDER BY id",
+                moment);
+    }
+
     /** When the last successful run of this job before {@code runId} was created. */
     public Optional<String> previousRunTime(String job, long runId) {
         return rows("SELECT created FROM job_runs WHERE job=? AND status='ok' AND id<? ORDER BY id DESC LIMIT 1", job, runId)

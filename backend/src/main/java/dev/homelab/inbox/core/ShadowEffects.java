@@ -23,7 +23,7 @@ public class ShadowEffects implements Effects.RoundRunner, Effects.WorkingCopies
         Effects.Pushes, Effects.PullRequests, Effects.Research, Effects.AfterEffects, Effects.MemorySteps,
         Effects.Repos, Effects.Sessions, Effects.JobIo, Effects.ProductRepo, Effects.BriefGitHub, Effects.BriefClaude,
         Effects.RepoProfiles, Effects.NewRepos, Effects.Diffs, Effects.RouteClaude, Effects.TaskHistory, Effects.PrLookup,
-        Effects.GitHubReads, Effects.DraftClaude {
+        Effects.GitHubReads, Effects.DraftClaude, dev.homelab.inbox.ci.CiJobs {
 
     private static final Logger log = LoggerFactory.getLogger(ShadowEffects.class);
     private static final int KEEP = 1000;
@@ -83,6 +83,17 @@ public class ShadowEffects implements Effects.RoundRunner, Effects.WorkingCopies
     @Override
     public void merge(String repoSlug, int prNumber, String sha, String commitTitle) {
         record("merge " + repoSlug + "#" + prNumber);
+    }
+
+    @Override
+    public String log(String slug, long jobId) {
+        record("ci log " + slug + " " + jobId);
+        return "";
+    }
+
+    @Override
+    public void rerun(String slug, long runId) {
+        record("ci rerun " + slug + " " + runId);
     }
 
     /** Shadow: GitHub is not asked at all; the answer is "nothing" (Python's fake GitHub does the same). */

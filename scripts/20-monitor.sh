@@ -6,7 +6,7 @@
 # - Werkt homelab-health (nieuwe checks), homelab-deploy (compose-status) en homelab-admin (dagoverzicht) bij.
 # Opnieuw draaien na een wijziging aan een van die bin/-bestanden of config/backup.*.
 # Draai als: sudo bash /var/lib/homelab/repo/scripts/20-monitor.sh
-# homelab-rerun: root bin/homelab-health bin/homelab-deploy bin/homelab-admin bin/homelab-backup bin/homelab-monitor config/backup.conf config/backup.list config/health.conf
+# homelab-rerun: root bin/homelab-health bin/homelab-deploy bin/homelab-admin bin/homelab-backup bin/homelab-monitor python scripts/lib/shared-python.sh config/backup.conf config/backup.list config/health.conf
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -21,6 +21,9 @@ source "$REPO/config/backup.conf"
 
 echo "== Programma's en instellingen naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/config"
+# shellcheck source=lib/shared-python.sh
+source "$REPO/scripts/lib/shared-python.sh"
+install_shared_python "$REPO" "$DEST"
 for f in homelab-health homelab-deploy homelab-admin homelab-backup homelab-monitor; do
   install -m 755 "$REPO/bin/$f" "$DEST/bin/$f"
 done
@@ -105,6 +108,7 @@ systemctl restart homelab-deploy.service
 echo "== Eerste backup en eerste check"
 systemctl start homelab-backup.service
 ls -l "$BACKUP_DIR" | tail -n +2
+jq -e '.ok and (.missing | length == 0)' "$BACKUP_STATUS" >/dev/null || echo "Missing from the backup: $(jq -c .missing "$BACKUP_STATUS")"
 stat -c '%a %U' "$BACKUP_DIR" | grep -qx '700 root'
 systemctl start homelab-monitor.service
 sleep 2

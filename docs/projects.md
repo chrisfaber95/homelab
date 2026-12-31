@@ -91,13 +91,16 @@ het script opnieuw.
   the CI gate. If the commit passes, the clone is fetched and reset to exactly that commit. Only `main` is synced.
 - **CI gate** (H-030). For each repo the box asks the GitHub API (read-only token) which commit `main` is and which
   GitHub Actions runs that commit has; a commit, branch or CI result never comes from anywhere else. All runs
-  succeeded: deploy. A run failed or was cancelled, or CI hasn't finished 30 minutes after the commit: that commit is
+  succeeded: deploy. A run failed, or CI hasn't finished 30 minutes after the commit: that commit is
   skipped and the previous version keeps running (red CI sends one ntfy message naming the repo and the run, never
   twice for the same commit; that is kept in the state file, so it survives a restart). While CI is still running the
   commit waits for the next check. A later commit that passes is deployed even if an earlier one was skipped. A repo
-  with no workflow in `.github/workflows/` on that commit is deployed as before and its status says "no CI". A
-  workflow that only runs on `pull_request` counts as CI that never starts: let it run on `push` to `main` too (this
-  repo's `ci.yml` does).
+  with no workflow in `.github/workflows/` on that commit is deployed as before and its status says "no CI". Let CI
+  run on `push` to `main` too: a repo that never did so is judged by the runs of the merged pull request.
+- **Cancelled CI run** (HL-6): says nothing about the code, so the status is "not judged" with the run's link; the
+  previous version keeps running and the deploy check stays green. The box starts that run again once per commit. When
+  GitHub refuses (the token needs **Actions: Read and write** for this) or it is cancelled again, one ntfy message
+  says so and the commit waits for you.
 - **Hint**: `homelab-deploy hint <repo>` asks for an immediate check of that one repo (a file in `state/_hints/`
   holding only the name; any local user may drop one, only the loop reads it). A name that is not in
   `config/repos.conf` changes nothing (exit 1). A hint never carries a commit or CI result: the box asks GitHub for
@@ -109,7 +112,8 @@ het script opnieuw.
   `/srv/homelab/releases/<naam>/<commit>`, daar bouwen, en dan `current` naar die release laten wijzen.
 - **Build mislukt**: er verandert niets, de vorige versie draait door. Na 30 minuten probeert de box het één keer per
   half uur opnieuw (een tijdelijke npm-storing lost zo vanzelf op), en een nieuwe push gaat altijd door.
-- **Start mislukt** (compose: een container komt niet op binnen 120 s; service: de unit draait na 15 s niet meer):
+- **Start mislukt** (compose: een container komt niet op binnen 120 s; service: de unit draait na 15 s niet meer; both: no good answer within
+  `HEALTH_WAIT_SECONDS` (60) on the app's address in `config/health-urls.conf`, HL-6):
   `current` gaat terug naar de vorige release en die wordt opnieuw gestart. Die commit wordt niet nog eens geprobeerd.
 - Per ronde hoogstens één deploy; daarna wordt eerst alles weer gesynct, zodat een lange build de rest niet ophoudt.
 - De box bewaart de draaiende en de vorige release. Na een geslaagde compose-deploy ruimt hij images op die nergens
@@ -154,7 +158,8 @@ Er is geen apart rollback-commando: wat draait is altijd een commit op `main`, o
 - De diensten zijn alleen via het tailnet bereikbaar: ufw laat 8100-8199 alleen via `tailscale0` door.
 - The token of `deploy` (`/etc/homelab/github-deploy-token`, readable only by `deploy`) is a read-only fine-grained
   token on all repos with these permissions: **Contents: Read-only** (clone, and read the workflow files),
-  **Actions: Read-only** (the runs of a commit, for the CI gate) and **Metadata: Read-only** (always on). Nothing
+  **Actions: Read-only** (the runs of a commit, for the CI gate; Read and write only if the box should start a cancelled
+  run again by itself, HL-6) and **Metadata: Read-only** (always on). Nothing
   more; the script checks that GitHub refuses a push with it. Without Actions: read the runs call gets a 403 and the
   box deploys nothing (a sync error in the status). If it expires, `homelab-deploy status` shows a sync error for every repo: make
   a new token, put it in the file (`sudo install -m 600 -o deploy -g deploy /dev/stdin

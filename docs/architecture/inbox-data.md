@@ -72,6 +72,10 @@ and `run_id` are plain integers.
 | `accepted` | `INTEGER DEFAULT 0` (added) | the user marked it fine, follow-ups may run | `router.accept_task`, `queue.retry_task` (reset) |
 | `no_auto_revive` | `INTEGER DEFAULT 0` (added) | cancelled before follow-ups could come back by themselves | only the one-off `UPDATE` in `storage.db` when the column is first added; nothing sets it afterwards |
 | `source` | `TEXT` (added) | client the task came from (`discord`, `kitt`); NULL = the homelab page | INSERT: `storage.new_task` (from `chat.start_task`), `briefs.start_build` |
+| `ci_rounds` | `integer DEFAULT 0` (V3) | automatic repair rounds for red CI used | `CiRepair` |
+| `ci_sha` | `text` (V3) | PR head last sent back for red CI | `CiRepair` |
+| `ci_rerun_sha` | `text` (V3) | PR head whose CI was started again | `CiRepair` |
+| `ci_report` | `text` (V3) | what failed and what the task answered, one line per round | `CiRepair` |
 
 ### `job_runs`
 

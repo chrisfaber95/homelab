@@ -387,6 +387,13 @@ passing against the old code. `scripts/27-backend.sh` also touches the request f
 once the new backend is up. The voice list of call 2 now holds the Dutch voices as well, so call 3 plays a sample of each. Calls 2 and 3 go through kitt's door as kitt's account, so there is no longer a limit from the
 homelab page refusing the box, and the front door has no loopback exemption.
 
+**Triage when the `voice` check is red (2026-12-20).** Look at `/var/lib/homelab-voice-check/last.json` first and only the calls with
+`ok: false`. On 2026-12-20 the voice service (STT, all 12 voices incl. Kokoro, port 8132, model files) was healthy and every
+call passed except `backend-current`: `27-backend.sh` had postponed the backend restart because a task was running, so the backend
+still ran the old jar. Nothing retries a postponed restart, so the check stays red until someone restarts it. Fix: when the task
+queue is idle run `sudo systemctl restart homelab-inbox-backend` (it touches no voice file) and `touch /srv/homelab/state/_voice-check-request`.
+Do not reinstall the voice service for that. Running `homelab-voice-check` as a non-root account fails calls 1, 2, 4 and 5 by design.
+
 ## Measuring speed (`bin/homelab-voice-bench`)
 
 Brief H-033's speed criteria are measured with `bin/homelab-voice-bench` (Python stdlib only; run it on the box, as `inbox`,

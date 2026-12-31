@@ -30,6 +30,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "python"))
+
+from homelab_deploy.health_urls import load_health_urls  # noqa: E402
+from homelab_shared.ci_gate import CiGate  # noqa: E402
+from homelab_shared.github import DEFAULT_API, GitHubApi, GitHubError  # noqa: E402
+
 KINDS = ("sync", "compose", "service")
 COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -37,10 +43,6 @@ BUILD_TIMEOUT = 20 * 60
 RETRY_SECONDS = 30 * 60  # een mislukte build (bijvoorbeeld npm even onbereikbaar) daarna opnieuw proberen
 HOMELAB = "homelab"
 KITT = "kitt"  # its deploys also start the voice check (H-034)
-CI_TIMEOUT = 30 * 60  # a commit whose CI hasn't finished by then is skipped (a later commit is still deployed)
-SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-# A run that ended like this is red; "success", "neutral" and "skipped" are fine.
-RED = {"failure", "cancelled", "timed_out", "startup_failure", "action_required", "stale"}
 
 
 def load_config():
@@ -145,81 +147,30 @@ def sync_clone(name, repo, sha):
 
 # --- CI gate (H-030)
 
+def github():
+    return GitHubApi(CONF["TOKEN_FILE"], CONF.get("GITHUB_API", DEFAULT_API), "homelab-deploy")
+
+
 def api_json(path):
     """GET <GITHUB_API>/<path> with the read-only deploy token; the parsed JSON, or None on a 404."""
-    token = Path(CONF["TOKEN_FILE"]).read_text().strip()
-    req = urllib.request.Request(f"{CONF.get('GITHUB_API', 'https://api.github.com').rstrip('/')}/{path}", headers={
-        "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "homelab-deploy"})
+    return github().get(path)
+
+
+def rerun_ci(repo, run):
+    """Start a cancelled run again; the reason when GitHub refuses."""
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise StepError(f"GitHub API {path}: HTTP {e.code}")
-    except (OSError, ValueError) as e:
-        raise StepError(f"GitHub API {path}: {e}")
+        github().post(f"repos/{repo}/actions/runs/{run}/rerun")
+        return None
+    except GitHubError as e:
+        return str(e)
 
 
 def ci_gate(repo, at=None):
-    """Ask GitHub for the current main commit of `repo` and the Actions runs on it.
-
-    Returns {"sha", "status", "url", "detail"}; status is one of
-      ok       every run completed fine: deploy it
-      none     no workflow on main: deploy it, "no CI"
-      waiting  runs not finished (or none started yet), under 30 minutes since the commit
-      failed   a run failed or was cancelled: skip; url is that run
-      timeout  CI not finished 30 minutes after the commit: skip
-    Raises StepError when GitHub can't be asked; the caller then changes nothing.
-    """
-    if not SLUG_RE.match(repo):
-        raise StepError(f"{repo!r} is not a GitHub owner/repo: no CI gate possible")
-    at = at or datetime.now(timezone.utc)
-    branch = api_json(f"repos/{repo}/branches/main")
-    if not branch or not branch.get("commit", {}).get("sha"):
-        raise StepError("GitHub has no branch main")
-    sha = branch["commit"]["sha"]
-    out = {"sha": sha, "status": "ok", "url": None, "detail": ""}
-    files = api_json(f"repos/{repo}/contents/.github/workflows?ref={sha}")
-    workflows = [f for f in files or [] if isinstance(f, dict) and f.get("name", "").endswith((".yml", ".yaml"))]
-    if not workflows:
-        return {**out, "status": "none", "detail": "no CI"}
-    data = api_json(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100") or {}
-    runs = [r for r in data.get("workflow_runs", []) if r.get("head_sha") == sha and r.get("head_branch") == "main"]
-    if not runs:
-        # A repo whose CI runs only on pull requests (forge, kitt, pixel-quest) never has a run on main: gate the
-        # merge commit on the CI of the pull request it came from, on that PR's head commit.
-        pr_runs, pr = pull_request_runs(repo, sha)
-        if pr_runs:
-            runs, out["detail"] = pr_runs, f"CI of PR #{pr}: "
-    red = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") in RED]
-    if red:
-        r = red[0]
-        return {**out, "status": "failed", "url": r.get("html_url"),
-                "detail": f"{out['detail']}{r.get('name')}: {r.get('conclusion')}"}
-    open_runs = [r for r in runs if r.get("status") != "completed"]
-    if open_runs or not runs:
-        committed = datetime.fromisoformat(branch["commit"]["commit"]["committer"]["date"].replace("Z", "+00:00"))
-        url = (open_runs or [{}])[0].get("html_url")
-        if (at - committed).total_seconds() > CI_TIMEOUT:
-            return {**out, "status": "timeout", "url": url, "detail": "CI not finished 30 minutes after the commit"}
-        return {**out, "status": "waiting", "url": url,
-                "detail": f"{out['detail']}{len(open_runs)} run(s) busy" if open_runs else "no run started yet"}
-    return {**out, "detail": f"{out['detail']}{len(runs)} run(s) passed"}
-
-
-def pull_request_runs(repo, sha):
-    """The Actions runs of the pull request that `sha` merged (its head commit): (runs, PR number), or ([], None)."""
-    pulls = api_json(f"repos/{repo}/commits/{sha}/pulls") or []
-    pr = next((p for p in pulls if isinstance(p, dict) and p.get("merge_commit_sha") == sha
-               and p.get("head", {}).get("sha")), None)
-    if not pr:
-        return [], None
-    head = pr["head"]["sha"]
-    data = api_json(f"repos/{repo}/actions/runs?head_sha={head}&event=pull_request&per_page=100") or {}
-    runs = [r for r in data.get("workflow_runs", []) if r.get("head_sha") == head and r.get("event") == "pull_request"]
-    return runs, pr.get("number")
+    """The verdict on main of `repo` (homelab_shared.ci_gate). A StepError when GitHub can't be asked."""
+    try:
+        return CiGate(api_json).check(repo, at)
+    except GitHubError as e:
+        raise StepError(str(e))
 
 
 def notify(title, message):
@@ -240,6 +191,23 @@ def notify(title, message):
         return False
 
 
+def handle_cancelled(name, state, gate):
+    """A cancelled run says nothing about the code: start it again once per commit. Refused, or cancelled again: one
+    message, because then the commit waits for a person."""
+    rerun = state.get("rerun") or {}
+    if rerun.get("sha") != gate["sha"]:
+        refused = rerun_ci(state["repo"], gate["run"])
+        rerun = state["rerun"] = {"sha": gate["sha"], "at": now(), "refused": refused}
+        if refused is None:
+            log(name, f"{gate['sha'][:7]}: cancelled CI run {gate['run']} started again")
+            return
+    if state.get("notified_sha") != gate["sha"]:
+        why = f"GitHub refused to start it again ({rerun['refused']})" if rerun["refused"] else "it was started again once"
+        if notify(f"CI not judged: {name}", f"{name} {gate['sha'][:7]} not deployed: {gate['detail']}, and {why}. "
+                                            f"Run it again on GitHub: {gate['url'] or ''}".strip()):
+            state["notified_sha"] = gate["sha"]
+
+
 def apply_gate(name, state, gate, trigger):
     """Record what the gate found in `state`; True when state["synced_sha"] may move to the gate's commit."""
     state["ci"] = {"sha": gate["sha"], "status": gate["status"], "url": gate["url"], "detail": gate["detail"],
@@ -253,6 +221,8 @@ def apply_gate(name, state, gate, trigger):
         if notify(f"CI failed: {name}", f"{name} {gate['sha'][:7]} not deployed ({gate['detail']}). "
                                         f"{gate['url'] or ''}".strip()):
             state["notified_sha"] = gate["sha"]  # kept in the state file, so a restart doesn't notify again
+    if gate["status"] == "cancelled":
+        handle_cancelled(name, state, gate)
     if gate["status"] not in ("ok", "none"):
         log(name, f"{gate['sha'][:7]} not deployed: {gate['status']} ({gate['detail']})")
     return gate["status"] in ("ok", "none")
@@ -392,6 +362,22 @@ def start(name, kind, release):
                         f"zie journalctl -u {unit(name)}")
 
 
+def health_url(name):
+    """The address of config/health-urls.conf in the deploy-clone of homelab for this app, or None."""
+    urls, wrong = load_health_urls(REPOS / HOMELAB / "config" / "health-urls.conf")
+    for line in wrong:
+        print(f"health-urls.conf: line skipped: {line!r}", file=sys.stderr)
+    return urls.get(name)
+
+
+def check_answers(name):
+    """A StepError when the app that just started gives no good answer in time (HL-6)."""
+    url = health_url(name)
+    problem = url and url.wait(int(CONF.get("HEALTH_WAIT_SECONDS", "60")))
+    if problem:
+        raise StepError(problem)
+
+
 def subject(name, sha):
     try:
         return git("log", "-1", "--format=%s", sha, cwd=REPOS / name).strip()
@@ -416,6 +402,7 @@ def deploy(name, kind, sha, state):
     point_current(name, sha)
     try:
         start(name, kind, release)
+        check_answers(name)
     except StepError as e:
         result.update(message=f"start mislukt: {e}", retry=isinstance(e, NotInstalled))
         log(name, result["message"])
@@ -566,6 +553,8 @@ def cycle(only=None, hints=None):
             state = prepare(name, repo, kind)
             if wanted(name):
                 check_repo(name, repo, state, trigger(name))
+        url = health_url(name)
+        state["health"] = {"url": url.url, "status": url.status} if url else None  # homelab-health reads it here
         if kind == "compose":
             state["running"], state["running_detail"] = compose_running(name)
             state["running_at"] = now()
@@ -672,6 +661,9 @@ def ci_line(s):
         return f"{short} {label}, not deployed yet"
     if ci["status"] == "waiting":
         return f"{short} waiting for CI ({ci['detail']}); {(s.get('deployed_sha') or '-')[:7]} keeps running"
+    if ci["status"] == "cancelled":
+        return (f"{short} not judged: {ci['detail']} {ci.get('url') or ''}; "
+                f"{(s.get('deployed_sha') or '-')[:7]} keeps running").replace("  ", " ")
     why = "CI failed" if ci["status"] == "failed" else "CI timed out"
     return (f"{short} skipped, {why}: {ci['detail']} {ci.get('url') or ''}; "
             f"{(s.get('deployed_sha') or '-')[:7]} keeps running").replace("  ", " ")

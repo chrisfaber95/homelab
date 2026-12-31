@@ -27,14 +27,12 @@ public final class BriefParsing {
     private static final Pattern FRONTMATTER = Pattern.compile("^---\\n(.*?)\\n---\\n?(.*)$", Pattern.DOTALL);
     private static final Pattern BRIEF_ID = Pattern.compile("[A-Z]-\\d{3,4}");
     private static final Pattern PLAN_BLOCK = Pattern.compile("```plan\\s*\\n(.*?)```", Pattern.DOTALL);
-    private static final Pattern REVIEW_BLOCK = Pattern.compile("```review\\s*\\n(.*?)```", Pattern.DOTALL);
     private static final Pattern STATUS_VALUE = Pattern.compile("^(status:[ \\t]*)[^\\s#]+", Pattern.MULTILINE);
     private static final Pattern STATUS_LINE = Pattern.compile("^status:.*$", Pattern.MULTILINE);
     private static final Pattern NEW_REPO = Pattern.compile("([A-Za-z0-9-]+)/([a-z0-9][a-z0-9-]*)");
     /** {@code config.SETUP_PATHS}: the only files a setup PR may change. */
     static final Pattern SETUP_PATHS = Pattern.compile(
             "(CLAUDE\\.md|\\.claude/kit\\.md|\\.claude/agents/[\\w.-]+\\.md|\\.claude/skills/[\\w.-]+/.+)");
-    static final Set<String> VERDICTS = Set.of("pass", "miss", "ci", "unclear");
 
     /** Left out of the reviewer's diff: lockfiles, generated output and fixture data. */
     static final Pattern REVIEW_SKIP = Pattern.compile(
@@ -80,25 +78,6 @@ public final class BriefParsing {
         }
     }
 
-    public record ReviewRow(String criterion, String verdict, String note) {}
-
-    /** {@code outside}: changes the reviewer saw beyond this task's criteria; a note, never a miss. */
-    public record Review(List<ReviewRow> rows, String summary, List<String> outside, List<Call> calls) {
-        public Review(List<ReviewRow> rows, String summary, List<String> outside) {
-            this(rows, summary, outside, List.of());
-        }
-    }
-
-    /** A route, SSE event or command the diff calls without creating it; {@code where} is one of {@link #CALL_WHERE}. */
-    public record Call(String call, String where, String note) {
-        /** Not on main and not provided earlier in the chain: the reviewer gives a miss (H-042). */
-        public boolean missing() {
-            return where.equals("missing");
-        }
-    }
-
-    static final Set<String> CALL_WHERE = Set.of("main", "chain", "missing");
-
     public record FrontMatter(Map<String, Object> meta, String body) {}
 
     /** The text cut to {@code n} characters (code points, as Python counts them). */
@@ -143,7 +122,7 @@ public final class BriefParsing {
         return new FrontMatter(meta, m.group(2));
     }
 
-    private static String orElse(Object v, String fallback) {
+    static String orElse(Object v, String fallback) {
         String s = v == null ? "" : v.toString();
         return s.isEmpty() ? fallback : s;
     }
@@ -437,7 +416,7 @@ public final class BriefParsing {
     }
 
     /** A JSON value as Python's {@code str(x or "")}: null and missing give "". */
-    private static String text(JsonNode n) {
+    static String text(JsonNode n) {
         return n == null || n.isNull() ? "" : n.isString() ? n.asString() : n.toString();
     }
 
@@ -454,60 +433,6 @@ public final class BriefParsing {
     }
 
     // --- the reviewer ---
-
-    public static Review parseReview(String text) {
-        Matcher m = REVIEW_BLOCK.matcher(text);
-        if (!m.find()) {
-            throw new IllegalArgumentException("the reviewer gave no review block");
-        }
-        JsonNode data;
-        try {
-            data = JSON.readTree(m.group(1));
-        } catch (RuntimeException e) {
-            throw new IllegalArgumentException("the reviewer gave no valid JSON");
-        }
-        List<ReviewRow> rows = new ArrayList<>();
-        JsonNode list = data.isObject() ? data.get("criteria") : null;
-        if (list != null && list.isArray()) {
-            for (JsonNode r : list) {
-                if (!r.isObject()) {
-                    continue;
-                }
-                String verdict = orElse(text(r.get("verdict")), "unclear").toLowerCase(Locale.ROOT);
-                rows.add(new ReviewRow(cut(text(r.get("criterion")), 500),
-                        VERDICTS.contains(verdict) ? verdict : "unclear", cut(text(r.get("note")), 300)));
-            }
-        }
-        if (rows.isEmpty()) {
-            throw new IllegalArgumentException("the reviewer judged no criteria");
-        }
-        List<String> outside = new ArrayList<>();
-        JsonNode extra = data.get("outside");
-        if (extra != null && extra.isArray()) {
-            for (JsonNode o : extra) {
-                String note = cut(text(o).strip(), 300);
-                if (!note.isEmpty() && outside.size() < 10) {
-                    outside.add(note);
-                }
-            }
-        }
-        List<Call> calls = new ArrayList<>();
-        JsonNode called = data.get("calls");
-        if (called != null && called.isArray()) {
-            for (JsonNode c : called) {
-                if (!c.isObject() || calls.size() >= 30) {
-                    continue;
-                }
-                String where = text(c.get("where")).strip().toLowerCase(Locale.ROOT);
-                String call = cut(text(c.get("call")).strip(), 200);
-                if (!call.isEmpty()) {
-                    // an answer that doesn't say where the call is found is not treated as a miss: we can't tell
-                    calls.add(new Call(call, CALL_WHERE.contains(where) ? where : "main", cut(text(c.get("note")), 300)));
-                }
-            }
-        }
-        return new Review(rows, cut(text(data.get("summary")).strip(), 600), outside, calls);
-    }
 
     /** The files of the diff for the reviewer: code, tests and config first, docs last, without lockfiles. */
     public record DiffSelection(List<List<String>> groups, List<String> skipped) {}

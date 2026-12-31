@@ -26,7 +26,8 @@ class BaselineMigrationTest {
                 "rounds", "pending_input", "question", "answer", "summary", "pr_number", "pr_url", "last_comment_at",
                 "turns", "note", "job", "run_id", "mem_source", "mem_link", "remembered", "model", "reprepare",
                 "parent", "after_task", "reason", "brief", "criteria", "reviews", "review", "handoff", "unattended",
-                "review_ok", "conflicts", "conflict_sha", "restarts", "accepted", "no_auto_revive", "source"));
+                "review_ok", "conflicts", "conflict_sha", "restarts", "accepted", "no_auto_revive", "source",
+                "ci_rounds", "ci_sha", "ci_rerun_sha", "ci_report")); // the last four: V3
         EXPECTED.put("job_runs", List.of("id", "job", "kind", "model", "due", "created", "started", "ended",
                 "dispatched", "status", "summary", "note", "task_id", "manual", "minutes", "mode", "deliver",
                 "source"));
@@ -135,7 +136,7 @@ class BaselineMigrationTest {
     @Test
     void migrationRunsOnceAndIsRecorded() throws Exception {
         var info = Flyway.configure().dataSource(pg.jdbcUrl(), pg.user(), null).load().info();
-        assertThat(info.applied()).hasSize(2);
+        assertThat(info.applied()).hasSize(3);
         assertThat(info.applied()[0].getVersion().getVersion()).isEqualTo("1");
         assertThat(info.applied()[1].getVersion().getVersion()).isEqualTo("2");
         assertThat(info.pending()).isEmpty();

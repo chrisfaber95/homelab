@@ -110,6 +110,9 @@ chmod 755 "$REPO_DIR"
 
 echo "== homelab-admin installeren"
 install -d -m 755 "$DEST/bin" "$DEST/config"
+# shellcheck source=lib/shared-python.sh
+source "$REPO/scripts/lib/shared-python.sh"
+install_shared_python "$REPO" "$DEST"
 install -m 755 "$REPO/bin/homelab-admin" "$DEST/bin/homelab-admin"
 install -m 644 "$REPO/config/admin.conf" "$DEST/config/admin.conf"
 install -m 644 "$REPO/config/deploy.conf" "$DEST/config/deploy.conf"

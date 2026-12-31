@@ -12,10 +12,11 @@
 | `reboot` | een reboot wacht |
 | `llm` | de LLM-helper (F-017) antwoordt |
 | `deploy` | de sync-lus van F-018 loopt en geen sync of deploy faalt |
-| `svc:<naam>` | elke gedeployde service of compose-repo draait (compose: alle containers `running`, niet `unhealthy`) |
+| `svc:<naam>` | elke gedeployde service of compose-repo draait (compose: alle containers `running`, niet `unhealthy`), and gives a good answer on its address in `config/health-urls.conf` (HL-5): a running process that answers with an error is FAIL |
+| `forge` | WARN when forge is paused and its log has nothing new for more than `FORGE_PAUSED_MAX_HOURS` (24), with the reason forge gives |
 | `webhook` | the GitHub webhook receiver (`homelab-webhook.service`, H-030) runs; FAIL when it is stopped, WARN when it is not installed |
 | `webhook-miss` | WARN when a repo got a new `main` commit that only the 10-minute poll of `homelab-deploy` found: no webhook hint at or after the moment of the find (`last_found` and `last_hint_at` in the repo's state file, `docs/projects.md`). Clears when a later commit is announced by a webhook |
-| `voice` | the last run of `bin/homelab-voice-check` (H-034), started after every homelab deploy: OK when every call passed, FAIL with the calls that failed, WARN when it has not run yet. Details in `docs/voice.md` ("Deployed check") |
+| `voice` | the last run of `bin/homelab-voice-check` (H-034), started after every homelab deploy, after a start of the box and daily (`homelab-voice-check.timer`): OK when every call passed, FAIL with the calls that failed, WARN when it has not run yet or its result is older than `VOICE_MAX_AGE_HOURS` (48). Details in `docs/voice.md` ("Deployed check") |
 | `backup`, `backup-disk` | de laatste geslaagde backup is jonger dan 26 uur; de backupmap bestaat en heeft minstens 10% vrij |
 
 ## Meldingen
@@ -67,8 +68,17 @@ makes `homelab-backup run` write `homelab-<date>.inbox.dump` next to the tar.gz:
 `postgres` user over the unix socket (there is no TCP listener), first written to `.homelab-<date>.inbox.dump.tmp`
 (0600) and then renamed, so a half-written dump never carries the final name. Same folder, same schedule (03:30),
 same mode (`0600`, folder `0700`) and same retention as the tar.gz (14 days, the newest dump always stays). If the
-database does not exist yet it is listed under `missing` in the status; a failing `pg_dump` fails the whole run, so
-the health check notices. `homelab-backup list` shows the dumps too.
+database does not exist yet it is listed under `missing` in the status; a failing `pg_dump` makes the status fail, so
+the health check notices, and the other databases still get their dump. `homelab-backup list` shows the dumps too.
+
+The two games are in it the same way (HL-23):
+
+| Database | Line in `config/backup.list` | Where it runs |
+| --- | --- | --- |
+| `ashfall` (ashfall-world) | `pg_dump: ashfall` | The box's own PostgreSQL |
+| `pixelquest` (pixel-quest) | `docker_pg_dump: pixel-quest db pixelquest pixelquest` | The project's container, in the rootless Docker of `deploy` |
+
+A container that does not run is an error, not a missing database: its data exists and got no dump.
 
 **Wat er niet in zit**: alles wat de repo herbouwt (programma's, configuratie, diensten), de Ollama-modellen (opnieuw
 downloaden), Docker-images en -volumes, en dev-clones (wat telt, is gepusht).
@@ -122,6 +132,23 @@ sudo runuser -u postgres -- dropdb inbox_restore_test
 **Real restore after a rebuild**: run `scripts/28-inbox-db.sh` (empty `inbox` and role), stop the backend, then
 `pg_restore --clean --if-exists --no-owner --role inbox_app --dbname inbox "$D"` as `postgres`, start the backend again.
 Flyway sees its own history table in the dump and does not run `V1` twice.
+
+### Restore one of the games
+
+`ashfall` works like `inbox` above, with `ashfall` as database and role (`scripts/27-ashfall.sh` makes them); stop
+`homelab-app-ashfall-world` first. `pixelquest` has to go through its container, because that PostgreSQL is newer than the
+box's own `pg_restore`. First into a fresh database:
+
+```
+D=/var/backups/homelab/homelab-<date>.pixelquest.dump
+run() { sudo runuser -u deploy -- env DOCKER_HOST=unix:///run/user/$(id -u deploy)/docker.sock docker exec -i pixel-quest-db-1 "$@"; }
+run createdb -U pixelquest restore_test
+sudo cat "$D" | run pg_restore -U pixelquest --dbname restore_test --no-owner --exit-on-error
+run psql -U pixelquest -d restore_test -c "select relname, n_live_tup from pg_stat_user_tables order by 1"
+run dropdb -U pixelquest restore_test
+```
+
+For the real restore: stop the app container, `pg_restore --clean --if-exists` into `pixelquest`, start it again.
 
 ### Restore test checklist (once, on the box)
 

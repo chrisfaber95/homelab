@@ -29,6 +29,20 @@ WebSocket only when the client also needs to send a live stream (for example an 
   test. Then say why in a comment and in the PR description.
 - Reconnect with backoff on the client, and send the current state on (re)connect so nothing is missed.
 
+## Structure: small files, classes for state
+
+Chris's choice (2026-12-31), for new code in every project; CI checks the sizes in homelab, kitt and forge
+(`scripts/check-file-sizes.py`).
+
+- One file has one job, and its name says which. Aim for about 200 lines; at most 400 for source, 600 for a test.
+- Functions of at most about 40 lines, constructors with at most 7 arguments.
+- Something with state, or with several variants, is a class. It gets what it needs through its constructor, so a test
+  can pass in a fake. Variants share an interface instead of a chain of `if`s.
+- Plain calculations without state stay functions, and React components stay functions.
+- A file on the exception list (`scripts/file-sizes.txt`) may only shrink: put new code in its own file. Never add a
+  file to that list or raise a number; after a split run the script with `--update`.
+- Nothing new uses SQLite: use the box's PostgreSQL.
+
 ## Second brain: project knowledge
 
 `/srv/obsidian/second-brain` is an Obsidian vault with an LLM-maintained wiki about Chris's projects: one page per

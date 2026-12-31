@@ -2,6 +2,7 @@
 # homelab: the checks of every pull request (.github/workflows/ci.yml runs this). Run it yourself
 # before a PR: bash scripts/ci.sh. The frontend/ checks (npm) are a separate job in ci.yml. For the rest of the repo:
 #   lint       shellcheck on the shell scripts, py_compile on the Python (also catches syntax errors = "typecheck")
+#   sizes      no source file over 400 lines, no test over 600 (scripts/check-file-sizes.py)
 #   validate   docker compose config on compose.yaml, and the exposure check on its definition
 #   tests      python3 -m unittest discover -s tests
 #   build      docker compose pull of the pinned image (CI, or CI_BUILD=1): proves the image tag exists
@@ -10,12 +11,15 @@ cd "$(dirname "$(dirname "$(readlink -f "$0")")")"
 
 echo "== shellcheck"
 if command -v shellcheck >/dev/null; then
-  shellcheck -S error scripts/*.sh bin/homelab-health bin/homelab-inbox-task bin/homelab-exposure bin/homelab-backend-heap changes/*/*.sh
+  shellcheck -S error scripts/*.sh scripts/lib/*.sh bin/homelab-health bin/homelab-inbox-task bin/homelab-exposure bin/homelab-backend-heap changes/*/*.sh
 else
   # In CI (CI=true, set by GitHub Actions) a missing shellcheck is a failure, never a silent skip.
   [[ ${CI:-} == true ]] && { echo "shellcheck is not installed" >&2; exit 1; }
   echo "shellcheck is not installed: skipped (CI would fail here)" >&2
 fi
+
+echo "== file sizes"
+scripts/check-file-sizes.py
 
 echo "== python syntax"
 python3 -I - <<'PY'

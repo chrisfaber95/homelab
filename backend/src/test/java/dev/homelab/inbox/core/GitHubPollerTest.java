@@ -101,6 +101,7 @@ class GitHubPollerTest {
     private ConnectionSource db;
     private TaskStore store;
     private Hub hub;
+    private boolean limitReached;
     private CoreFixture.MutableClock clock;
 
     @BeforeEach
@@ -118,8 +119,14 @@ class GitHubPollerTest {
 
     private GitHubPoller poller(boolean schedulerOn) {
         CoreSettings s = CoreSettings.shadowDefaults().withSchedulerEnabled(schedulerOn);
-        return new GitHubPoller(store, s, new GitHubPoller.GitHubSettings("chris", 2), hub, hub, hub, hub, hub, hub,
-                chain(), hub, hub, hub, hub, clock, "http://h");
+        return new GitHubPoller(store, s, new GitHubPoller.GitHubSettings("chris", 2), hub, hub, hub, hub, hub,
+                chain(), hub, hub, hub, merges(hub), "http://h");
+    }
+
+    /** {@code hub} is a ShadowEffects too, so every effect of the merge and the repair goes through it. */
+    private AutoMerge merges(ShadowEffects fx) {
+        CiRepair repair = new CiRepair(store, fx, fx, fx, () -> limitReached, 2);
+        return new AutoMerge(store, fx, fx, repair, hub, fx, fx, fx, clock);
     }
 
     private FollowupChain chain() {
@@ -160,19 +167,6 @@ class GitHubPollerTest {
         check(42);
         assertThat(hub.merged()).isTrue();
         assertThat(t(42).status()).isEqualTo("merged");
-    }
-
-    /** Ports {@code AutoMerge.test_failed_actions_run_is_not_merged}. */
-    @Test
-    void aFailedActionsRunIsNotMerged() {
-        hub.denied = true;
-        hub.actionRuns = json("{\"workflow_runs\":[{\"status\":\"completed\",\"conclusion\":\"success\"},"
-                + "{\"status\":\"completed\",\"conclusion\":\"failure\"}]}");
-        check(42);
-        assertThat(hub.merged()).isFalse();
-        assertThat(t(42).num("review_ok")).isZero();
-        assertThat(t(42).str("review")).contains("CI failed");
-        assertThat(t(42).status()).isEqualTo("pr_open");
     }
 
     /** Ports {@code AutoMerge.test_unreadable_ci_is_reported_once_and_retried}. */
@@ -295,7 +289,7 @@ class GitHubPollerTest {
         clock.advance(java.time.Duration.ofMinutes(7));
         check(42);
         assertThat(hub.merged()).isFalse();
-        assertThat(t(42).str("review")).contains("CI failed or didn't finish in 30 minutes");
+        assertThat(t(42).str("review")).contains("CI didn't finish in 30 minutes");
     }
 
     /** No Python test: a repo with workflows but no run for this commit yet counts as pending, not as "no CI". */
@@ -322,17 +316,6 @@ class GitHubPollerTest {
         assertThat(hub.merged()).isTrue();
     }
 
-    /** No Python test: neutral and skipped runs are fine; any other conclusion is not. */
-    @Test
-    void neutralAndSkippedRunsPassAndCancelledDoesNot() {
-        hub.checkRuns = json("{\"check_runs\":[{\"status\":\"completed\",\"conclusion\":\"neutral\"},"
-                + "{\"status\":\"completed\",\"conclusion\":\"skipped\"}]}");
-        assertThat(poller(true).ciState(SLUG, "abc", "2026-10-31T13:07:09+00:00")).isEqualTo("ok");
-        hub.checkRuns = json("{\"check_runs\":[{\"status\":\"completed\",\"conclusion\":\"cancelled\"}]}");
-        assertThat(poller(true).ciState(SLUG, "abc", "2026-10-31T13:07:09+00:00")).isEqualTo("failed");
-        assertThat(poller(true).ciState(SLUG, null, "2026-10-31T13:07:09+00:00")).isEqualTo("none");
-    }
-
     /** No Python test: GitHub still computing whether the PR merges (mergeable null) is waited out. */
     @Test
     void aPrWhoseMergeabilityIsUnknownWaits() {
@@ -345,7 +328,7 @@ class GitHubPollerTest {
     /** No Python test: {@code helpers.merges_itself}, every way it says no. */
     @Test
     void onlyABriefTaskOfABuildWithoutMeOnAProductRepoWithAPassedReviewMergesItself() throws Exception {
-        GitHubPoller p = poller(true);
+        AutoMerge p = merges(hub);
         assertThat(p.mergesItself(t(42))).isTrue();
         set(42, "review_ok", 2);
         assertThat(p.mergesItself(t(42))).isTrue();
@@ -543,8 +526,8 @@ class GitHubPollerTest {
         shadow.merge("o/r", 1, "abc", "t");
         assertThat(shadow.calls()).containsExactly("github GET /repos/o/r/pulls/1", "merge o/r#1");
         GitHubPoller p = new GitHubPoller(store, CoreSettings.shadowDefaults().withSchedulerEnabled(true),
-                new GitHubPoller.GitHubSettings("chris", 2), shadow, shadow, shadow, shadow, shadow, shadow, chain(),
-                hub, shadow, shadow, shadow, clock, "http://h");
+                new GitHubPoller.GitHubSettings("chris", 2), shadow, shadow, shadow, shadow, shadow, chain(),
+                hub, shadow, shadow, merges(shadow), "http://h");
         p.poll(); // the shadow repo list is the Hub's; every answer of GitHub is "nothing": nothing is merged
         assertThat(shadow.calls()).noneMatch(c -> c.startsWith("merge o/r#13") || c.startsWith("notify"));
         assertThat(t(42).status()).isEqualTo("pr_open");

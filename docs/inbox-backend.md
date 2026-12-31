@@ -798,9 +798,9 @@ Still **nothing switched**: Python's `github.py` polls and merges; `GitHubPoller
 - `GitHubPoller.poll()` is one cycle of `poll_github`: open PRs of tasks (`pr_open`), then the PRs of tasks of
   `refused/failed/capped/cancelled` that still have blocked follow-ups. `checkPr` ports `check_pr` (closed or merged PR; review
   comments of the owner, `OWNER_LOGIN` or `OWNER_GITHUB`, send the task back; `mergeable=false` goes to `onConflict`, with the
-  `CONFLICT_ROUNDS` limit and one handling per head sha; otherwise `autoMerge`). `ciState` ports `ci_state` (check runs, the
-  Actions runs when the token gets a 403, the commit status, a repo with workflows but no run yet is pending, 30 minutes of
-  pending is failed). `mergesItself` ports `helpers.merges_itself` (brief task, parent is a build without me, not `homelab`,
+  `CONFLICT_ROUNDS` limit and one handling per head sha; otherwise `autoMerge`). The CI state comes from `ci/CommitChecks` (check runs,
+  the Actions runs when the token gets a 403, the commit status), judged by `ci/CiRules` (HL-8): the same rule as
+  `python/homelab_shared/ci_rules.py`, and both run the cases of `tests/ci_cases.json`. `mergesItself` ports `helpers.merges_itself` (brief task, parent is a build without me, not `homelab`,
   `review_ok` 1 or 2). One merge per repo per cycle. All Dutch/English texts are Python's.
 - **Read-only in shadow.** `Effects.GitHubReads` has a `get` and nothing else; the only write is `Effects.GitHubWrites.merge`.
   `ShadowEffects` answers every read with "nothing" and only records a merge. With the scheduler off `poll()` returns before

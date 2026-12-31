@@ -8,7 +8,7 @@
 # - Linger voor claude, zodat Claude zijn eigen rootless Docker kan draaien (daarna: bash scripts/18-claude.sh als claude).
 # Opnieuw draaien na een wijziging aan bin/homelab-deploy, config/deploy.conf of deploy/*.service.
 # Draai als: sudo bash <homelab-repo>/scripts/18-projects.sh
-# homelab-rerun: root bin/homelab-deploy config/deploy.conf deploy
+# homelab-rerun: root bin/homelab-deploy python scripts/lib/shared-python.sh config/deploy.conf deploy
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -99,6 +99,9 @@ done
 
 echo "== homelab-deploy installeren"
 install -d -m 755 "$DEST/bin" "$DEST/config"
+# shellcheck source=lib/shared-python.sh
+source "$REPO/scripts/lib/shared-python.sh"
+install_shared_python "$REPO" "$DEST"
 install -m 755 "$REPO/bin/homelab-deploy" "$DEST/bin/homelab-deploy"
 install -m 644 "$REPO/config/deploy.conf" "$DEST/config/deploy.conf"
 ln -sfn "$DEST/bin/homelab-deploy" /usr/local/bin/homelab-deploy

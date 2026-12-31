@@ -24,7 +24,7 @@ public record CiFailure(boolean busy, List<Long> runs, List<Job> jobs) {
     private static final Pattern NOISE = Pattern.compile("(?m)^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z ?|\\u001B\\[[0-9;]*m");
     private static final Pattern NETWORK = Pattern.compile("(?i)ECONNRESET|ETIMEDOUT|EAI_AGAIN|could not resolve host|"
             + "temporary failure in name resolution|TLS handshake timeout|50[234] (bad gateway|service unavailable|gateway time)|"
-            + "429 too many requests|could not transfer artifact|failed to download|the runner has received a shutdown signal|"
+            + "429 too many requests|could not transfer artifact|failed to (download|fetch) https?://|the runner has received a shutdown signal|"
             + "lost communication with the server");
     private static final int NETWORK_LINES = 25;
 

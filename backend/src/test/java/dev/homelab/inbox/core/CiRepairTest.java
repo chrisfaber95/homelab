@@ -176,7 +176,8 @@ class CiRepairTest {
 
     @Test
     void aFailedDownloadIsRunAgainFirstAndRepairedAfterThat() {
-        hub.log = "npm error network ECONNRESET\n##[error]Process completed with exit code 1.\n";
+        hub.log = "wget: Failed to fetch https://repo.maven.apache.org/maven2/apache-maven-3.9.16-bin.zip\n" // PR #315, for real
+                + "Maven download failed (try 5), retrying\n##[error]Process completed with exit code 1.\n";
         poll();
         assertThat(hub.asked("ci rerun")).hasSize(1);
         assertThat(task().num("ci_rounds")).isZero();

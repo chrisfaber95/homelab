@@ -41,9 +41,14 @@ class Install(unittest.TestCase):
     def test_broken_version_is_not_installed(self):
         self.install()
         before = (self.dest / "python").resolve()
-        (self.repo / "python" / "homelab_shared" / "ci_gate.py").write_text("this is not python")
-        self.assertNotEqual(self.install().returncode, 0)
-        self.assertEqual((self.dest / "python").resolve(), before)
+        for module in ("homelab_shared/ci_gate.py", "homelab_admin/daily_summary.py", "homelab_admin/actions/port.py"):
+            with self.subTest(module=module):
+                file = self.repo / "python" / module
+                good = file.read_text()
+                file.write_text("this is not python")
+                self.assertNotEqual(self.install().returncode, 0)
+                self.assertEqual((self.dest / "python").resolve(), before)
+                file.write_text(good)
         self.assertTrue((before / "homelab_shared" / "ci_gate.py").exists())
 
 

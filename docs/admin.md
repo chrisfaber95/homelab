@@ -31,8 +31,8 @@ Tailscale, de firewall buiten het tailnet en het netwerk staan er bewust niet op
 (`package <naam>`, `port <poort>/<proto>`). `homelab-admin` legt alles daaruit aan, ook na een herbouw. `homelab-admin
 status` meldt elke directe wijziging die er nog niet in staat.
 
-**Een actie toevoegen of weghalen**: in `bin/homelab-admin` (`instant()` en de functie van de actie, plus de
-beschermde lijsten bovenaan), via een PR; daarna `sudo bash /var/lib/homelab/repo/scripts/19-admin.sh`.
+**Adding or removing an action**: a class in `python/homelab_admin/actions/` (with its protected list), listed in
+`python/homelab_admin/service.py`, through a PR. The merge installs it.
 
 ## Goedkeuringspad (via een PR)
 
@@ -121,7 +121,7 @@ script in `scripts/` names its account and inputs in a header line:
 | `28-inbox-db.sh` | root | none (only the script itself); see `docs/inbox-db.md` |
 | `05-09-base.sh`, `19-admin.sh`, `22-claude-chris.sh` | manual | |
 
-Scripts run one at a time, in name order, never while a confirmation is open. Prompts for a missing token or password
+Scripts run one at a time, in name order, never while a confirmation is open; the next change in `changes/` waits for it too. Prompts for a missing token or password
 can't be answered (there is no terminal), so that run fails with a notification: run the script yourself once. The
 first time `homelab-admin` sees a script, it only remembers its state and assumes you ran it. Results:
 `homelab-admin changes` (kind `script`); `homelab-admin status` lists failed scripts.
@@ -135,6 +135,23 @@ retried in a loop.
 **Shared Python code.** `python/` holds the code that several programs share (`homelab_shared`) and the parts of
 `homelab-admin` (`homelab_admin`). `scripts/lib/shared-python.sh` installs it next to `bin/`, in one step, and only
 after the new programs start; otherwise the script stops and the installed version keeps running.
+
+**The parts of `homelab-admin`.** `bin/homelab-admin` only starts `python/homelab_admin/cli.py`; `service.py` puts the
+parts together and each one gets what it needs through its constructor. A change to any of them is a new version, so the
+service restarts itself after the install script.
+
+| File | Job |
+| --- | --- |
+| `cli.py`, `client.py`, `config.py` | command line, its side of the socket, the settings |
+| `machine.py` | what touches the box (commands, firewall, phone), and the pretend version for tests |
+| `loop.py` | one round: main, `machine.conf`, `changes/`, `scripts/`, PR messages, daily summary |
+| `approved_main.py`, `clone.py` | which commit of `main` may run, and root's clone |
+| `requests.py`, `socket_server.py` | who may ask what on the socket |
+| `direct_path.py`, `actions/` | the fixed list of the direct path |
+| `changes.py`, `reruns.py`, `machine_list.py` | `changes/`, install scripts, `config/machine.conf` |
+| `safety_net.py`, `snapshot.py`, `reachability.py` | the way back when something goes wrong |
+| `confirmations.py`, `ssh_keys.py`, `confirm_desk.py`, `confirm_button.py`, `confirm_server.py` | what waits for Chris, and the Confirm button |
+| `status_report.py`, `changes_report.py`, `daily_summary.py`, `pull_requests.py` | what Chris gets to see |
 
 **Review accordingly:** after a merge and a green CI, changes to `bin/`, `deploy/`, `claude/` and `config/` are live within
 a minute, just like `changes/`.

@@ -13,7 +13,6 @@
 419 backend/src/main/java/dev/homelab/inbox/sessions/Sessions.java
 651 backend/src/main/java/dev/homelab/inbox/voice/ClaudeVoiceAnswerer.java
 482 backend/src/main/java/dev/homelab/inbox/voice/VoiceTurns.java
-694 backend/src/main/java/dev/homelab/inbox/work/WorkingSessions.java
 1181 backend/src/test/java/dev/homelab/inbox/core/BriefsTest.java
 616 backend/src/test/java/dev/homelab/inbox/core/JobControllerTest.java
 601 backend/src/test/java/dev/homelab/inbox/core/RoundFinishTest.java

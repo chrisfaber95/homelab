@@ -1,13 +1,12 @@
 # shellcheck shell=bash
 # The PostgreSQL database `llm` for scripts/17-llm.sh: the logs of the LLM router and the LLM helper (HL-18). Needs
-# scripts/lib/postgres.sh. The tables are in llm/sql/. Each service has its own account and role, and a role may only add
+# scripts/lib/postgres.sh and old-files.sh. The tables are in llm/sql/. Each service has its own account and role, and a role may only add
 # and read log rows.
 LLM_HELPER_USER=llm-helper
 # The SQLite files from before, and where they stay for 30 days.
 LLM_ROUTER_SQLITE=/var/lib/llm-router/router.db
 LLM_HELPER_SQLITE=/var/lib/llm-helper/usage.db
 LLM_OLD_LOGS=/var/lib/homelab/llm-sqlite
-LLM_TMPFILES=/etc/tmpfiles.d/homelab-llm-sqlite.conf
 
 # llm_log_database <repo> <account of the router>
 llm_log_database() {
@@ -42,7 +41,7 @@ llm_import_old_logs() {
   _llm_import "$repo" "$work" "$router" "$helper" || result=1
   rm -rf "$work"
   [[ $result == 0 ]] || return 1
-  _llm_keep_old_files "$router" "$helper"
+  keep_old_files llm-sqlite "$LLM_OLD_LOGS" root "$router" "$helper"
 }
 
 _llm_import() { # as `postgres`, which owns the tables, on copies: it can't read the services' folders
@@ -52,22 +51,6 @@ _llm_import() { # as `postgres`, which owns the tables, on copies: it can't read
   if [[ -e $4 ]]; then cp "$4" "$work/usage.db" && options+=(--helper "$work/usage.db") || return 1; fi
   chown -R postgres: "$work" || return 1
   as_postgres python3 -I "$work/import_sqlite.py" "${options[@]}"
-}
-
-_llm_keep_old_files() { # systemd-tmpfiles-clean.timer looks daily and removes them 30 days after this moment
-  local file folder
-  printf '%s\n' '# homelab (scripts/17-llm.sh): the LLM logs from before PostgreSQL (HL-18), removed after 30 days.' \
-    "d $LLM_OLD_LOGS 0700 root root m:30d" > "$LLM_TMPFILES" || return 1
-  systemd-tmpfiles --create "$LLM_TMPFILES" || return 1
-  for file in "$@"; do
-    [[ -e $file ]] || continue
-    touch "$file" && mv "$file" "$LLM_OLD_LOGS/" || return 1
-    # The services keep nothing on disk any more. Only an empty folder goes, and the link DynamicUser= made to it.
-    folder="$(readlink -f "$(dirname "$file")")"
-    if [[ -L $(dirname "$file") ]]; then unlink "$(dirname "$file")"; fi
-    rmdir "$folder" 2>/dev/null || true
-  done
-  echo "old SQLite logs: in $LLM_OLD_LOGS until $(date -d '+30 days' +%F)"
 }
 
 # llm_check_logs <account of the router>

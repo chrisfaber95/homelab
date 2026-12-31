@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 import llm_box
+import shared_postgres
 import test_llm_router as base  # sets the environment before the router and the helper are imported
 
 import psycopg2
@@ -179,7 +180,7 @@ class Import(unittest.TestCase):
         self.assertIsNone(base.rows()[0]["id"])
 
     def test_a_count_that_differs_imports_nothing(self):
-        box = llm_box.server()
+        box = shared_postgres.server()
         box.sql("llm", "CREATE FUNCTION drop_row() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'")
         box.sql("llm", "CREATE TRIGGER lose BEFORE INSERT ON calls FOR EACH ROW EXECUTE FUNCTION drop_row()")
         with self.assertRaisesRegex(import_sqlite.CountMismatch, "calls: 2 rows in SQLite, 0 in PostgreSQL"):
@@ -196,33 +197,33 @@ class Migrations(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        box = llm_box.server()
+        box = shared_postgres.server()
         box.sql("postgres", "DROP DATABASE IF EXISTS steps")
         box.sql("postgres", "CREATE DATABASE steps")
         (self.folder / "001_one.sql").write_text("CREATE TABLE one (n int);")
 
     def names(self):
-        return llm_box.server().sql("steps", "SELECT string_agg(name, ',' ORDER BY name) FROM schema_migrations")
+        return shared_postgres.server().sql("steps", "SELECT string_agg(name, ',' ORDER BY name) FROM schema_migrations")
 
     def test_each_file_runs_once(self):
-        self.assertIn("schema: 001_one", llm_box.migrate("steps", self.folder).stdout)
+        self.assertIn("schema: 001_one", shared_postgres.migrate("steps", self.folder).stdout)
         (self.folder / "002_two.sql").write_text("CREATE TABLE two (n int)\n;")
-        self.assertEqual(llm_box.migrate("steps", self.folder).stdout, "schema: 002_two\n")
-        self.assertEqual(llm_box.migrate("steps", self.folder).stdout, "")
+        self.assertEqual(shared_postgres.migrate("steps", self.folder).stdout, "schema: 002_two\n")
+        self.assertEqual(shared_postgres.migrate("steps", self.folder).stdout, "")
         self.assertEqual(self.names(), "001_one,002_two")
 
     def test_a_file_that_changed_after_it_ran_is_an_error(self):
-        llm_box.migrate("steps", self.folder)
+        shared_postgres.migrate("steps", self.folder)
         (self.folder / "001_one.sql").write_text("CREATE TABLE one (n bigint);")
-        done = llm_box.migrate("steps", self.folder)
+        done = shared_postgres.migrate("steps", self.folder)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("add a new file", done.stderr)
 
     def test_a_file_that_fails_leaves_nothing_behind(self):
         (self.folder / "002_two.sql").write_text("CREATE TABLE two (n int); SELECT broken;")
-        self.assertNotEqual(llm_box.migrate("steps", self.folder).returncode, 0)
+        self.assertNotEqual(shared_postgres.migrate("steps", self.folder).returncode, 0)
         self.assertEqual(self.names(), "001_one")
-        self.assertEqual(llm_box.server().sql("steps", "SELECT to_regclass('two')"), "")
+        self.assertEqual(shared_postgres.server().sql("steps", "SELECT to_regclass('two')"), "")
 
 
 if __name__ == "__main__":

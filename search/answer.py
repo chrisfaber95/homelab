@@ -4,8 +4,7 @@
 (config `query.min_score`) and has the router write a short answer that cites them as [n]. When no chunk is above the
 threshold the answer says so and the router is not called. One question, one answer: nothing is kept between calls.
 
-Read-only: it only reads the index (opened read-only) and talks to the router; sources are never touched.
-Only stdlib.
+Read-only: it only reads the index (query.py) and talks to the router; sources are never touched.
 """
 import http.client
 import json

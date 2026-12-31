@@ -283,15 +283,26 @@ class CoreConfig {
     }
 
     @Bean
-    GitHubPoller gitHubPoller(TaskStore store, CoreSettings settings, Effects.GitHubReads reads,
-                              Effects.GitHubWrites writes, Notifier notifier, TaskLog log, WorkingCopies copies,
-                              Effects.TaskHistory history, FollowupChain followups, Repos repos,
-                              TaskCommands commands, Pushes pushes, Research research, Clock clock, Settings conf) {
+    CiRepair ciRepair(TaskStore store, Effects.GitHubReads reads, dev.homelab.inbox.ci.CiJobs ci, TaskLog log,
+                      dev.homelab.inbox.own.ClaudeLimit limit, Settings conf) {
+        return new CiRepair(store, reads, ci, log, () -> Boolean.TRUE.equals(limit.status(false).get("reached")),
+                conf.confInt("CI_REPAIR_ROUNDS", 2));
+    }
+
+    @Bean
+    AutoMerge autoMerge(TaskStore store, Effects.GitHubReads reads, Effects.GitHubWrites writes, CiRepair repair,
+                        Repos repos, Research research, Notifier notifier, TaskLog log, Clock clock) {
+        return new AutoMerge(store, reads, writes, repair, repos, research, notifier, log, clock);
+    }
+
+    @Bean
+    GitHubPoller gitHubPoller(TaskStore store, CoreSettings settings, Effects.GitHubReads reads, Notifier notifier,
+                              TaskLog log, WorkingCopies copies, Effects.TaskHistory history, FollowupChain followups,
+                              Repos repos, TaskCommands commands, Pushes pushes, AutoMerge autoMerge, Settings conf) {
         String owner = System.getenv("OWNER_LOGIN") != null ? System.getenv("OWNER_LOGIN")
                 : conf.conf("OWNER_GITHUB", "chrisfaber95");
         return new GitHubPoller(store, settings, new GitHubPoller.GitHubSettings(owner, conf.confInt("CONFLICT_ROUNDS", 2)),
-                reads, writes, notifier, log, copies, history, followups, repos, commands, pushes, research, clock,
-                pageBase(conf));
+                reads, notifier, log, copies, history, followups, repos, commands, pushes, autoMerge, pageBase(conf));
     }
 
     /** The data of the task pages (H-028 W2a): read through the store, the follow-up chain and the briefs. */

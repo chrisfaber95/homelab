@@ -520,6 +520,16 @@ public class LiveEffects extends ShadowEffects implements LiveClaude.Runner {
     }
 
     @Override
+    public String log(String slug, long jobId) {
+        return gh.text("/repos/" + slug + "/actions/jobs/" + jobId + "/logs");
+    }
+
+    @Override
+    public void rerun(String slug, long runId) {
+        gh.post("/repos/" + slug + "/actions/runs/" + runId + "/rerun", null);
+    }
+
+    @Override
     public Opened open(String repoSlug, String title, String head, String base, String body) {
         return gh.createPr(repoSlug, title, head, base, body);
     }

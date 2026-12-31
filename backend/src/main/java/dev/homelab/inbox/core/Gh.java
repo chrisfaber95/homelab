@@ -47,6 +47,16 @@ final class Gh {
     }
 
     private JsonNode api(String method, String path, Object body) {
+        String out = call(method, path, body).strip();
+        return out.isEmpty() ? MissingNode.getInstance() : JSON.readTree(out);
+    }
+
+    /** A GET whose answer is text, such as the log of a CI job. */
+    String text(String path) {
+        return call("GET", path, null);
+    }
+
+    private String call(String method, String path, Object body) {
         List<String> cmd = new ArrayList<>(List.of("gh", "api", "-X", method, path));
         Command c = Command.of(cmd).withEnv(env()).withTimeout(TIMEOUT);
         if (body != null) {
@@ -57,8 +67,7 @@ final class Gh {
         if (o.code() != 0) {
             throw new GitHubHttpException(httpCode(o.combined(), 500), "https://api.github.com" + path, o.combined());
         }
-        String out = o.stdout().strip();
-        return out.isEmpty() ? MissingNode.getInstance() : JSON.readTree(out);
+        return o.stdout();
     }
 
     /** {@code gh("GET", path)}: read only. */

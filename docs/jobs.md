@@ -279,9 +279,20 @@ hun PR.
   `scripts/21-inbox.sh`).
 - De geschiedenis van runs staat in `/var/lib/homelab-inbox/inbox.db` (naast de taken).
 
+## When a job starts
+
+The backend looks every 30 seconds which jobs are due (`JobLoop`, `JobEngine.tick`), in the time zone `JOB_TIMEZONE`:
+
+- A new job, or one you resume, counts from that moment: it never starts at once for a time that has passed.
+- Was the box off at a job's time, then the job runs once when the box is back, however many times it missed.
+- Claude jobs and research share `JOB_CLAUDE_CAP` runs a day. Above that a run waits until the next day.
+- A restart of the inbox ends a local run that was busy: it gets the status failed with a message, and runs again at its next
+  time. A Claude run goes back in the queue.
+
+(From the removal of the Python inbox until 2026-12-31 nothing called the scheduler, so jobs only ran when started by hand.)
+
 ## Job files in Java (H-024 M6)
 
 Since H-024 M6 the Java backend is the only writer of the job files (the clone `jobs-repo`, branch `jobs`): the pages and kitt keep
-their routes and forms, but saving, pausing, resuming and deleting a job is done by the backend, one commit per change. The inbox
-reads the files for the scheduler and the pages; the queue, the scheduler and the run history stay in Python. If the backend is down
-the page answers 502 and nothing is saved. Details, the import and the rollback: `docs/inbox-backend.md`, "Job files (M6)".
+their routes and forms, but saving, pausing, resuming and deleting a job is done by the backend, one commit per change. The backend
+also reads them for the scheduler and the pages, and keeps the queue and the run history. Details, the import and the rollback: `docs/inbox-backend.md`, "Job files (M6)".

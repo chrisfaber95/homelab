@@ -706,6 +706,8 @@ and owns `job_runs`, `job_state` and the `kv` keys of jobs; no route calls this 
   starting it is the K1 scheduler, which is off.
 
 **Switch:** the same `core.scheduler.enabled`. Off: `tick` and `releaseHeld` return without reading or writing anything.
+On (as on the box since the cut-over): `JobLoop` calls `tick` every `core.jobs.tick-seconds` (30), on its own thread, and at the
+start `InterruptedRuns` ends the local runs that a restart cut off (`docs/jobs.md`, "When a job starts").
 `askResearch`, `startClaude` and `dispatch` are not called by anything while no route exists (K8/H-027 will).
 
 Left out of K6: the HTTP side of the job pages and `/api/research` (routes, CSRF, JSON errors: K8), the chat permission for

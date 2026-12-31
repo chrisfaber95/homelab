@@ -1,22 +1,16 @@
 """homelab-deploy CI gate (H-030): green, red, cancelled, timed out, no CI, a later green commit after a skipped one,
-notify once, hints. GitHub is a fake `api_json`; deploys and the clone sync are recorded, nothing is built.
+notify once, hints. GitHub is a fake; deploys and the clone sync are recorded, nothing is built.
 Run: python3 -m unittest discover -s tests"""
-import importlib.machinery
-import importlib.util
-import os
+import shutil
 import tempfile
 import unittest
 from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-TMP = tempfile.mkdtemp(prefix="deploy-gate-")
-os.environ.update(DEPLOY_ROOT=TMP, NTFY_FAKE="1")
-loader = importlib.machinery.SourceFileLoader("homelab_deploy", str(ROOT / "bin" / "homelab-deploy"))
-spec = importlib.util.spec_from_loader("homelab_deploy", loader)
-hd = importlib.util.module_from_spec(spec)
-loader.exec_module(hd)
+from deploy_box import DeployBox, verdict
+
+hd = None  # the box of the test that runs now
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
 
@@ -67,9 +61,13 @@ class FakeGitHub:
 
 
 class Gate(unittest.TestCase):
+    def setUp(self):
+        global hd
+        hd = DeployBox(Path("unused"))
+        hd.ci_gate = lambda repo: verdict(FakeGitHub(), repo)
+
     def gate(self, **kw):
-        with mock.patch.object(hd, "api_json", FakeGitHub(**kw)):
-            return hd.ci_gate("o/r", at=NOW)
+        return verdict(FakeGitHub(**kw), "o/r", at=NOW)
 
     def test_green(self):
         g = self.gate(runs=[run("success"), run("skipped")])
@@ -138,19 +136,13 @@ class Base(unittest.TestCase):
     """cycle() with a fake gate: which commit is synced and deployed, and who is told."""
 
     def patch(self, name, value):
-        p = mock.patch.object(hd, name, value)
-        p.start()
-        self.addCleanup(p.stop)
+        setattr(hd, name, value)
 
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp(dir=TMP))
-        self.patch("DEPLOY_ROOT", self.root)
-        self.patch("REPOS", self.root / "repos")
-        self.patch("RELEASES", self.root / "releases")
-        self.patch("STATE", self.root / "state")
-        patch = mock.patch.dict(hd.CONF, HOMELAB_REPO="o/homelab")
-        patch.start()
-        self.addCleanup(patch.stop)
+        global hd
+        self.root = Path(tempfile.mkdtemp(prefix="deploy-gate-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        hd = DeployBox(self.root)
         (hd.REPOS / "homelab" / "config").mkdir(parents=True)
         (hd.REPOS / "homelab" / "config" / "repos.conf").write_text("homelab o/homelab sync\napp o/app service\n")
         (hd.RELEASES / "app" / "current").mkdir(parents=True)  # a release exists: "deployed" means running
@@ -159,7 +151,6 @@ class Base(unittest.TestCase):
         self.patch("sync_clone", lambda name, repo, sha: (self.synced.append((name, sha)), sha)[1])
         self.patch("notify", lambda title, msg: (self.messages.append((title, msg)), True)[1])
         self.patch("subject", lambda name, sha: f"commit {sha[:7]}")
-        self.patch("compose_running", lambda name: (True, ""))
 
         def fake_deploy(name, kind, sha, state):
             self.deployed.append((name, sha))

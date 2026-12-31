@@ -4,11 +4,17 @@ Run: python3 -m unittest discover -s tests"""
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "python"))
+
+from homelab_deploy.commit_gate import CommitGate  # noqa: E402
+
 SHA = "a" * 40
 
 
@@ -83,12 +89,7 @@ class DeployRecordsFound(unittest.TestCase):
     """homelab-deploy writes `last_found` only when a check sees a commit that differs from the last one."""
 
     def test_last_found_moves_only_on_a_new_commit(self):
-        import importlib.machinery
-        import importlib.util
-        os.environ.setdefault("DEPLOY_ROOT", tempfile.mkdtemp(prefix="health-deploy-"))
-        loader = importlib.machinery.SourceFileLoader("hd_found", str(ROOT / "bin" / "homelab-deploy"))
-        hd = importlib.util.module_from_spec(importlib.util.spec_from_loader("hd_found", loader))
-        loader.exec_module(hd)
+        hd = SimpleNamespace(apply_gate=CommitGate(main=None, notifier=None).apply)
         gate = {"sha": SHA, "status": "ok", "url": None, "detail": ""}
         state = {}
         hd.apply_gate("app", state, gate, "poll")

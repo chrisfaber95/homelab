@@ -1,10 +1,11 @@
 """What homelab-admin does to the box itself: the real one, or the pretend one of a test."""
 import logging
 
+from homelab_shared.ntfy import Notifier, PretendNotifier
+
 from .authorized_keys import AuthorizedKeys
 from .commands import CommandRunner
 from .firewall import Firewall
-from .notify import Notifier
 from .reachability import Reachability
 
 log = logging.getLogger(__name__)
@@ -15,7 +16,7 @@ class Machine:
         self.runner = CommandRunner()
         self.firewall = Firewall(self.runner)
         self.reachability = Reachability(self.runner, self.firewall)
-        self.notifier = Notifier(config.ntfy_port, config.ntfy_topic, config.ntfy_token_file)
+        self.notifier = Notifier(config.ntfy_port, config.ntfy_topic, config.ntfy_token_file, "computer", log.info)
 
     def authorized_keys(self, user):
         return AuthorizedKeys.of(user)
@@ -33,7 +34,7 @@ class PretendMachine:
         self.runner = PretendRunner(config.test_mode.ufw_status)
         self.firewall = Firewall(self.runner)
         self.reachability = PretendReachability(config.test_mode.reachable)
-        self.notifier = PretendNotifier()
+        self.notifier = PretendNotifier(log.info)
 
     def authorized_keys(self, user):
         return AuthorizedKeys(self._keys_dir / "authorized_keys")
@@ -62,8 +63,3 @@ class PretendReachability:
 
     def problem(self):
         return None if self._reachable else "testmodus: onbereikbaar"
-
-
-class PretendNotifier:
-    def send(self, title, message, **options):
-        log.info("MELDING: %s | %s", title, message)

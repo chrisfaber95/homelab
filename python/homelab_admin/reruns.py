@@ -5,7 +5,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .clock import now
+from homelab_shared.clock import now
+
 from .hashing import tree_hash
 from .safety_net import Job
 

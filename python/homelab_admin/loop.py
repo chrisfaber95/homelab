@@ -3,7 +3,7 @@ import logging
 import os
 import time
 
-from .clock import now
+from homelab_shared.clock import now
 
 STATE = "loop"
 

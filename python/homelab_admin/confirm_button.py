@@ -1,7 +1,7 @@
 """The Confirm button in a message: a secret link that works for a few minutes."""
 import secrets
 
-from .clock import in_seconds
+from homelab_shared.clock import in_seconds
 
 
 class ConfirmButtons:

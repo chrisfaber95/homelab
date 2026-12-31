@@ -1,5 +1,5 @@
 """Changes to the firewall, network or SSH that wait for Chris: confirmed in time, or put back."""
-from .clock import has_passed
+from homelab_shared.clock import has_passed
 
 STATE = "pending"
 

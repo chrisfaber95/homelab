@@ -1,5 +1,6 @@
 """config/machine.conf in the repo: the packages and tailnet ports the box must have, also after a rebuild."""
-from .clock import now
+from homelab_shared.clock import now
+
 from .firewall import parse_port
 from .hashing import file_hash
 

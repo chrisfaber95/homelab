@@ -8,7 +8,7 @@
 # Draai als: sudo bash /var/lib/homelab/repo/scripts/24-search.sh [--rebuild]
 # Also the query side: the API service `homelab-search-api` (port 8019, ufw: only tailscale0), the CLI (`homelab-search
 # query|ask`) and the MCP tool for Claude sessions (`homelab-search-mcp`, registered for the user claude).
-# homelab-rerun: root bin/homelab-search bin/homelab-search-mcp search config/search.json systemd/homelab-search-sync.service systemd/homelab-search-sync.timer systemd/homelab-search-api.service
+# homelab-rerun: root bin/homelab-search bin/homelab-search-mcp search python/homelab_shared/tailnet.py scripts/lib/shared-python.sh config/search.json systemd/homelab-search-sync.service systemd/homelab-search-sync.timer systemd/homelab-search-api.service
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -22,6 +22,9 @@ fi
 
 echo "== Programma's naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/search" "$DEST/config"
+# shellcheck source=lib/shared-python.sh
+source "$REPO/scripts/lib/shared-python.sh"
+install_shared_python "$REPO" "$DEST"
 for f in "$REPO"/search/*.py; do install -m 644 "$f" "$DEST/search/$(basename "$f")"; done
 install -m 755 "$REPO/bin/homelab-search" "$DEST/bin/homelab-search"
 install -m 755 "$REPO/bin/homelab-search-mcp" "$DEST/bin/homelab-search-mcp"

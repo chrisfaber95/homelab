@@ -23,63 +23,26 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "python"))
+
+from homelab_shared.clock import now  # noqa: E402
+from homelab_shared.json_file import read_json, write_json  # noqa: E402
+from homelab_shared.ntfy import Notifier, PretendNotifier  # noqa: E402
+from homelab_shared.settings import read_settings  # noqa: E402
+
 LINE_STATUS = ("OK", "WARN", "FAIL")
-
-
-def load_config():
-    conf = {}
-    for name in ("backup.conf", "admin.conf", "llm.conf", "inbox.conf"):
-        f = ROOT / "config" / name
-        if not f.exists():
-            continue
-        for line in f.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                conf[key.strip()] = os.environ.get(key.strip(), value.strip().strip('"'))
-    return conf
-
-
-CONF = load_config()
+CONF = read_settings(*(ROOT / "config" / name for name in ("backup.conf", "admin.conf", "llm.conf", "inbox.conf")),
+                     env=os.environ)
 MONITOR = Path(CONF["MONITOR_DIR"])
 CHECKS = MONITOR / "checks.json"
 HEALTH_CMD = os.environ.get("HEALTH_CMD", "/usr/local/bin/homelab-health").split()
 
 
-def now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def read_json(path, default):
-    try:
-        return json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return default
-
-
-def write_json(path, value):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False))
-    tmp.chmod(0o644)
-    tmp.replace(path)
-
-
-def notify(title, message, priority=4):
+def notifier():
     if os.environ.get("NTFY_FAKE") == "1":
-        print(f"MELDING: {title} | {message}")
-        return
-    try:
-        token = Path("/etc/homelab/ntfy-token").read_text().strip()
-        body = {"topic": CONF.get("NTFY_TOPIC", "homelab"), "title": title, "message": message,
-                "priority": priority, "tags": ["warning" if priority >= 4 else "white_check_mark"]}
-        req = urllib.request.Request(f"http://127.0.0.1:{CONF.get('NTFY_PORT', '8102')}/",
-                                     data=json.dumps(body).encode(), method="POST",
-                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=10).close()
-    except (OSError, urllib.error.URLError) as e:
-        print(f"melding niet verstuurd ({e}): {title}", file=sys.stderr)
+        return PretendNotifier(print)
+    return Notifier(CONF.get("NTFY_PORT", "8102"), CONF.get("NTFY_TOPIC", "homelab"), Path("/etc/homelab/ntfy-token"),
+                    "warning", lambda problem: print(problem, file=sys.stderr))
 
 
 # --- check
@@ -142,10 +105,11 @@ def heartbeat():
 def cmd_check():
     checks = read_json(CHECKS, {})
     messages = update(checks, run_health(), int(CONF.get("FAIL_ROUNDS", 2)))
-    write_json(CHECKS, checks)
-    write_json(MONITOR / "last.json", {"at": now()})
+    write_json(CHECKS, checks, mode=0o644)
+    write_json(MONITOR / "last.json", {"at": now()}, mode=0o644)
+    phone = notifier()
     for title, text, prio in messages:
-        notify(title, text, prio)
+        phone.send(title, text, priority=prio, tag="warning" if prio >= 4 else "white_check_mark")
     heartbeat()
     out = Path(CONF["OVERVIEW_DIR"])
     out.mkdir(parents=True, exist_ok=True)
@@ -170,7 +134,7 @@ def local(iso):
 
 def gather():
     data = {"generated": now(), "checks": read_json(CHECKS, {}), "deploys": [], "llm": None, "changes": [],
-            "backup": read_json(CONF["BACKUP_STATUS"], {}), "last_check": read_json(MONITOR / "last.json", {})}
+            "backup": read_json(Path(CONF["BACKUP_STATUS"]), {}), "last_check": read_json(MONITOR / "last.json", {})}
     for f in sorted(Path("/srv/homelab/state").glob("*.json")):
         if not f.stem.startswith("_"):
             data["deploys"].append(read_json(f, {}) | {"name": f.stem})

@@ -2,9 +2,9 @@ package dev.homelab.inbox.core;
 
 /**
  * Everything the core does to the outside world, as interfaces (H-026 K1): starting and stopping a Claude session,
- * the working copies of the task account, notifications, GitHub writes, the task log and the conversation. In shadow
- * mode all of them are {@link ShadowEffects}: they do nothing and only remember what they were asked. The real
- * implementations arrive with the tasks that need them (K2 and later) and are never wired while the scheduler is off.
+ * the working copies of the task account, notifications, GitHub writes, the task log and the conversation. On the
+ * box ({@code core.effects=live}) {@link LiveConfig} wires the real ones; elsewhere all of them are {@link ShadowEffects},
+ * which do nothing and only remember what they were asked.
  */
 public final class Effects {
 
@@ -84,7 +84,7 @@ public final class Effects {
     }
 
     /** What a job run reads from the outside world (K6): the box overview, web pages, GitHub (read only), a script of
-     * a repo and the local model. In shadow mode none of it is called for real. */
+     * a repo and the local model. */
     public interface JobIo {
         /** Output of {@code homelab-overview}. */
         String boxOverview() throws java.io.IOException;

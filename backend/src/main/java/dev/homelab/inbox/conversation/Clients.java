@@ -15,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The permissions of the chat clients, read from {@code config/clients.json} on every call (as
  * {@code conversation.py clients()} does): an unknown permission is dropped, which is also why the FORBIDDEN actions in
- * the file give nothing. Authentication (the bearer token) stays in the Python door until K7.
+ * the file give nothing. Authentication (the bearer token) is the chat door's.
  */
 @Component
 public class Clients {

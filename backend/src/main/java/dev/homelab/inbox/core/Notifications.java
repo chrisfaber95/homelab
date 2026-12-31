@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 /**
  * {@code helpers.notify}: a notification goes in the conversation in full, with its link, before it is pushed, and the push
  * is cut short. A conversation that fails never stops the push, and a push that fails never fails the caller. The ntfy
- * call itself is behind {@link Push}; in shadow nothing implements it, so nothing is sent.
+ * call itself is behind {@link Push} ({@link NtfyPush}).
  */
 public class Notifications implements Notifier {
 

@@ -28,11 +28,9 @@ import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Wires the chat actions, the kitt door, the chat door and the gate (H-026 K7) in shadow. Every part is an object that
- * does nothing until it is called, and nothing calls it: there is no route, no listener and no scheduled job here, so
- * the exposure of the box is what it was (the Python inbox serves the doors, the Python gate listens on 8121). The ports
- * to briefs, jobs and search are {@link LivePorts} when the core runs live and {@link ShadowPorts} otherwise, and the effects are the
- * shadow effects of the core ({@code CoreConfig}): nothing is built, run, merged or sent.
+ * Wires the chat actions, the kitt door, the chat door and the gate (H-026 K7). The routes are {@link ChatDoorController}
+ * and {@link KittDoorFilter}, the gate's listener is {@link KittGateStarter}'s. The ports to briefs, jobs and search are
+ * {@link LivePorts} when the core runs live (the box) and {@link ShadowPorts} otherwise.
  */
 @Configuration
 class DoorConfig {

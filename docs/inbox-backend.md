@@ -948,8 +948,8 @@ goes through `Sessions.route`, whose real implementation, a `Router.routeTask` c
 ## Real effects: `core.effects` and `LiveEffects` (H-028 W1)
 
 **The switch:** `core.effects` (env `CORE_EFFECTS`) is `shadow` (default) or `live`; any other value stops the start.
-`shadow` wires `ShadowEffects` (nothing leaves the process). `live` wires `LiveEffects`, a port of what `bin/homelab_inbox/`
-does outside the process. **The loops** (`SchedulerLoop`, `GitHubPollLoop`) start only with `core.effects=live` **and**
+`shadow` wires `ShadowEffects` (nothing leaves the process). `live` wires the real ones (`LiveConfig`: one class per group of
+effects, so a method nobody wrote does not compile), a port of what `bin/homelab_inbox/` did outside the process. **The loops** (`SchedulerLoop`, `GitHubPollLoop`) start only with `core.effects=live` **and**
 `core.scheduler.enabled=true`; with shadow effects and the scheduler on, the start fails ("needs a real RoundRunner");
 with the scheduler off there is no loop in either mode. `EffectsSwitchTest` covers every combination.
 
@@ -960,20 +960,20 @@ can never start the real Claude, `gh`, `git` or ntfy, even by mistake.
 
 | Effect | Class | How |
 |---|---|---|
-| Round | `LiveEffects` | `python3 -I $RUNNER_DIR/round.py <id> <session> <new\|resume> [research]` (env `TASK_CMD`), NDJSON read as `rounds.stream_claude`: turns, limits, cancel, 0-turn failure; prompt files in `share/<id>/` with the memory part of the system prompt |
-| Working copies: `prepare`, `sync`, `has`, `cleanup`, `kill`, `session`, `behind` | `LiveEffects` | `homelab-inbox-task` (`TASK_CMD`) |
-| Push of `inbox/<id>`, the service's copies, repo list | `LiveEffects`, `ServiceGit` | bundle, `git fetch`, `git push --force origin refs/inbox/<id>:refs/heads/inbox/<id>`, never main; `git clone/fetch/checkout` of `repos/<name>` with the token through a credential helper |
-| PR open, merge, reads | `Gh` | `gh pr create`, `gh pr merge --merge --match-head-commit`, `gh api` (token from `/etc/homelab/inbox-github-token` as `GH_TOKEN`) |
+| Round | `LiveSessions`, `ClaudeRound`, `RoundPrompts` | `python3 -I $RUNNER_DIR/round.py <id> <session> <new\|resume> [research]` (env `TASK_CMD`), NDJSON read as `rounds.stream_claude`: turns, limits, cancel, 0-turn failure; prompt files in `share/<id>/` with the memory part of the system prompt |
+| Working copies: `prepare`, `sync`, `has`, `cleanup`, `kill`, `session`, `behind` | `LiveCopies`, `InboxTaskCli` | `homelab-inbox-task` (`TASK_CMD`) |
+| Push of `inbox/<id>`, the service's copies, repo list | `LiveCopies`, `LiveEffects`, `ServiceGit` | bundle, `git fetch`, `git push --force origin refs/inbox/<id>:refs/heads/inbox/<id>`, never main; `git clone/fetch/checkout` of `repos/<name>` with the token through a credential helper |
+| PR open, merge, reads | `LiveEffects`, `Gh` | `gh pr create`, `gh pr merge --merge --match-head-commit`, `gh api` (token from `/etc/homelab/inbox-github-token` as `GH_TOKEN`) |
 | Router, planner, reviewer | `LiveClaude` | `runner/route.py`, `homelab-inbox-task plan r<id>`, `runner/review.py`; `share/r<id>` and `share/v<id>` written and removed |
 | Briefs: product repo, setup/handoff PRs, review comment, diff, repo profiles, new repos | `LiveBriefs` | git in `repos/product` (commit to main, handoff branch), `gh api` |
 | Jobs: box overview, pages, GitHub, scripts, local model | `LiveJobIo` | `homelab-overview`, `curl`, `gh api`, `homelab-inbox-task script`, `curl` to the LLM helper |
 | Memory steps, history | `LiveMemory` + `MemoryDoor` | the Java memory store (`MemoryRepo`, `MemoryWriter`, `MemoryReader`) |
 | Skill proposals | `LiveSkills` | branch `skill/<name>-<id>`, `gh pr create`, row in `skill_prs` |
-| Notifications | `LiveEffects` | `curl` to ntfy (token through a curl config on stdin), conversation entry first; `NTFY_FAKE=1` only logs |
-| Task log | `LiveEffects` | `logs/<key>.log`, secrets hidden |
+| Notifications | `Notifications`, `NtfyPush` | `curl` to ntfy (token through a curl config on stdin), conversation entry first; `NTFY_FAKE=1` only logs |
+| Task log | `LiveTaskLog` | `logs/<key>.log`, secrets hidden |
 
-The round flow, the router, the planner, the reviewer and the research lookups are beans of the core that call these
-effects; `LiveEffects` gets them late (`LiveEffects.Late`) to avoid a cycle.
+The round flow and the reviewer are beans of the core that call these effects; `LiveEffects` looks them up when it uses them,
+to avoid a cycle.
 
 ## The Claude usage limit (HL-7)
 

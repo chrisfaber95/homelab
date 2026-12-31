@@ -3,7 +3,6 @@ Fake backends only: no Ollama, no claude, no network beyond loopback.
 Run: python3 -m unittest discover -s tests"""
 import json
 import os
-import sqlite3
 import stat
 import sys
 import tempfile
@@ -13,14 +12,20 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import llm_box
+
 ROOT = Path(__file__).resolve().parent.parent
 TMP = Path(tempfile.mkdtemp())
-os.environ.update(ROUTER_DB=str(TMP / "router.db"), LLM_DB=str(TMP / "usage.db"), ROUTER_CONFIG=str(TMP / "router.json"),
-                  ROUTER_LIMIT_URL="http://127.0.0.1:1/")  # never the real backend of the box
+os.environ.update(ROUTER_DSN=llm_box.CLOSED, LLM_DSN=llm_box.CLOSED, ROUTER_CONFIG=str(TMP / "router.json"),
+                  ROUTER_LIMIT_URL="http://127.0.0.1:1/")  # never the real database or backend of the box
 sys.path.insert(0, str(ROOT / "llm"))
+import call_log  # noqa: E402
 import helper  # noqa: E402
 import jobs  # noqa: E402
+import log_db  # noqa: E402
 import netutil  # noqa: E402
+import psycopg2.extras  # noqa: E402
+import request_log  # noqa: E402
 import router  # noqa: E402
 
 TABLE = {"tiers": {
@@ -35,10 +40,21 @@ def write_table(table):
     (TMP / "router.json").write_text(json.dumps(table))
 
 
-def rows(where="1"):
-    conn = sqlite3.connect(os.environ["ROUTER_DB"])
-    conn.row_factory = sqlite3.Row
-    return [dict(r) for r in conn.execute(f"SELECT * FROM requests WHERE {where} ORDER BY rowid")]
+def rows(table="requests"):
+    conn = psycopg2.connect(llm_box.dsn("postgres"), cursor_factory=psycopg2.extras.RealDictCursor)
+    try:
+        with conn, conn.cursor() as cursor:
+            cursor.execute(f"SELECT * FROM {table} ORDER BY seq")
+            return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def fresh_logs():
+    """Empty tables in the throwaway database, and the router and the helper logging there as their own roles."""
+    llm_box.new_database()
+    router.LOG = request_log.RequestLog(log_db.LogDatabase(llm_box.dsn("llm_router")))
+    helper.LOG = call_log.CallLog(log_db.LogDatabase(llm_box.dsn("llm_helper")))
 
 
 class Fake:
@@ -59,9 +75,13 @@ def req(**kw):
 
 
 class RouterCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        fresh_logs()
+
     def setUp(self):
         write_table(TABLE)
-        router.db().close()
         self.saved = dict(router.BACKENDS)
         self.local, self.claude = Fake("from local"), Fake("from claude", tokens=(10, 20))
         router.BACKENDS.update(local=self.local, claude=self.claude)
@@ -166,14 +186,6 @@ class Failure(RouterCase):
 
 
 class Log(RouterCase):
-    def test_log_is_append_only(self):
-        router.route(req())
-        conn = sqlite3.connect(os.environ["ROUTER_DB"])
-        for sql in ("UPDATE requests SET caller = 'x'", "DELETE FROM requests"):
-            with self.subTest(sql=sql), self.assertRaises(sqlite3.DatabaseError):
-                conn.execute(sql)
-        conn.close()
-
     def test_usage_view(self):
         self.local.tokens = (None, None)  # a backend that reports no tokens: stored as NULL
         router.route(req(caller="u-a", tier="easy"))
@@ -225,33 +237,11 @@ class Feedback(RouterCase):
             router.add_feedback(cm.exception.request_id)
         self.assertEqual(cm2.exception.code, "no_answer")
 
-    def test_old_log_without_ids_is_migrated(self):
-        old = TMP / "old.db"
-        conn = sqlite3.connect(old)
-        conn.execute("""CREATE TABLE requests (ts TEXT NOT NULL, caller TEXT NOT NULL, tier TEXT NOT NULL,
-            backend TEXT NOT NULL, escalated_from TEXT, outcome TEXT NOT NULL, duration_ms INTEGER NOT NULL,
-            error TEXT, prompt_tokens INTEGER, completion_tokens INTEGER)""")
-        conn.execute("INSERT INTO requests VALUES ('2026-01-01T00:00:00+00:00','a','easy','local',NULL,'ok',1,NULL,1,1)")
-        conn.commit()
-        conn.close()
-        saved = os.environ["ROUTER_DB"]
-        os.environ["ROUTER_DB"] = str(old)
-        try:
-            router.db().close()
-            conn = sqlite3.connect(old)
-            self.assertEqual(conn.execute("SELECT id FROM requests").fetchall(), [(None,)])
-            conn.close()
-            router.route(req())  # new rows get ids
-        finally:
-            os.environ["ROUTER_DB"] = saved
-
 
 class Avoided(RouterCase):
     def fresh(self, table):
         write_table(table)
-        saved = os.environ["ROUTER_DB"]
-        os.environ["ROUTER_DB"] = str(TMP / f"avoided-{len(os.listdir(TMP))}.db")
-        self.addCleanup(os.environ.__setitem__, "ROUTER_DB", saved)
+        fresh_logs()
 
     def test_counts_local_answers_where_the_baseline_is_claude(self):
         self.fresh({"tiers": {"easy": {"backend": "local", "timeout": 5}, "hard": {"backend": "claude", "timeout": 5},

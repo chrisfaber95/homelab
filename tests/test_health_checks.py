@@ -89,6 +89,10 @@ class HealthChecks(unittest.TestCase):
         self.box.silence("http://127.0.0.1:8017/health")
         self.expect("llm", "FAIL", "8017")
 
+    def test_llm_helper_that_cannot_log(self):
+        self.box.answer("http://127.0.0.1:8017/health", body={"model": "small", "log": {"ok": False, "error": "no server"}})
+        self.expect("llm", "WARN", "cannot write its log: no server")
+
     def test_failed_deploy(self):
         self.box.program("homelab-deploy", "echo 'app mislukt: build'; exit 1")
         self.expect("deploy", "FAIL", "app mislukt")

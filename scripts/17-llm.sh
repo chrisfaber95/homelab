@@ -6,7 +6,8 @@
 # ingelogd), en de client `llm-route`.
 # Opnieuw draaien na elke wijziging aan llm/, bin/llm, bin/llm-route, config/llm.conf of config/router.json.
 # Draai als: sudo bash /home/claude/homelab/scripts/17-llm.sh
-# homelab-rerun: root bin/llm bin/llm-route llm config/llm.conf config/router.json
+# The logs of both are in the PostgreSQL database `llm` (HL-18): scripts/lib/llm-db.sh.
+# homelab-rerun: root bin/llm bin/llm-route llm config/llm.conf config/router.json scripts/lib/llm-db.sh scripts/lib/postgres.sh
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -18,6 +19,10 @@ if [[ $EUID -ne 0 ]]; then
 fi
 # shellcheck source=../config/llm.conf
 source "$REPO/config/llm.conf"
+# shellcheck source=lib/postgres.sh
+source "$REPO/scripts/lib/postgres.sh"
+# shellcheck source=lib/llm-db.sh
+source "$REPO/scripts/lib/llm-db.sh"
 
 echo "== Ollama $OLLAMA_VERSION"
 if [[ "$(/usr/local/bin/ollama --version 2>/dev/null | grep -o '[0-9][0-9.]*$' || true)" == "$OLLAMA_VERSION" ]]; then
@@ -55,10 +60,14 @@ RestartSec=3
 WantedBy=multi-user.target
 UNIT
 
+echo "== Log database (PostgreSQL, unix socket only)"
+id "$ROUTER_USER" >/dev/null
+llm_log_database "$REPO" "$ROUTER_USER"
+
 echo "== LLM-helper installeren naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/llm" "$DEST/config"
 install -m 755 "$REPO/bin/llm" "$DEST/bin/llm"
-for f in claude_limit helper jobs netutil router; do install -m 644 "$REPO/llm/$f.py" "$DEST/llm/$f.py"; done
+install -m 644 "$REPO"/llm/*.py "$DEST/llm/"
 install -m 644 "$REPO/config/llm.conf" "$DEST/config/llm.conf"
 install -m 644 "$REPO/config/router.json" "$DEST/config/router.json"
 install -m 755 "$REPO/bin/llm-route" "$DEST/bin/llm-route"
@@ -68,13 +77,13 @@ ln -sfn "$DEST/bin/llm-route" /usr/local/bin/llm-route
 cat > /etc/systemd/system/llm-helper.service <<UNIT
 [Unit]
 Description=LLM-helper (homelab, F-017)
-After=ollama.service llm-router.service tailscaled.service
-Wants=ollama.service llm-router.service
+After=ollama.service llm-router.service tailscaled.service postgresql.service
+Wants=ollama.service llm-router.service postgresql.service
 
 [Service]
 ExecStart=/usr/bin/python3 $DEST/llm/helper.py
-DynamicUser=yes
-StateDirectory=llm-helper
+# A fixed account, not DynamicUser: PostgreSQL trusts it by name.
+User=$LLM_HELPER_USER
 Restart=always
 RestartSec=3
 NoNewPrivileges=yes
@@ -89,17 +98,15 @@ UNIT
 
 # The router runs as a real user, not DynamicUser: the claude CLI needs that user's login (Pro subscription).
 # No API key anywhere; the router also removes ANTHROPIC_API_KEY from the environment of the CLI.
-id "$ROUTER_USER" >/dev/null
 cat > /etc/systemd/system/llm-router.service <<UNIT
 [Unit]
 Description=LLM router (homelab, H-012)
-After=ollama.service tailscaled.service
-Wants=ollama.service
+After=ollama.service tailscaled.service postgresql.service
+Wants=ollama.service postgresql.service
 
 [Service]
 ExecStart=/usr/bin/python3 $DEST/llm/router.py
 User=$ROUTER_USER
-StateDirectory=llm-router
 Environment=ROUTER_CONFIG=$DEST/config/router.json
 Environment=PATH=/home/$ROUTER_USER/.local/bin:/usr/local/bin:/usr/bin:/bin
 Restart=always
@@ -114,6 +121,9 @@ WantedBy=multi-user.target
 UNIT
 
 systemctl daemon-reload
+echo "== Old SQLite logs"
+import_failed=
+llm_import_old_logs "$REPO" || import_failed=1  # the services start again either way; the script fails at the end
 systemctl enable ollama llm-router llm-helper
 systemctl restart ollama llm-router llm-helper
 
@@ -134,8 +144,14 @@ for _ in $(seq 15); do curl -fsS "http://127.0.0.1:$LLM_PORT/health" >/dev/null 
 curl -fsS "http://127.0.0.1:$LLM_PORT/health"; echo
 for _ in $(seq 15); do curl -fsS "http://127.0.0.1:$ROUTER_PORT/health" >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS "http://127.0.0.1:$ROUTER_PORT/health"; echo
+llm_check_logs "$ROUTER_USER"
+for port in "$LLM_PORT" "$ROUTER_PORT"; do
+  curl -fsS "http://127.0.0.1:$port/health" | grep -q '"log": {"ok": true' \
+    || { echo "The service on port $port cannot write its log." >&2; exit 1; }
+done
 echo "Zeg dit is een test." | sudo -u "${SUDO_USER:-nobody}" -- llm --caller install --url "http://127.0.0.1:$LLM_PORT" summarize
 # Een easy-verzoek via de router (alleen het lokale model; claude wordt hier niet aangeroepen).
 echo "Zeg dit is een test." | sudo -u "${SUDO_USER:-nobody}" -- llm-route --url "http://127.0.0.1:$ROUTER_PORT" ask --caller install --tier easy --job summarize
 /usr/local/bin/ollama ps
+[[ -z $import_failed ]] || { echo "The old SQLite logs are not imported, see above; they are still in place." >&2; exit 1; }
 echo "Klaar: llm, llm-helper en llm-router draaien. In de PROCESSOR-kolom hierboven hoort 100% GPU te staan."

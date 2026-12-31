@@ -32,7 +32,8 @@ public class TaskStore {
             "pending_input", "question", "answer", "summary", "pr_number", "pr_url", "last_comment_at", "turns", "note",
             "job", "run_id", "mem_source", "mem_link", "remembered", "model", "reprepare", "parent", "after_task",
             "reason", "brief", "criteria", "reviews", "review", "handoff", "unattended", "review_ok", "conflicts",
-            "conflict_sha", "restarts", "accepted", "no_auto_revive", "source");
+            "conflict_sha", "restarts", "accepted", "no_auto_revive", "source",
+            "ci_rounds", "ci_sha", "ci_rerun_sha", "ci_report");
 
     private static final DateTimeFormatter ISO_SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx");
     private static final int TEXT_LIMIT = 8000;

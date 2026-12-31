@@ -136,18 +136,23 @@ A build started with **… without me** carries that mode; its page says so and 
 which turns it into a normal build from then on.
 
 - The inbox merges a task PR itself (`merge`, as its own token) when the last brief review found **every** criterion
-  met and CI on the PR's head commit is green, or the repo has no CI. CI that hasn't finished after 30 minutes counts
-  as failed. Your own PR comments still send the task back first. If GitHub refuses to show the CI status (a token
+  met and CI on the PR's head commit is green, or the repo has no CI. CI that hasn't finished after 30 minutes waits
+  for you. Your own PR comments still send the task back first. If GitHub refuses to show the CI status (a token
   without the permissions in `docs/inbox.md`), you get one notification and the inbox keeps trying on every poll.
   With a fine-grained token GitHub never shows check runs (403, whatever the permissions), so the inbox then reads
   the commit's GitHub Actions runs instead (Actions: read-only). Checks of other apps (GitGuardian, for example) are
   not seen that way: only a classic token with `repo` makes them count.
+- **Red CI repairs itself** (FT-3, `CiRepair`): the task goes back to its own session with the failed jobs and the end
+  of their log (secrets hidden by `SecretMask`), at most `CI_REPAIR_ROUNDS` (2) times per PR and never twice for the same
+  commit. Then the PR waits for you, with what failed and what the task did in each round. While your Claude limit is
+  reached no round starts; the next poll after the reset does. A **cancelled** run, or one that failed on a download, is
+  started again once instead, which is no round. If GitHub refuses that (the token needs Actions: write) you hear it.
 - Verdicts: ✅ met, ❌ missed, 🧪 only running it shows (tests, lint, typecheck, build pass): CI decides, so the PR
   waits for you if the repo has no CI; ❔ can't be judged from the diff (behaviour on the box, in a browser): counts
   as not met, the notification names it.
 - Merged: a notification with the PR, so you can revert. A task with `after` then starts by itself.
 - **Still waits for you**, with the usual notification: a task on **homelab** (a merge there runs root scripts), a
-  missed or unclear criterion after the automatic rework round, red CI, a merge GitHub refuses, a conflict with main
+  missed or unclear criterion after the automatic rework round, CI still red after the repair rounds, a merge GitHub refuses, a conflict with main
   that is still there after `CONFLICT_ROUNDS` automatic rounds (see `docs/inbox.md`). The other tasks of the build
   carry on.
 - **One merge at a time per repo**: per GitHub poll the inbox merges at most one PR per repo, and only once GitHub has

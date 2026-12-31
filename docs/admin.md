@@ -133,8 +133,16 @@ recorded, if the script replaced its program file. A run that stops anyway count
 retried in a loop.
 
 **Shared Python code.** `python/` holds the code that several programs share (`homelab_shared`) and the parts of
-`homelab-admin` (`homelab_admin`). `scripts/lib/shared-python.sh` installs it next to `bin/`, in one step, and only
+`homelab-admin`, `homelab-deploy` (`docs/projects.md`), `homelab-backup` and `homelab-voice-bench`. A program's start file in
+`bin/` finds it next to `bin/`. `scripts/lib/shared-python.sh` installs it next to `bin/`, in one step, and only
 after the new programs start; otherwise the script stops and the installed version keeps running.
+
+| In `homelab_shared` | For |
+| --- | --- |
+| `settings.py`, `json_file.py`, `clock.py` | `config/*.conf`, state files, times |
+| `ntfy.py` | messages to the phone |
+| `tailnet.py` | an HTTP server that only answers loopback and the tailnet |
+| `github.py`, `ci_gate.py`, `ci_rules.py` | GitHub, and whether a commit passed its CI |
 
 **The parts of `homelab-admin`.** `bin/homelab-admin` only starts `python/homelab_admin/cli.py`; `service.py` puts the
 parts together and each one gets what it needs through its constructor. A change to any of them is a new version, so the

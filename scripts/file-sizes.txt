@@ -23,9 +23,5 @@
 646 backend/src/test/java/dev/homelab/inbox/door/AnnouncerTest.java
 611 backend/src/test/java/dev/homelab/inbox/door/IdeaRunsTest.java
 685 backend/src/test/java/dev/homelab/inbox/door/VoiceTurnTest.java
-731 bin/homelab-deploy
-422 bin/homelab-voice-bench
-458 discord-bot/bot_core.py
 401 frontend/src/pages/overview.ts
-718 tests/test_discord_bot.py
 854 tests/test_inbox_contract.py

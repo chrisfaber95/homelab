@@ -79,7 +79,8 @@ a job):
 | `GET /api/kitt/own-setup` | read | `{presence_entities, after_dark: {mode, time} \| null}`; `after_dark` is null until the first-time setup was saved |
 | `GET /api/announcements/state` | read | H-035's rules now: `{speaks_up, quiet_active, in_quiet_hours, spoken_today, daily_cap}` |
 | `POST /api/announcements/own` `{text: {en, nl}, spoken, channel: kitt\|discord, offers: [{id, label}], entry, test?}` | write | posts the after-the-fact message of an action kitt took on its own: `kitt` goes down the announcement stream, spoken only if asked and voice is on and quiet control, quiet hours and the daily cap allow (the box checks again); `discord` is a conversation entry the Discord bot posts. `test: true` (post-deploy check) is shown on the stream only. Answers `{id, target, spoken}`. Offers `acting-undo:<entry>` and `acting-stop:<entry>` are answered by kitt itself; Discord buttons for them are not wired in the bot |
-| `GET /api/own/limit[?check=1]` | read | the router's usage-limit status (`reached`, `resets_at`, `since`, `known`) |
+| `GET /api/own/limit` | read | what the box knows of the Claude usage limit: `{state, reached, known, resets_at, since, source}` (`docs/inbox-backend.md`, "The Claude usage limit") |
+| `POST /api/own/limit/check` | write | the same, after one tiny Claude call when no recent answer says how it is |
 | `POST /api/own/setup` `{presence_entities?, dark_mode?, dark_time?}` | write | stores the setup values named in the body (kitt applies a better value Chris said yes to); `enabled` or `switch` in the body is refused with 403 |
 
 Usage (requests per backend, share local, Claude runs avoided) is not here: the adapter reads the router's
@@ -101,9 +102,10 @@ The act loop itself lives in kitt; the box keeps the settings and the status it 
   what "after dark" means: `sunset` (default) or a set time (`dark_time`, `HH:mm`, 20:00 until set). Stored as
   `own:presence_entities`, `own:dark_mode`, `own:dark_time`. `setup_done` is true once presence and dark were both saved.
   Kitt reads them from `GET /api/own` and writes them with `POST /api/own/setup`.
-- **The usage limit**: `usage_limit` in `GET /api/own` (and `GET /api/own/limit`) is the router's `GET /v1/limit`
-  (`docs/router.md`, "Usage limit"); `may_start_tasks` is false while it is reached. When the router cannot be asked,
-  `known` is false and `reached` false: kitt should treat that as unknown, not as free.
+- **The usage limit**: `usage_limit` in `GET /api/own` (and `GET /api/own/limit`) is what every Claude run on
+  the box reported (`docs/inbox-backend.md`, "The Claude usage limit"); `may_start_tasks` is false while it is reached.
+  When nothing is known, `state` is `unknown` and `reached` is null, not false. That does not stop a start: the start
+  is what finds out.
 
 ### Own actions on the box: unit, env vars and the post-deploy check (H-036)
 

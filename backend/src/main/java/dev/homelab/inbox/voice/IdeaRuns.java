@@ -1,6 +1,7 @@
 package dev.homelab.inbox.voice;
 
-import dev.homelab.inbox.own.ClaudeLimit;
+import dev.homelab.inbox.limit.ClaudeLimit;
+import dev.homelab.inbox.limit.LimitState;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -219,19 +220,18 @@ public class IdeaRuns {
 
     /** What kitt says when Chris's Claude usage limit is reached, or null when a run may start (also when the limit cannot be read). */
     private String usageLimitSay() {
-        Map<String, Object> s;
+        LimitState s;
         try {
-            s = limit == null ? null : limit.status(true);
+            s = limit == null ? LimitState.UNKNOWN : limit.check();
         } catch (RuntimeException e) {
             LOG.warn("idea run: the usage limit could not be read: {}", e.toString());
             return null;
         }
-        if (s == null || !Boolean.TRUE.equals(s.get("reached"))) {
+        if (!s.reached()) {
             return null;
         }
-        Object back = s.get("resets_at");
         return "Your Claude usage limit is reached, so I am not starting an idea run"
-                + (back == null ? "." : "; it resets at " + back + ".");
+                + (s.resetsAt() == null ? "." : "; it resets at " + s.resetsAt() + ".");
     }
 
     private void work(Run r) {

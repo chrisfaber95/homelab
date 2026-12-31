@@ -57,7 +57,7 @@ class ShadowModeTest {
         CoreSettings off = CoreSettings.shadowDefaults();
         assertThat(off.schedulerEnabled()).isFalse();
         TaskStore store = new TaskStore(db, new CoreFixture.MutableClock("2026-11-18T10:00:00Z"));
-        assertThat(new Scheduler(store, off, fakes, fakes, Runnable::run).tick()).isEmpty();
+        assertThat(new Scheduler(store, off, fakes, fakes, Runnable::run, () -> false).tick()).isEmpty();
         new Recovery(store, off, fakes, fakes).recover();
         new TaskActions(store, off, new Cancellations(), fakes, fakes, fakes, fakes, fakes, Runnable::run,
                 new CoreFixture.MutableClock("2026-11-18T10:00:00Z"), "http://h").sweepCapped();

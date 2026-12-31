@@ -7,7 +7,7 @@ import { clockTime, dayLabel, dayTime, elapsed, minutesText } from "../format";
 import { LogView } from "../log";
 import { subscribe } from "../stream";
 import { homeCard, showHome } from "./home";
-import { ownActions } from "./own";
+import { ownActions, showLimit } from "./own";
 import { voicePicker } from "./voice";
 
 type Overview = components["schemas"]["Overview"];
@@ -92,7 +92,7 @@ class LiveSection {
     subscribe({
       url: "/api/stream/overview",
       on: {
-        state: (d) => this.show(d as Live, hero),
+        state: (d) => { this.show(d as Live, hero); showLimit(d); },
         home: showHome, // the Home card's state: it has no stream of its own, the tab holds one
       },
     });

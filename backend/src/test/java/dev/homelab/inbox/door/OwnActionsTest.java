@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.homelab.inbox.door.DoorFixture.Reply;
 import dev.homelab.inbox.home.HomeAssistant;
-import dev.homelab.inbox.own.ClaudeLimit;
+import dev.homelab.inbox.limit.LimitBox;
 import dev.homelab.inbox.own.OwnService;
 import dev.homelab.inbox.own.OwnSettings;
 import java.util.ArrayList;
@@ -28,8 +28,7 @@ class OwnActionsTest {
     DoorHttp http;
     OwnSettings settings;
     OwnService own;
-    final Map<String, Object> limit = new LinkedHashMap<>();
-    final List<Boolean> checks = new ArrayList<>();
+    LimitBox limit;
     final List<HomeAssistant.Entity> entities = new ArrayList<>();
 
     @BeforeEach
@@ -37,12 +36,7 @@ class OwnActionsTest {
         f = new DoorFixture();
         f.reset(KittDoorTest.clients(KittDoorTest.ALL));
         settings = new OwnSettings(f.store, DoorFixture.JSON);
-        limit.clear();
-        limit.putAll(Map.of("reached", false, "resets_at", "", "since", "", "known", true));
-        ClaudeLimit fake = check -> {
-            checks.add(check);
-            return new LinkedHashMap<>(limit);
-        };
+        limit = new LimitBox(new LimitBox.At("2026-12-09T10:00:00Z"));
         HomeAssistant ha = new HomeAssistant() {
             @Override
             public List<Entity> states() {
@@ -59,7 +53,7 @@ class OwnActionsTest {
                 throw new AssertionError("setting up kitt's own actions never acts on the home");
             }
         };
-        own = new OwnService(settings, fake, ha);
+        own = new OwnService(settings, limit.memory, ha);
         f.kitt.attachOwn(own);
         http = new DoorHttp(f.kitt, f.chatDoor, DoorFixture.JSON);
     }
@@ -184,31 +178,34 @@ class OwnActionsTest {
     // --- the usage limit ----------------------------------------------------------------------------------------------
 
     @Test
-    void usageLimitStatusIsReadFromTheRouter() throws Exception {
+    void aReachedLimitStopsKittFromStartingTasks() throws Exception {
+        limit.memory.answered("inbox task");
         assertThat(own().path("usage_limit").path("reached").asBoolean(true)).isFalse();
         assertThat(own().path("may_start_tasks").asBoolean(false)).isTrue();
-        limit.put("reached", true);
-        limit.put("resets_at", "2026-12-09T14:00:00+00:00");
+        limit.memory.reached("inbox task", java.time.Instant.parse("2026-12-09T14:00:00Z"));
         JsonNode s = own();
         assertThat(s.path("usage_limit").path("reached").asBoolean(false)).isTrue();
-        assertThat(s.path("usage_limit").path("resets_at").asString()).isEqualTo("2026-12-09T14:00:00+00:00");
+        assertThat(s.path("usage_limit").path("resets_at").asString()).isEqualTo("2026-12-09T14:00:00Z");
         assertThat(s.path("may_start_tasks").asBoolean(true)).isFalse();
         assertThat(call("GET", "/api/own/limit", null).body().path("reached").asBoolean(false)).isTrue();
     }
 
     @Test
-    void checkIsPassedOnOnlyWhenAsked() throws Exception {
+    void onlyThePostSpendsAClaudeCall() throws Exception {
+        own();
         call("GET", "/api/own/limit", null);
         call("GET", "/api/own/limit?check=1", null);
-        own();
-        assertThat(checks).containsExactly(false, true, false);
+        assertThat(limit.probes()).isZero();
+        assertThat(call("POST", "/api/own/limit/check", "{}").status()).isEqualTo(200);
+        assertThat(limit.probes()).isEqualTo(1);
     }
 
     @Test
-    void unknownLimitIsMarkedUnknownNotReached() {
-        Map<String, Object> m = ClaudeLimit.unknown("router down");
-        assertThat(m.get("reached")).isEqualTo(false);
-        assertThat(m.get("known")).isEqualTo(false);
+    void anUnknownLimitReadsAsUnknownAndDoesNotStopAStart() throws Exception {
+        JsonNode lim = call("GET", "/api/own/limit", null).body();
+        assertThat(lim.path("state").asString()).isEqualTo("unknown");
+        assertThat(lim.path("reached").isNull()).isTrue();
+        assertThat(own().path("may_start_tasks").asBoolean(false)).isTrue();
     }
 
     // --- the routes kitt's act loop calls ---------------------------------------------------------------------------

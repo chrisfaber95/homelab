@@ -29,6 +29,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -38,7 +39,8 @@ import tools.jackson.databind.json.JsonMapper;
  * have their own tests ({@link KittDoorTest}).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-        properties = {"backend.secret=test-secret", "inbox.front-door.enabled=true", "push.keep-alive-seconds=1"})
+        properties = {"backend.secret=test-secret", "inbox.front-door.enabled=true", "push.keep-alive-seconds=1",
+                "limit.accounts=${user.name}"})
 class KittDoorHttpTest {
 
     static final Path DIR;
@@ -199,6 +201,25 @@ class KittDoorHttpTest {
         assertThat(health.statusCode()).as(health.body()).isNotEqualTo(403);
         HttpResponse<String> unknown = get("/api/nope", "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER);
         assertThat(unknown.statusCode()).isEqualTo(404);
+    }
+
+    /** HL-7: the box's own services get in by the account that owns their connection, before the front door refuses the box. */
+    @Test
+    void aServiceOfTheBoxReportsAndReadsTheUsageLimit() throws Exception {
+        URI limit = URI.create("http://127.0.0.1:" + port + "/api/local/limit");
+        HttpResponse<String> told = HttpClient.newHttpClient().send(HttpRequest.newBuilder(limit)
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"source\":\"router\",\"stdout\":\"usage limit reached|4102444800\",\"exit\":1}")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(told.statusCode()).as(told.body()).isEqualTo(200);
+        JsonNode state = json.readTree(get("/api/local/limit").body());
+        assertThat(state.path("state").asString()).isEqualTo("reached");
+        assertThat(state.path("resets_at").asString()).isEqualTo("2100-01-01T00:00:00Z");
+        HttpResponse<String> kitt = get("/api/own/limit", "X-Homelab-Client", "kitt", "Tailscale-User-Login", OWNER);
+        assertThat(json.readTree(kitt.body()).path("reached").asBoolean(false)).as(kitt.body()).isTrue();
+        try (var c = CoreFixture.db().open(); var st = c.createStatement()) { // other tests share the database
+            assertThat(st.executeUpdate("DELETE FROM kv WHERE key = 'claude:limit'")).isEqualTo(1);
+        }
     }
 
     @Test

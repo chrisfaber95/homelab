@@ -176,7 +176,7 @@ from a failed build. The build needs network access to the npm registry.
 
 A section on the homelab page (`frontend/src/pages/own.ts`, below the Kitt card) with the switch "Kitt acts on its own"
 (a form like the other switches, `POST /discord/kitt_acts/on|off`, 303 to `/#kitt`; off by default, nothing but this
-button turns it on), the usage-limit line (reached or not, and when it resets) and the first-time setup: tick the Home
+button turns it on), the usage-limit line (reached, not reached or not known, and when it resets; pushed over the overview's stream) and the first-time setup: tick the Home
 Assistant entities that mean you are home and choose what "after dark" means (after sunset, or from a set time). The page
 reads `GET /api/own` and `GET /api/own/candidates` and saves with `POST /api/own/setup` (CSRF token as for every JSON call;
 `backend/.../own/OwnController.java`). `GET /api/overview` has `switches.kitt_acts`. Kitt reads the same values through
@@ -198,7 +198,7 @@ tasks, jobs and briefs pages their own page stream. A hidden tab closes its stre
 | Endpoint | Events | Fed by |
 |---|---|---|
 | `GET /api/stream/log/t<id>` or `r<id>` | `lines`, `done`, `error` | a line written to the log; the task or run changing |
-| `GET /api/stream/overview` | `state` (body of `/api/live`), `home` (body of `/api/home/state?client=homelab`) | tasks, job runs and job files changing; the home state changing (Home Assistant, an action, a switch) |
+| `GET /api/stream/overview` | `state` (body of `/api/live` plus `usage_limit`), `home` (body of `/api/home/state?client=homelab`) | tasks, job runs, job files and the Claude usage limit changing; the home state changing (Home Assistant, an action, a switch) |
 | `GET /api/stream/tasks` | `state` (body of `/api/tasks`) | tasks changing |
 | `GET /api/stream/jobs` | `state` (body of `/api/jobs-page`) | job runs, drafts, job files and tasks changing |
 | `GET /api/stream/briefs` | `state` (body of `/api/briefs`) | a brief's status and tasks (builds) changing |

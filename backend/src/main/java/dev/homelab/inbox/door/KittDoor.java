@@ -1101,7 +1101,7 @@ public class KittDoor {
             }
         }
         if (own != null && (path.startsWith("/api/own") || path.startsWith("/api/kitt/"))) {
-            Result o = ownRoute(path, query, body, get, post);
+            Result o = ownRoute(path, body, get, post);
             if (o != null) {
                 return o;
             }
@@ -1155,11 +1155,11 @@ public class KittDoor {
 
     /**
      * {@code GET /api/own} (the switch "Kitt acts on its own", the setup, the usage-limit status), {@code GET /api/own/limit}
-     * ({@code ?check=1} lets the router spend one tiny Claude call to find out) and {@code POST /api/own/setup} (presence
+     * (its {@code POST .../check} spends one tiny Claude call to find out) and {@code POST /api/own/setup} (presence
      * entities and what "after dark" means). The switch is read live on every call. It cannot be set here: only the homelab
      * page turns it on, and a body that tries is refused.
      */
-    private Result ownRoute(String path, Map<String, String> query, JsonNode body, boolean get, boolean post) {
+    private Result ownRoute(String path, JsonNode body, boolean get, boolean post) {
         if (path.equals("/api/own") && get) {
             Result r = need("read");
             return r != null ? r : new Result(200, own.state());
@@ -1181,9 +1181,9 @@ public class KittDoor {
             m.put("after_dark", own.settings().setupDone() ? dark : null);
             return new Result(200, m);
         }
-        if (path.equals("/api/own/limit") && get) {
-            Result r = need("read");
-            return r != null ? r : new Result(200, own.limit("1".equals(query.get("check"))));
+        if (path.equals("/api/own/limit") && get || path.equals("/api/own/limit/check") && post) {
+            Result r = need(get ? "read" : "write");
+            return r != null ? r : new Result(200, get ? own.limit() : own.checkLimit());
         }
         if (path.equals("/api/own/setup") && post) {
             Result r = need("write");

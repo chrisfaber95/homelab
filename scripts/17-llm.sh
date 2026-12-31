@@ -58,7 +58,7 @@ UNIT
 echo "== LLM-helper installeren naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/llm" "$DEST/config"
 install -m 755 "$REPO/bin/llm" "$DEST/bin/llm"
-for f in helper jobs netutil router; do install -m 644 "$REPO/llm/$f.py" "$DEST/llm/$f.py"; done
+for f in claude_limit helper jobs netutil router; do install -m 644 "$REPO/llm/$f.py" "$DEST/llm/$f.py"; done
 install -m 644 "$REPO/config/llm.conf" "$DEST/config/llm.conf"
 install -m 644 "$REPO/config/router.json" "$DEST/config/router.json"
 install -m 755 "$REPO/bin/llm-route" "$DEST/bin/llm-route"

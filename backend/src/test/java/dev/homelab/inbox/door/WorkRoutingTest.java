@@ -85,7 +85,7 @@ class WorkRoutingTest {
             return p;
         };
         work = new WorkingSessions(launcher, sessions, new RunRecords(Files.createTempDirectory("runs"), Clock.systemUTC(), id -> false),
-                f.notes, Runnable::run);
+                f.notes, Runnable::run, dev.homelab.inbox.limit.LimitReports.NONE);
         answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true, sessions);
         answerer.attachWork(work);
     }

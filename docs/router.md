@@ -93,7 +93,8 @@ POST /v1/route   {"caller": "nightly-digest", "tier": "easy", "prompt": "...",
 POST /v1/feedback {"request_id": "3f9a1c0b2d4e", "note": "optional, up to 1000 characters"}
   200 {"ts", "request_id", "caller", "tier", "backend", "note"}   404 unknown_request, 400 no_answer
 GET /v1/tiers     GET /v1/usage?days=7     GET /usage?days=7 (HTML page)     GET /health
-GET /v1/limit[?check=1]   200 {"reached", "resets_at", "since", "source"}   (see "Usage limit")
+GET /v1/limit             200 {"state", "reached", "known", "resets_at", "since", "source"}   (see "Usage limit")
+POST /v1/limit/check      the same after one tiny Claude call, at most every 5 minutes
 ```
 
 Every response, success or error, carries the request id (`request_id` in the body, header `X-Request-Id`), also
@@ -155,33 +156,27 @@ changes nothing. A failed request has no answer and is refused (`no_answer`). Th
 and backend and lists the latest 20 with their request ids, so a pattern of local misses shows up in the tier table.
 Requests logged before request ids existed have none and cannot be marked.
 
-## Usage limit (H-036)
+## Usage limit (HL-7)
 
-Kitt must stop starting tasks by itself when Chris's own Claude subscription limit is reached, so the router tells it.
-The `claude` CLI reports no remaining allowance, so the router learns it from the CLI's own refusal and keeps it in
-the table `claude_limit` of `router.db` (one row, survives a restart; the `requests` log stays append-only).
+The inbox backend is the one place that knows whether Chris's Claude usage limit is reached (`docs/inbox-backend.md`, "The
+Claude usage limit"). The router keeps nothing itself (`llm/claude_limit.py`):
 
-- **Detection.** A `claude` run that fails (non-zero exit, `is_error`, or a rejected rate-limit event) with a text such
-  as `usage limit reached|<epoch>`, `You've hit your limit` or `... resets 3pm (Europe/Amsterdam)` marks the limit as
-  reached. The request fails with HTTP 429, `error.code` `claude_limit`, and is logged `failed` as before. A different
-  error (`rate limited`, a crash) or an answer that merely mentions a limit does not mark anything.
-- **Reset time.** Taken from the message: an epoch, or a clock time in the zone the message names (else the router's
-  local zone), the next time it occurs. `resets_at` is `null` when the message gives none.
-- **End of the mark.** At `resets_at`; without one after `claude.limit_hold_minutes` in `config/router.json`
-  (default 60); and at the next Claude answer, whichever comes first. A mark that ended reads as not reached.
-- **`GET /v1/limit`** gives `{"reached": false, "resets_at": null, "since": null, "source": "cli"}` or the marked state.
-  It costs nothing. `?check=1` makes the router run one tiny `claude -p` call to find out when nobody has asked
-  Claude lately, at most every 5 minutes (that call records or clears the mark like any other).
+- **It reports.** After every `claude` run it tells the backend that Claude answered, or sends the output of the failed run.
+  The backend decides whether that output says "usage limit". If so, the request fails with HTTP 429, `error.code`
+  `claude_limit`; any other failure keeps its own error.
+- **`GET /v1/limit`** passes the backend's answer on and costs nothing. When the backend cannot be asked it gives
+  `{"state": "unknown", "reached": null, ...}`, never "not reached".
+- **`POST /v1/limit/check`** first makes one tiny `claude -p` call, at most every 5 minutes, and then answers the same.
 - **Only the subscription.** The CLI runs without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, as everywhere in the
-  router; the check uses the same function. Kitt's door passes the status on (`docs/kitt.md`, "Acts on its own").
-- **What it does not see.** Runs that do not go through the router (inbox tasks, kitt's lookup run) do not update the
-  mark, so it can lag behind: use `?check=1` when the answer matters.
+  router; the check uses the same function.
+
+A request never fails because the backend is down: the report is then lost, and the next Claude run says it again.
 
 ## Tests
 
 `python3 -m unittest discover -s tests` (part of `scripts/ci.sh`): `tests/test_llm_router.py` uses fake backends,
-a fake `claude` script and a fake Ollama; nothing real is called. The class `UsageLimit` there covers the limit
-messages, the reset times, the end of the mark, `/v1/limit` and the check without an API key.
+a fake `claude` script and a fake Ollama; nothing real is called. `tests/test_claude_limit.py` covers the usage limit
+against a fake backend: what is reported, `GET /v1/limit`, and the check, which runs without an API key.
 
 ## Install and check
 

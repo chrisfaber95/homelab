@@ -7,12 +7,28 @@ import { el } from "../dom";
 interface Own {
   switch: boolean; enabled: boolean; presence_entities: string[]; setup_done: boolean;
   dark: { mode: "sunset" | "time"; time: string };
-  usage_limit: { reached: boolean; resets_at: string | null; known: boolean };
+  usage_limit: UsageLimit;
 }
+/** What the box knows of the Claude usage limit; "unknown" is not "not reached" (docs/inbox-backend.md). */
+export interface UsageLimit { state: "reached" | "not_reached" | "unknown"; resets_at: string | null }
 interface Candidates { reachable: boolean; entities: { id: string; name: string; kind: string; state: string }[] }
 
+export function limitText(limit: UsageLimit): string {
+  if (limit.state === "unknown") return "Whether your Claude usage limit is reached is not known; the next time Claude is used will tell.";
+  if (limit.state === "not_reached") return "Your Claude usage limit is not reached.";
+  const back = limit.resets_at ? `; it resets at ${new Date(limit.resets_at).toLocaleString()}` : "";
+  return `Your Claude usage limit is reached${back}. Kitt starts no tasks by itself until then, and queued tasks wait.`;
+}
+
+/** Shows the pushed limit in the card: the overview's stream carries it as `usage_limit` in every state. */
+export function showLimit(live: unknown): void {
+  const limit = (live as { usage_limit?: UsageLimit }).usage_limit;
+  const line = document.getElementById("usage-limit");
+  if (line && limit) line.textContent = limitText(limit);
+}
+
 export function ownActions(on: boolean, csrf: string): HTMLElement {
-  const status = el("p", { class: "note", role: "status" });
+  const status = el("p", { id: "usage-limit", class: "note", role: "status" });
   const setup = el("div", { class: "own-setup" });
   const form = el("form", { method: "post", action: `/discord/kitt_acts/${on ? "off" : "on"}` },
     el("input", { type: "hidden", name: "csrf", value: csrf }),
@@ -28,9 +44,7 @@ export function ownActions(on: boolean, csrf: string): HTMLElement {
 
   const load = async (): Promise<void> => {
     const [own, cand] = await Promise.all([getJson<Own>("/api/own"), getJson<Candidates>("/api/own/candidates")]);
-    status.textContent = own.usage_limit.reached
-      ? `Your Claude usage limit is reached${own.usage_limit.resets_at ? `; it resets at ${new Date(own.usage_limit.resets_at).toLocaleString()}` : ""}. Kitt starts no tasks by itself until then.`
-      : own.usage_limit.known ? "Your Claude usage limit is not reached." : "The usage limit status is not known (the router is not reachable).";
+    status.textContent = limitText(own.usage_limit);
     const ids = new Set(own.presence_entities);
     // entities already chosen but no longer offered stay in the list, so saving does not drop them silently
     const shown = [...cand.entities, ...own.presence_entities.filter((id) => !cand.entities.some((e) => e.id === id))

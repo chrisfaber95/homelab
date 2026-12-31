@@ -2,6 +2,8 @@ package dev.homelab.inbox.own;
 
 import dev.homelab.inbox.home.HomeAssistant;
 import dev.homelab.inbox.home.HomeAssistant.Entity;
+import dev.homelab.inbox.limit.ClaudeLimit;
+import dev.homelab.inbox.limit.LimitState;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -29,22 +31,28 @@ public class OwnService {
         return settings;
     }
 
-    public Map<String, Object> limit(boolean check) {
-        return limit.status(check);
+    public Map<String, Object> limit() {
+        return limit.now().toMap();
+    }
+
+    /** The same after one tiny Claude call when no recent answer says how it is. */
+    public Map<String, Object> checkLimit() {
+        return limit.check().toMap();
     }
 
     /**
      * Everything kitt reads: {@code enabled} (the switch), the setup ({@code presence_entities}, {@code dark},
-     * {@code setup_done}) and {@code usage_limit}. {@code may_start_tasks} is false while the limit is reached.
+     * {@code setup_done}) and {@code usage_limit}. {@code may_start_tasks} is false while the limit is reached;
+     * an unknown limit does not stop a start, because the start is what finds out.
      */
     public Map<String, Object> state() {
-        Map<String, Object> lim = limit.status(false);
+        LimitState now = limit.now();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("enabled", settings.enabled());
         m.put("switch", settings.switchedOn());
         m.putAll(settings.setup());
-        m.put("usage_limit", lim);
-        m.put("may_start_tasks", !Boolean.TRUE.equals(lim.get("reached")));
+        m.put("usage_limit", now.toMap());
+        m.put("may_start_tasks", !now.reached());
         return m;
     }
 

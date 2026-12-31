@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.door.DoorFixture.Reply;
-import dev.homelab.inbox.own.ClaudeLimit;
+import dev.homelab.inbox.limit.LimitBox;
 import dev.homelab.inbox.voice.ClaudeVoiceAnswerer;
 import dev.homelab.inbox.voice.IdeaContext;
 import dev.homelab.inbox.voice.IdeaModel;
@@ -110,7 +110,7 @@ class IdeaRunsTest {
     ClaudeVoiceAnswerer answerer;
     final List<String> kittSays = new CopyOnWriteArrayList<>();
     final List<Status> ended = new CopyOnWriteArrayList<>();
-    volatile boolean limitReached;
+    LimitBox limit;
     String quick = "Your disk is 40% used.";
     /** What the quick answer says when its prompt has the trigger-word hint (the fake model follows the hint). */
     volatile String onTrigger = "IDEA";
@@ -132,8 +132,7 @@ class IdeaRunsTest {
         model = new FakeModel();
         time = new FakeTime();
         pool = Executors.newCachedThreadPool();
-        ClaudeLimit limit = check -> limitReached
-                ? Map.of("reached", true, "resets_at", "2026-12-14T15:00:00Z", "known", true) : ClaudeLimit.unknown("fine");
+        limit = new LimitBox(time.clock);
         IdeaContext context = new IdeaContext() {
             @Override
             public Map<String, String> described() {
@@ -145,7 +144,7 @@ class IdeaRunsTest {
                 return List.of("H-033 Voice mode in kitt");
             }
         };
-        runs = new IdeaRuns(time.clock, pool, time, model, limit, context, kittSays::add);
+        runs = new IdeaRuns(time.clock, pool, time, model, limit.memory, context, kittSays::add);
         runs.onEnd(ended::add);
         RouteClaude claude = (id, system, prompt) -> {
             if (system.equals(IntentRouter.PROJECT_SYSTEM)) {
@@ -360,7 +359,7 @@ class IdeaRunsTest {
 
     @Test
     void whenTheUsageLimitIsHitKittSaysSoAndStartsNoRun() throws Exception {
-        limitReached = true;
+        limit.memory.reached("inbox task", java.time.Instant.parse("2026-12-14T15:00:00Z"));
         String said = answerer.answer("brainstorm something", () -> { }, false);
         assertThat(said).contains("usage limit").contains("not starting");
         assertThat(runs.current()).isNull();

@@ -117,7 +117,7 @@ export const API: Record<string, unknown> = {
   },
   "/api/own": {
     switch: false, enabled: false, presence_entities: ["person.chris"], setup_done: true, dark: { mode: "sunset", time: "20:00" },
-    usage_limit: { reached: false, resets_at: null, since: null, known: true }, may_start_tasks: true,
+    usage_limit: { state: "not_reached", reached: false, resets_at: null, since: null, known: true, source: "inbox task" }, may_start_tasks: true,
   },
   "/api/own/candidates": {
     reachable: true,

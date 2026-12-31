@@ -1,6 +1,7 @@
 ---
 paths:
   - "bin/homelab-admin"
+  - "python/homelab_admin/**"
   - "changes/**"
   - "config/machine.conf"
   - "config/admin.conf"

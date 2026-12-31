@@ -1,7 +1,7 @@
 """A pretend box for the tests of homelab-admin: its own folders, a fake network configuration and no root commands.
 
 The tests drive the service as the real box does: a whole round of the loop, a message on the socket, a deadline that
-passes. They don't touch its functions, so they keep their meaning when the code behind it is split up."""
+passes. They know nothing of the parts behind it, so they keep their meaning when those change."""
 import getpass
 import importlib.machinery
 import importlib.util
@@ -11,16 +11,18 @@ import shutil
 import socket
 import sys
 import tempfile
-import types
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "python"))
 
-
-class RoundOver(BaseException):
-    """Raised by the first pause of the loop: one round is done. Not an Exception, the loop catches those."""
+from homelab_admin.config import AdminConfig  # noqa: E402
+from homelab_admin.machine import PretendMachine  # noqa: E402
+from homelab_admin.program_version import FixedVersion  # noqa: E402
+from homelab_admin.requests import Peer  # noqa: E402
+from homelab_admin.service import AdminService  # noqa: E402
+from homelab_shared.github import GitHubApi  # noqa: E402
 
 
 def load_program(name):
@@ -30,6 +32,14 @@ def load_program(name):
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(module_name, loader))
     loader.exec_module(module)
     return module
+
+
+class GitHubWithoutPullRequests(GitHubApi):
+    def __init__(self, config):
+        super().__init__(config.token_file, config.github_api)
+
+    def get(self, path):
+        return [] if "/pulls?" in path else GitHubApi.get(self, path)
 
 
 class AdminBox:
@@ -51,11 +61,16 @@ class AdminBox:
         self.start()
 
     def start(self):
-        """Start the service program; again = a restart, with the same files on disk."""
-        self.admin = load_program("homelab-admin")
-        self.admin.say = lambda message: None
-        self.admin.notify = lambda title, message, **options: self.messages.append(title)
-        self.admin.github_get = lambda path: []
+        """Start the service; again = a restart, with the same files on disk."""
+        config = AdminConfig.load(ROOT / "config", os.environ)
+        machine = PretendMachine(config)
+        machine.notifier = self
+        self.service = AdminService(config, machine, FixedVersion(), GitHubWithoutPullRequests(config))
+        self.admin = self.service.desk
+
+    def send(self, title, message, **options):
+        """The phone: every message of the service lands here."""
+        self.messages.append(title)
 
     def lan(self):
         return (self.network / "lan.yaml").read_text().strip()
@@ -68,23 +83,14 @@ class AdminBox:
             (folder / "revert.sh").write_text(f"#!/usr/bin/env bash\nset -euo pipefail\n{revert}\n")
 
     def round(self):
-        def pause(seconds):
-            raise RoundOver
-
-        # Only the program's own pauses: subprocess also uses time.sleep, when a process takes a moment to end.
-        clock = types.SimpleNamespace(**{**vars(self.admin.time), "sleep": pause})
-        with mock.patch.object(self.admin, "time", clock):
-            try:
-                self.admin.apply_loop()
-            except RoundOver:
-                pass
+        self.service.loop.round()
 
     def ask(self, user="claude", admin=False, **request):
         """One message on the socket, as this user."""
         here, there = socket.socketpair()
-        with here, mock.patch.object(self.admin, "peer_user", lambda connection: (user, admin)):
+        with here, there:
             here.sendall(json.dumps(request).encode() + b"\n")
-            self.admin.handle(there)
+            self.service.requests.serve(there, Peer(user, admin))
             return json.loads(here.makefile().readline())
 
     def do(self, action, *args, reason="for a test", **who):

@@ -108,8 +108,15 @@ public class ProcessCommandRunner implements CommandRunner {
      * that remain are reported through the log.
      */
     public void killTree(Process root) {
+        killTree(root, () -> { });
+    }
+
+    /** As {@link #killTree(Process)}; {@code askToStop} (closing stdin) runs once the tree is listed: a root that exits at
+     * once on it has no descendants left to find. */
+    public void killTree(Process root, Runnable askToStop) {
         java.util.Set<ProcessHandle> tree = new java.util.LinkedHashSet<>();
         root.descendants().forEach(tree::add);
+        askToStop.run();
         root.destroy();
         try {
             if (!root.waitFor(killAfterSeconds, TimeUnit.SECONDS)) {

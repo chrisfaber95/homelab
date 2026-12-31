@@ -108,6 +108,7 @@ systemctl restart homelab-deploy.service
 echo "== Eerste backup en eerste check"
 systemctl start homelab-backup.service
 ls -l "$BACKUP_DIR" | tail -n +2
+jq -e '.ok and (.missing | length == 0)' "$BACKUP_STATUS" >/dev/null || echo "Missing from the backup: $(jq -c .missing "$BACKUP_STATUS")"
 stat -c '%a %U' "$BACKUP_DIR" | grep -qx '700 root'
 systemctl start homelab-monitor.service
 sleep 2

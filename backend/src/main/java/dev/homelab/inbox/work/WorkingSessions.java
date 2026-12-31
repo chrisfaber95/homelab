@@ -5,6 +5,8 @@ import dev.homelab.inbox.conversation.ConversationSessions.LookupSession;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.RunRecords;
+import dev.homelab.inbox.limit.LimitMessage;
+import dev.homelab.inbox.limit.LimitReports;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -15,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,10 +78,8 @@ public final class WorkingSessions {
 
     private static final Logger LOG = LoggerFactory.getLogger(WorkingSessions.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Pattern LIMIT = Pattern.compile(
-            "(?i)usage limit|limit reached|hit your limit|rate.?limit|out of (extra )?usage|session limit");
-    private static final Pattern EPOCH = Pattern.compile("\\|(\\d{9,13})\\b");
-    private static final Pattern RESETS = Pattern.compile("(?i)resets?\\s+(?:at\\s+)?([^.|\\n]{2,40})");
+    /** What this class is called in the state of the usage limit. */
+    static final String LIMIT_SOURCE = "kitt's working session";
     static final Pattern GO_ON = Pattern.compile("(?i)\\s*(?:ok(?:ay)?[, ]+)?(?:go on|go ahead|continue|carry on|resume|proceed"
             + "|yes(?: please)?|ja|ga door|ga maar door|doorgaan|verder)[.! ]*");
     private static final DateTimeFormatter UTC_TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneOffset.UTC);
@@ -101,8 +100,8 @@ public final class WorkingSessions {
         boolean interrupted;
         boolean ending;
         boolean retried;
-        String resets;       // when the usage limit lifts, as said in the chat; null when the CLI gave none
-        String limitSeen;    // a rejected rate-limit event of this turn: its reset time
+        Instant resets;            // when the usage limit lifts; null when the CLI gave no time
+        LimitMessage.Hit limitSeen;  // a rejected rate-limit event of this turn
         String lastPrompt;
         Prompter lastPrompter;
         final java.util.ArrayDeque<Queued> queue = new java.util.ArrayDeque<>();
@@ -116,6 +115,7 @@ public final class WorkingSessions {
     private final RunRecords runs;
     private final ConversationNotes notes;
     private final Executor background;
+    private final LimitReports limits;
     private final Map<Long, Work> works = new ConcurrentHashMap<>();
     private final AtomicInteger requests = new AtomicInteger();
     private volatile BiConsumer<String, String> answered = (tab, text) -> { };
@@ -123,12 +123,13 @@ public final class WorkingSessions {
     private final java.util.List<Runnable> changed = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public WorkingSessions(WorkLauncher launcher, ConversationSessions sessions, RunRecords runs, ConversationNotes notes,
-                           Executor background) {
+                           Executor background, LimitReports limits) {
         this.launcher = launcher;
         this.sessions = sessions;
         this.runs = runs;
         this.notes = notes;
         this.background = background;
+        this.limits = limits;
         sessions.busyWhen(this::busy);
         sessions.onEnd(this::end);
     }
@@ -192,7 +193,7 @@ public final class WorkingSessions {
         m.put("conversation", sessions.currentId());
         m.put("pid", up ? w.proc.pid() : null);
         m.put("session", w == null ? null : w.session);
-        m.put("resets_at", w == null ? null : w.resets);
+        m.put("resets_at", w == null ? null : clockTime(w.resets));
         return m;
     }
 
@@ -392,7 +393,7 @@ public final class WorkingSessions {
                 JsonNode info = ev.path("rate_limit_info");
                 if ("rejected".equals(info.path("status").asString(""))) {
                     synchronized (w) {
-                        w.limitSeen = info.has("resetsAt") ? at(info.path("resetsAt").asLong(0)) : "";
+                        w.limitSeen = new LimitMessage.Hit(LimitMessage.ofEpoch(info.path("resetsAt").asLong(0)));
                     }
                 }
             }
@@ -440,12 +441,13 @@ public final class WorkingSessions {
         synchronized (w) {
             tab = w.tab;
             w.outstanding = Math.max(0, w.outstanding - 1);
-            boolean limit = w.limitSeen != null || error && LIMIT.matcher(text).find();
-            if (limit) {
+            LimitMessage.Hit limit = limitOf(w, error, text);
+            if (limit != null) {
                 set(w, State.PAUSED);
                 w.outstanding = 0;
-                w.resets = resetTime(ev, text, w.limitSeen);
+                w.resets = limit.resetsAt();
                 w.limitSeen = null;
+                limits.reached(LIMIT_SOURCE, w.resets);
                 outcome = RunRecords.FAILED;
                 say = pausedSentence(w);
                 text = "Paused at the usage limit.";
@@ -465,6 +467,7 @@ public final class WorkingSessions {
                 }
             } else {
                 answer = !text.isBlank();
+                limits.answered(LIMIT_SOURCE);
                 say = answer ? text : "The run finished without an answer.";
             }
             if (!retry && w.outstanding == 0) {
@@ -606,25 +609,19 @@ public final class WorkingSessions {
 
     // --- the usage limit --------------------------------------------------------------------------------------------
 
-    private String resetTime(JsonNode ev, String text, String fromEvent) {
-        if (fromEvent != null && !fromEvent.isEmpty()) {
-            return fromEvent;
-        }
-        Matcher m = EPOCH.matcher(text);
-        if (m.find()) {
-            long n = Long.parseLong(m.group(1));
-            return at(m.group(1).length() > 10 ? n / 1000 : n);
-        }
-        Matcher r = RESETS.matcher(text);
-        return r.find() ? r.group(1).strip() : null;
+    /** The limit this turn ran into, or null: the event of the turn knows best, else the words of the error. */
+    private static LimitMessage.Hit limitOf(Work w, boolean error, String text) {
+        LimitMessage.Hit said = error ? LimitMessage.read(text, Instant.now()).orElse(null) : null;
+        boolean eventKnows = w.limitSeen != null && (said == null || w.limitSeen.resetsAt() != null);
+        return eventKnows ? w.limitSeen : said;
     }
 
-    private String at(long epochSeconds) {
-        return epochSeconds <= 0 ? null : UTC_TIME.format(Instant.ofEpochSecond(epochSeconds)) + " UTC";
+    private static String clockTime(Instant at) {
+        return at == null ? null : UTC_TIME.format(at) + " UTC";
     }
 
     private static String pausedSentence(Work w) {
-        return "I have paused at your Claude usage limit" + (w.resets == null ? "" : "; it lifts at " + w.resets)
+        return "I have paused at your Claude usage limit" + (w.resets == null ? "" : "; it lifts at " + clockTime(w.resets))
                 + ". Say \"go on\" when you want me to continue.";
     }
 

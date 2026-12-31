@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,6 +25,7 @@ import org.slf4j.LoggerFactory;
  *       keeps it waiting until that predecessor is retried and ends well, its PR is merged anyway, or the user marks it
  *       as fine ({@code accepted}). A predecessor that is not among the newest 200 tasks counts as queued, as in Python.</li>
  * </ul>
+ * No task starts while Claude's usage limit is reached (HL-7): it would only fail. The queue goes on by itself afterwards.
  * A started task is marked {@code running} first and its round is handed to the executor. With the scheduler switched
  * off, {@link #tick()} does nothing at all.
  */
@@ -38,18 +40,21 @@ public class Scheduler {
     private final RoundRunner runner;
     private final TaskLog taskLog;
     private final Executor executor;
+    private final BooleanSupplier limitReached;
 
-    public Scheduler(TaskStore store, CoreSettings settings, RoundRunner runner, TaskLog taskLog, Executor executor) {
+    public Scheduler(TaskStore store, CoreSettings settings, RoundRunner runner, TaskLog taskLog, Executor executor,
+                     BooleanSupplier limitReached) {
         this.store = store;
         this.settings = settings;
         this.runner = runner;
         this.taskLog = taskLog;
         this.executor = executor;
+        this.limitReached = limitReached;
     }
 
     /** Returns the ids it started, in the order it started them. */
     public synchronized List<Long> tick() {
-        if (!settings.schedulerEnabled()) {
+        if (!settings.schedulerEnabled() || limitReached.getAsBoolean()) {
             return List.of();
         }
         List<Task> all = store.tasks(WINDOW);

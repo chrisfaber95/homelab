@@ -90,6 +90,8 @@
         <configuration>
           <systemPropertyVariables>
             <inbox.commands.deny>true</inbox.commands.deny>
+            <!-- HL-7: nor may it make the box's router spend a Claude call to find out about the usage limit. -->
+            <limit.probe.enabled>false</limit.probe.enabled>
             <!-- As InboxBackendApplication.main sets it: the kitt gate passes the browser's Host on to kitt. -->
             <jdk.httpclient.allowRestrictedHeaders>host</jdk.httpclient.allowRestrictedHeaders>
           </systemPropertyVariables>

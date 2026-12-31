@@ -81,7 +81,8 @@ class ShadowDoorTest {
                 DoorFixture.JSON.readTree("{\"kind\":\"task\",\"text\":\"from kitt\"}")).status()).isEqualTo(200);
         assertThat(f.chat.runJob("discord", "demo").status()).isEqualTo(200);
         assertThat(f.count("SELECT COUNT(*) FROM tasks WHERE status='queued'")).isEqualTo(3);
-        Scheduler scheduler = new Scheduler(f.tasks, CoreSettings.shadowDefaults(), f.shadow, f.shadow, Runnable::run);
+        Scheduler scheduler = new Scheduler(f.tasks, CoreSettings.shadowDefaults(), f.shadow, f.shadow, Runnable::run,
+                () -> false);
         assertThat(scheduler.tick()).isEmpty();
         assertThat(f.count("SELECT COUNT(*) FROM tasks WHERE status='queued'")).isEqualTo(3);
         assertThat(f.shadow.calls()).noneMatch(c -> c.startsWith("runRound") || c.startsWith("merge")

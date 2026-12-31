@@ -3,7 +3,7 @@ package dev.homelab.inbox.own;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.door.KittDoor;
 import dev.homelab.inbox.home.HomeAssistant;
-import dev.homelab.inbox.read.Settings;
+import dev.homelab.inbox.limit.ClaudeLimit;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
@@ -15,11 +15,6 @@ public class OwnConfig {
     @Bean
     OwnSettings ownSettings(ConversationStore conversation, JsonMapper json) {
         return new OwnSettings(conversation, json);
-    }
-
-    @Bean
-    ClaudeLimit claudeLimit(Settings settings, JsonMapper json) {
-        return new RouterClaudeLimit(settings.routerUrl(), json);
     }
 
     @Bean

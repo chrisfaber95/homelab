@@ -1,20 +1,19 @@
-package dev.homelab.inbox.meal;
+package dev.homelab.inbox.stock;
 
 import dev.homelab.inbox.core.ConnectionSource;
-import dev.homelab.inbox.stock.Stock;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Optional;
 
-/** One JSON value under a key of the {@code kv} table, the box's place for small state (as the stock list uses it). */
-final class KvPersist implements Stock.Persist {
+/** One JSON value under a key of the {@code kv} table, the box's place for small state (the stock list, the dinner plan, the usage limit). */
+public final class KvPersist implements Stock.Persist {
 
     private final ConnectionSource db;
     private final String key;
 
-    KvPersist(ConnectionSource db, String key) {
+    public KvPersist(ConnectionSource db, String key) {
         this.db = db;
         this.key = key;
     }

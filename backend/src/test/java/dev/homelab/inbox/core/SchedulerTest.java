@@ -27,7 +27,18 @@ class SchedulerTest {
     }
 
     private Scheduler scheduler(CoreSettings settings) {
-        return new Scheduler(store, settings, fakes, fakes, Runnable::run);
+        return new Scheduler(store, settings, fakes, fakes, Runnable::run, () -> false);
+    }
+
+    @Test
+    void startsNothingWhileTheUsageLimitIsReachedAndGoesOnAfterwards() throws Exception {
+        CoreFixture.insert(db, 1, "homelab", "queued");
+        boolean[] reached = {true};
+        Scheduler s = new Scheduler(store, on(3, 3), fakes, fakes, Runnable::run, () -> reached[0]);
+        assertThat(s.tick()).isEmpty();
+        assertThat(status(1)).isEqualTo("queued");
+        reached[0] = false;
+        assertThat(s.tick()).containsExactly(1L);
     }
 
     private CoreSettings on(int maxRunning, int maxPerRepo) {
@@ -172,7 +183,7 @@ class SchedulerTest {
                 }
             }
         };
-        new Scheduler(store, on(9, 9), bad, bad, Runnable::run).tick();
+        new Scheduler(store, on(9, 9), bad, bad, Runnable::run, () -> false).tick();
         assertThat(bad.calls()).contains("runRound 1", "runRound 2").anyMatch(c -> c.startsWith("log t1 error"));
     }
 

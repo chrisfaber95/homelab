@@ -3,11 +3,11 @@ package dev.homelab.inbox.voice;
 import dev.homelab.inbox.core.CommandRunner;
 import dev.homelab.inbox.core.CommandRunner.Command;
 import dev.homelab.inbox.core.CommandRunner.Finished;
+import dev.homelab.inbox.limit.LimitMessage;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -17,9 +17,6 @@ import tools.jackson.databind.json.JsonMapper;
  * arrives, so a run that is cut short still has what it found. Interrupting the calling thread kills the process.
  */
 public class LiveIdeaModel implements IdeaModel {
-
-    private static final Pattern LIMIT = Pattern.compile("usage limit|limit reached|hit your limit|rate limit",
-            Pattern.CASE_INSENSITIVE);
 
     private final dev.homelab.inbox.core.RunRecords runs;
     private final CommandRunner commands;
@@ -96,7 +93,7 @@ public class LiveIdeaModel implements IdeaModel {
         if (error[0] || (f.code() != 0 && result[0] == null)) {
             String why = result[0] != null && !result[0].isBlank() ? result[0]
                     : err.isEmpty() ? "the run ended with exit code " + f.code() : tail(err);
-            return LIMIT.matcher(all).find() ? Outcome.limit(tail(why)) : Outcome.failed(tail(why));
+            return LimitMessage.isLimit(all) ? Outcome.limit(tail(why)) : Outcome.failed(tail(why));
         }
         return Outcome.done(text);
     }

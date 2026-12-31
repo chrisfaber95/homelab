@@ -105,6 +105,13 @@ test.describe("overview live list", () => {
     await expect(page.locator(".empty")).toBeVisible({ timeout: 2000 });
   });
 
+  test("a usage limit that is reached meanwhile shows without a reload", async ({ page }) => {
+    await page.goto(`${mock.url}/`);
+    await expect(page.locator("#usage-limit")).toContainText("is not reached");
+    mock.setLive({ ...overviewWith("one"), usage_limit: { state: "reached", reached: true, resets_at: null } });
+    await expect(page.locator("#usage-limit")).toContainText("is reached. Kitt starts no tasks", { timeout: 2000 });
+  });
+
   test("after a reconnect it shows what changed while disconnected", async ({ page }) => {
     await page.goto(`${mock.url}/`);
     await expect(live(page)).toHaveCount(1);

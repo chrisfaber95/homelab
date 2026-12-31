@@ -975,6 +975,31 @@ can never start the real Claude, `gh`, `git` or ntfy, even by mistake.
 The round flow, the router, the planner, the reviewer and the research lookups are beans of the core that call these
 effects; `LiveEffects` gets them late (`LiveEffects.Late`) to avoid a cycle.
 
+## The Claude usage limit (HL-7)
+
+One place knows whether Chris's Claude usage limit is reached: `limit/LimitMemory` (`kv` key `claude:limit`, so it survives a
+restart). Everything that runs Claude reports to it, so a limit that one part hits is known to all others at once.
+
+| Who reports | How |
+|---|---|
+| Inbox tasks and jobs, the task router, the brief planner and reviewer, job drafts, kitt's lookups, idea runs | `limit/LimitWatch`, around the one `CommandRunner` |
+| Kitt's working session | `work/WorkingSessions`, on Claude's events |
+| The LLM router | `POST /api/local/limit` |
+
+- **States.** `reached`: until the reset time Claude gave, else for an hour. `not_reached`: Claude answered in the last half
+  hour. `unknown`: anything else, also once a reset time has passed. `reached` in the JSON is then `null`, never `false`.
+- **The words** the CLI uses, and the reset times in them, are only in `limit/LimitMessage`. A new wording goes there, with
+  a line in `LimitMessageTest`. A "rate limit" is not the usage limit: it is over within a minute.
+- **Who reads it.** The scheduler (no queued task starts while it is reached), idea runs, the CI repair, kitt
+  (`GET /api/own` and `/api/own/limit`) and the homelab page, which gets changes over `GET /api/stream/overview`.
+- **`/api/local/limit`** is for the box's own services: `GET` gives the state, `POST` reports
+  (`{"source", "answered": true}` or `{"source", "stdout", "stderr", "exit"}`) and answers the state plus `limit`, whether that
+  run failed on the limit. Only loopback connections that are owned by an account in `limit.accounts` (default `claude,forge`)
+  get in, by the kernel's socket table. Every process of those accounts can report; a wrong report only delays work, and
+  the next answer of Claude corrects it.
+- **Asking costs nothing.** Only `POST /api/own/limit/check` and the start of an idea run may spend one tiny Claude call,
+  through the router's `POST /v1/limit/check`, and only when no recent answer says how it is.
+
 ## Job routes in Java (H-028 W3a)
 
 `core/JobController` serves `GET /api/jobs-page`, `GET /api/job/{name}` (`JobPages`, the file text from `Jobs.fileText`),

@@ -18,6 +18,9 @@ import dev.homelab.inbox.read.Jobs;
 import dev.homelab.inbox.core.Effects.RoundRunner;
 import dev.homelab.inbox.core.Effects.TaskLog;
 import dev.homelab.inbox.core.Effects.WorkingCopies;
+import dev.homelab.inbox.limit.ClaudeLimit;
+import dev.homelab.inbox.limit.LimitReports;
+import dev.homelab.inbox.limit.LimitWatch;
 import dev.homelab.inbox.read.Settings;
 import java.time.Clock;
 import java.util.concurrent.Executor;
@@ -69,8 +72,8 @@ class CoreConfig {
 
     @Bean
     @ConditionalOnMissingBean(CommandRunner.class)
-    CommandRunner commandRunner() {
-        return new ProcessCommandRunner();
+    CommandRunner commandRunner(LimitReports limit) {
+        return new LimitWatch(new ProcessCommandRunner(), limit);
     }
 
     /** The real effects: only with {@code core.effects=live}. The beans these effects call back into are looked up late. */
@@ -164,8 +167,8 @@ class CoreConfig {
 
     @Bean
     Scheduler scheduler(TaskStore store, CoreSettings settings, RoundRunner runner, TaskLog log,
-                        java.util.concurrent.ExecutorService coreExecutor) {
-        return new Scheduler(store, settings, runner, log, (Executor) coreExecutor);
+                        java.util.concurrent.ExecutorService coreExecutor, ClaudeLimit limit) {
+        return new Scheduler(store, settings, runner, log, (Executor) coreExecutor, () -> limit.now().reached());
     }
 
     @Bean
@@ -284,8 +287,8 @@ class CoreConfig {
 
     @Bean
     CiRepair ciRepair(TaskStore store, Effects.GitHubReads reads, dev.homelab.inbox.ci.CiJobs ci, TaskLog log,
-                      dev.homelab.inbox.own.ClaudeLimit limit, Settings conf) {
-        return new CiRepair(store, reads, ci, log, () -> Boolean.TRUE.equals(limit.status(false).get("reached")),
+                      ClaudeLimit limit, Settings conf) {
+        return new CiRepair(store, reads, ci, log, () -> limit.now().reached(),
                 conf.confInt("CI_REPAIR_ROUNDS", 2));
     }
 

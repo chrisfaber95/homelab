@@ -64,7 +64,7 @@ class CoreOnDataCopyTest {
         FollowupChain chain = new FollowupChain(store, off, fx, fx, fx, fx, "http://h");
         Cancellations cancellations = new Cancellations();
 
-        assertThat(new Scheduler(store, off, fx, fx, Runnable::run).tick()).isEmpty();
+        assertThat(new Scheduler(store, off, fx, fx, Runnable::run, () -> false).tick()).isEmpty();
         new Recovery(store, off, fx, fx).recover();
         new TaskActions(store, off, cancellations, fx, fx, fx, fx, fx, Runnable::run, clock, "http://h").sweepCapped();
         chain.settleRouted();

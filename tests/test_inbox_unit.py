@@ -40,6 +40,12 @@ class InboxUnit(unittest.TestCase):
         self.assertIn("20-scheduler.conf", SCRIPT)
         self.assertLess(removal, SCRIPT.index('systemctl restart "$SERVICE"'))
 
+    def test_the_voice_check_starts_again_once_the_backend_answers(self):
+        again = SCRIPT.index("systemctl start --no-block homelab-voice-check.service")
+        self.assertGreater(again, SCRIPT.index('[[ $body == *\'"status":"ok"\'* ]]'))
+        self.assertGreater(again, SCRIPT.index("do voice_check_busy || break"))
+        self.assertNotIn("touch /srv/homelab/state/_voice-check-request", SCRIPT)
+
 
 if __name__ == "__main__":
     unittest.main()

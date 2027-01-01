@@ -2544,6 +2544,21 @@ paths:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/OwnState"}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/own/candidates:
+    get:
+      tags: [machine]
+      summary: What Home Assistant offers for "Chris is home" (H-036)
+      x-access: page
+      x-machine: true
+      description: |
+        For the setup of "Kitt acts on its own": persons, device trackers, on/off helpers and the binary sensors that say who is home.
+        200 with `reachable: false` and no entities while Home Assistant is down.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/OwnCandidates"}}
+        "403": {$ref: "#/components/responses/ApiForbidden"}
   /api/own/limit:
     get:
       tags: [kitt door]
@@ -2754,6 +2769,54 @@ paths:
         "502": {description: "Home Assistant is not reachable", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/home/switch:
+    post:
+      tags: [machine]
+      summary: Switch a client's home control on or off (H-019)
+      x-access: page
+      x-machine: true
+      description: |
+        Only the homelab page has this route. The switch works at once, without a restart, and is logged. `home_control`
+        in the answer is what the client may do now: a client whose config does not allow home control stays refused.
+      parameters:
+        - {$ref: "#/components/parameters/Origin"}
+        - {$ref: "#/components/parameters/CsrfHeader"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client, "on"]
+              properties:
+                client: {type: string, description: "a client of config/clients.json"}
+                "on": {type: boolean}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/HomeSwitched"}}
+        "400": {description: "unknown client, or `on` is not true or false", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/ApiForbiddenCsrf"}
+  /api/home/events:
+    get:
+      tags: [machine]
+      summary: The home state for one client, pushed (H-019)
+      x-access: page
+      x-machine: true
+      description: |
+        Server-sent events: one `state` event with the body of `GET /api/home/state?client=` at once on connect, and
+        another whenever it changes or an action or a switch was carried out. An unknown client gets one `error` event
+        with `{"error": ...}` and the stream ends. The box listens to Home Assistant only while somebody listens here
+        or on the overview's stream. No `id`: after a reconnect the first event is the current state.
+      parameters:
+        - {name: client, in: query, schema: {type: string, default: ""}, description: "a client of config/clients.json"}
+      responses:
+        "200":
+          description: The stream stays open. Unlike the other page streams it sends no comment lines.
+          content:
+            text/event-stream: {schema: {type: string}}
+        "403": {$ref: "#/components/responses/ApiForbidden"}
   /api/voice/turn:
     post:
       tags: [kitt door]
@@ -4085,6 +4148,21 @@ components:
         setup_done: {type: boolean}
         usage_limit: {$ref: "#/components/schemas/UsageLimit"}
         may_start_tasks: {type: boolean}
+    OwnCandidates:
+      type: object
+      required: [reachable, entities]
+      properties:
+        reachable: {type: boolean}
+        entities:
+          type: array
+          items:
+            type: object
+            required: [id, name, kind, state]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              kind: {type: string, enum: [person, device_tracker, binary_sensor, input_boolean]}
+              state: {type: string}
     ActsOnItsOwn:
       type: object
       required: [enabled]
@@ -4122,6 +4200,13 @@ components:
         items: {type: array, items: {$ref: "#/components/schemas/HomeItem"}}
         home_control: {type: boolean}
         home_control_message: {type: string, description: "only while home control is off"}
+    HomeSwitched:
+      type: object
+      required: [client, "on", home_control]
+      properties:
+        client: {type: string}
+        "on": {type: boolean}
+        home_control: {type: boolean, description: "what the client may do now"}
     HomePick:
       type: object
       required: [id, kind, shown, card]

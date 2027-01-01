@@ -54,9 +54,9 @@ export function ownActions(on: boolean, csrf: string): HTMLElement {
       box.checked = ids.has(e.id);
       return { box, label: el("label", { class: "tick" }, box, ` ${e.name} (${e.kind}, ${e.state})`) };
     });
-    const mode = el("select", {}, el("option", { value: "sunset", text: "after sunset" }), el("option", { value: "time", text: "from a set time" })) as HTMLSelectElement;
+    const mode = el("select", { "aria-label": "After dark starts" }, el("option", { value: "sunset", text: "after sunset" }), el("option", { value: "time", text: "from a set time" })) as HTMLSelectElement;
     mode.value = own.dark.mode;
-    const time = el("input", { type: "time", value: own.dark.time }) as HTMLInputElement;
+    const time = el("input", { type: "time", value: own.dark.time, "aria-label": "Time after dark starts" }) as HTMLInputElement;
     time.value = own.dark.time;
     const sync = (): void => { time.disabled = mode.value !== "time"; };
     mode.addEventListener("change", sync);

@@ -135,4 +135,16 @@ class WorkGateTest {
         assertThat(WorkGate.slug("a/b")).isEqualTo("a/b");
         assertThat(WorkGate.slug("a b; rm")).isNull();
     }
+
+    @Test
+    void kittListsAndDecidesTheWaitingMergesThroughItsDoor() {
+        var none = DoorFixture.JSON.createObjectNode();
+        f.chat.mergePr("kitt-assist", "homelab", "300");
+        Result waiting = f.kitt.route("GET", "/api/merges", Map.of(), none);
+        assertThat((List<?>) waiting.get("pending")).hasSize(1);
+        assertThat(f.kitt.route("POST", "/api/merges/1/confirm", Map.of(), none).get("status")).isEqualTo("confirmed");
+        assertThat(f.kitt.route("POST", "/api/merges/1/cancel", Map.of(), none).status()).isEqualTo(409);
+        assertThat(f.kitt.route("POST", "/api/merges/99/cancel", Map.of(), none).status()).isEqualTo(404);
+        assertThat(f.kitt.route("POST", "/api/merges/1/later", Map.of(), none)).as("not a route").isNull();
+    }
 }

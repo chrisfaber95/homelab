@@ -62,7 +62,7 @@ class KittHomeDoorTest {
             }
         };
         HomeService home = new HomeService(ha, store, policy, Clock.systemUTC());
-        KittDoor kitt = new KittDoor(f.chat, f.store, f.clients, f.notes, f.tasks, f.briefs, f.jobs, f.search,
+        KittDoor kitt = new CheckedKittDoor(f.chat, f.store, f.clients, f.notes, f.tasks, f.briefs, f.jobs, f.search,
                 () -> Map.of(), (key, start) -> new Ports.Chunk(List.of(), 0), f.owner, f.peers, f.background::add,
                 f.clock, f.door, DoorFixture.JSON, home);
         http = new DoorHttp(kitt, f.chatDoor, DoorFixture.JSON);

@@ -76,6 +76,11 @@ final class Text {
         return cut(LINES.split(stripped, -1)[0], 70);
     }
 
+    /** The first of the two that has text, else {@code c}. */
+    static String first(String a, String b, String c) {
+        return a != null && !a.isEmpty() ? a : b != null && !b.isEmpty() ? b : c;
+    }
+
     /** {@code s[0].lower() + s[1:]} */
     static String lowerFirst(String s) {
         int first = s.offsetByCodePoints(0, 1);

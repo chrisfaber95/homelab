@@ -2938,8 +2938,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Push stream of conversation entries for a chat client (the Discord bot)
-         * @description Server-sent events that replace polling `GET /api/chat/entries`. Checks, in order: peer is loopback, else 403
+         * Push stream of conversation entries, for a chat client (the Discord bot) and for kitt
+         * @description A call with the header `X-Homelab-Client` is kitt's and gets kitt's stream (the last part below); any other is a
+         *     chat client's.
+         *
+         *     Server-sent events that replace polling `GET /api/chat/entries`. Checks, in order: peer is loopback, else 403
          *     `loopback only`; bearer token names a client, else 401; the client's switch is on, else 403 `refused: ...`; the
          *     permission `read`, else 403. Nothing is streamed on a refusal.
          *
@@ -2956,12 +2959,19 @@ export interface paths {
          *     history is sent. While the client's switch is off an already open stream delivers no entry (it gets a `state` event with
          *     `delivering: false`); the entries stay in the store and follow in order from the stream's cursor once the switch is on.
          *     A `:keep-alive` comment goes down the stream every 10 s, so a client that sees nothing for longer knows the connection is dead.
+         *
+         *     Kitt's stream (H-032) needs `read` and the identity of every kitt call (`GET /api/clients/kitt`); it reads `tab`, not
+         *     the cursor. `snapshot` comes first, also after a reconnect: `{entries, cursor}` as `GET /api/conversation` with the
+         *     last 200 entries, and `working` (schema `Working`). Then `update` with one `KittEntry` (its id is the event id) or with
+         *     `{"working": Working}`, and `voice` with a `VoiceEvent`. An event for one tab only goes to the stream opened with that `tab`.
          */
         get: {
             parameters: {
                 query?: {
                     /** @description same as Last-Event-ID; the header wins */
                     after?: number;
+                    /** @description kitt only: the id of the tab that opens it */
+                    tab?: string;
                 };
                 header?: {
                     /** @description id of the last entry relayed */
@@ -3158,6 +3168,16 @@ export interface paths {
          *     | `drafts` | `read` | | `{"briefs": [{id, title}]}` |
          *     | `approve` | `approve` | `brief`, `mode` (`build` or `without-me`) | `{"confirm": token, "brief", "mode", "title", "expires_in"}` |
          *     | `confirm` | `approve` | `confirm` (token) | `{"task": id, "url", "brief", "mode"}` |
+         *     | `message` | `ask` | `text` | `{"handled", "reply", "home_off"}`: whether a home command was read in it |
+         *     | `ask` | `ask` | `text` | `{"answered"}` and, when Claude answered, `answer`, or `handed` and `queued` |
+         *     | `new_conversation` | `write` | | `{"conversation": KittConversationInfo}` |
+         *     | `sessions` | `read` | | `{"sessions": [BoxSession]}` |
+         *     | `stop_session` | `control_sessions` | `session`, `caller` | as `POST /api/sessions/{id}/stop` |
+         *     | `resume_session` | `control_sessions` | `session`, `prompt` | as `POST /api/sessions/{id}/resume` |
+         *     | `idea_stop` | `write` | | as `POST /api/idea/stop` |
+         *     | `plan_now` | `run_job` | | as `POST /api/meals/plan/now` (202 when it starts) |
+         *     | `merge` | `merge` | `repo`, `pr` | `{"merged", "waiting", "repo", "pr"}`; homelab and the data repo wait for a tap |
+         *     | `link_pr` | `write` | `repo`, `pr` | `{"linked": true, "conversation"}` |
          *
          *     Error bodies per action (status: message): `task` 400 `give a repo from the list (or 'auto') and a task text`,
          *     429 `daily limit reached: <n> task(s) per day may start from <Client>; nothing was started`;
@@ -3183,7 +3203,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "task" | "answer" | "state" | "jobs" | "run_job" | "research" | "drafts" | "approve" | "confirm" | "ssh_key" | "memory_edit" | "merge_homelab";
+                        action: "task" | "answer" | "state" | "jobs" | "run_job" | "research" | "drafts" | "approve" | "confirm" | "message" | "ask" | "new_conversation" | "sessions" | "stop_session" | "resume_session" | "idea_stop" | "plan_now" | "merge" | "link_pr" | "ssh_key" | "memory_edit" | "merge_homelab";
                         repo?: string;
                         text?: string;
                         task?: number;
@@ -3192,6 +3212,11 @@ export interface paths {
                         mode?: string;
                         brief?: string;
                         confirm?: string;
+                        session?: string;
+                        /** @description the session that asks: a lookup run cannot stop itself */
+                        caller?: string;
+                        prompt?: string;
+                        pr?: string;
                     } & {
                         [key: string]: unknown;
                     };
@@ -3288,7 +3313,7 @@ export interface paths {
         /**
          * kitt's switch and capabilities
          * @description Every kitt-door call: header `X-Homelab-Client` present (any value) enters the door. Then
-         *     `kitt.identify` must return None: header equals `kitt` (else 403 `refused: not the kitt client`), the TCP peer
+         *     `KittDoor.identify` must find nothing wrong: header equals `kitt` (else 403 `refused: not the kitt client`), the TCP peer
          *     is loopback and owned by kitt's service account `KITT_ACCOUNT` (default `homelab-app-kitt`, read from
          *     `/proc/net/tcp*`; else 403 `refused: not from kitt's service account`), and `Tailscale-User-Login` equals the
          *     tailnet owner (else 403 `refused: not Chris at the app`). A refusal is logged and answered
@@ -3320,18 +3345,10 @@ export interface paths {
                     content: {
                         "application/json; charset=utf-8": {
                             enabled: boolean;
-                            /** @description Read on every call (H-033). kitt hides its mic button while `enabled` is false. */
-                            voice: {
-                                /** @description the kitt switch and kitt's voice switch are both on */
-                                enabled: boolean;
-                                /** @description the English voice id (Alan unless another was chosen) */
-                                voice: string;
-                                /** @description the voice id kitt uses per language, the same every time (H-035) */
-                                voices: {
-                                    en: string;
-                                    nl: string;
-                                };
-                            };
+                            /** @description open event streams of kitt */
+                            streams?: number;
+                            conversation?: components["schemas"]["KittConversationInfo"];
+                            voice?: components["schemas"]["KittVoice"];
                             permissions: {
                                 /** @description read, write, ask */
                                 chat: boolean;
@@ -3343,6 +3360,8 @@ export interface paths {
                                 usage: boolean;
                                 /** @description read */
                                 logs: boolean;
+                                /** @description read, control_sessions */
+                                sessions: boolean;
                             };
                         };
                     };
@@ -3428,6 +3447,8 @@ export interface paths {
                         /** @enum {string} */
                         kind: "question" | "task";
                         text: string;
+                        /** @description the kitt tab it was typed in; the answer is spoken there only (H-037) */
+                        tab?: string;
                     };
                 };
             };
@@ -3438,9 +3459,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json; charset=utf-8": {
-                            entry: components["schemas"]["KittEntry"];
-                        };
+                        "application/json; charset=utf-8": components["schemas"]["KittSent"];
                     };
                 };
                 /** @description send a question or a task with a text (or bad request: ...) */
@@ -3850,6 +3869,15 @@ export interface paths {
                         };
                     };
                 };
+                /** @description The job file cannot be changed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
                 403: components["responses"]["KittRefused"];
                 /** @description No usable job */
                 404: {
@@ -3862,6 +3890,15 @@ export interface paths {
                          *       "error": "no usable job 'x'"
                          *     }
                          */
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The jobs branch is not available */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
@@ -3914,6 +3951,2808 @@ export interface paths {
                     };
                 };
                 403: components["responses"]["KittRefused"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The conversations kitt lists (H-037)
+         * @description Needs `read`. The current one, the ended ones newest first, and the idle period after which the next message
+         *     starts a new one.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["KittConversations"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a new conversation
+         * @description Needs `write`. Ends the current conversation; the next message has no earlier context. The body is not read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["KittNewConversation"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The messages of one conversation, current or ended
+         * @description Needs `read`. Only what was said: messages, questions and answers, oldest first.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["KittConversation"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description no such conversation */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of the current conversation's working session (H-041)
+         * @description Needs `read`. The same state is pushed as `working` on `GET /api/chat/stream`; no client has to ask for it
+         *     again.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["WorkState"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description working sessions are not wired */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a message to the working session
+         * @description As `POST /api/conversation` with kind `question`: needs `ask`, the text is stored and answered in the thread.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        text: string;
+                        /** @description the kitt tab it came from (the `tab` of its chat stream); the answer is spoken there only */
+                        tab?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["KittSent"];
+                    };
+                };
+                /** @description send a question or a task with a text */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work/interrupt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the step that runs now, like Esc
+         * @description Needs `ask`. The session stays. The body is not read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["WorkInterrupted"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description nothing is running to interrupt */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description working sessions are not wired */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go on after the usage limit
+         * @description Needs `ask`. Only this call, or a typed "go on", takes a paused session on.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description the kitt tab it came from (the `tab` of its chat stream); the answer is spoken there only */
+                        tab?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["WorkResumed"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description not paused, or the limit still holds; the text says which */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description working sessions are not wired */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/merges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Merges that wait for Chris's tap (H-041)
+         * @description Needs `read`. Merges on homelab and the data repo that a session asked for, oldest first.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["PendingMerges"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description merge confirmation is not wired */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/merges/{id}/{decision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm or cancel a waiting merge
+         * @description Needs `approve`. `confirm` merges the PR once; on `cancel` nothing merges. The body is not read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path: {
+                    id: string;
+                    decision: "confirm" | "cancel";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["MergeDecision"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description no such merge confirmation */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description this merge was already confirmed, cancelled or failed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description GitHub refused the merge */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description merge confirmation is not wired */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/idea": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The idea run that runs now, or the last one (H-038)
+         * @description Needs `read`. `idea` is null when there has been none since the inbox started.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["IdeaState"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description idea runs are not wired */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/idea/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the running idea run
+         * @description Needs `write`. A stopped run delivers no result. Also 200 when nothing ran, with `stopped: false`. The body is
+         *     not read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["IdeaStopped"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description idea runs are not wired */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop or resume a Claude session on the box (H-040)
+         * @description Needs `control_sessions`. Only sessions of user `claude`. `stop` ends the whole process tree; its body is not
+         *     read. `resume` continues a finished session with `prompt`; only a kitt run that was stopped or ran out of time
+         *     may go without one. A kitt run goes on as a new kitt run: 202, with `as: kitt run`. A refused call is logged,
+         *     also one that fails the identity check.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path: {
+                    id: string;
+                    action: "stop" | "resume";
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description resume only */
+                        prompt?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["SessionControlled"];
+                    };
+                };
+                /** @description OK */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["SessionControlled"];
+                    };
+                };
+                /** @description no prompt, or one that is too long */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description no such session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not running, still running, or nothing to resume */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description the session could not be stopped or resumed */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{id}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The transcript of a session
+         * @description Needs `read`. The last 1000 entries, scrubbed of secrets.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["SessionTranscript"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description no transcript for that session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is at home (H-039)
+         * @description Needs `read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["StockList"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meals/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The favourite and never dishes
+         * @description Needs `read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["DishMarks"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        /**
+         * Mark a dish, or take its mark away
+         * @description Needs `write`. Answers as `GET`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        /** @enum {string} */
+                        mark: "favourite" | "never" | "none";
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["DishMarks"];
+                    };
+                };
+                /** @description no name, or an unknown mark */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meals/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The dinner plan and its shopping list (H-039)
+         * @description Needs `read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["MealPlanState"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meals/plan/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the coming week's plan now
+         * @description Needs `run_job`. 202 when it starts; the plan follows as a card in the conversation. 200 with `started: false`
+         *     when that week has a plan. The body is not read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["MealPlanStarted"];
+                    };
+                };
+                /** @description OK */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["MealPlanStarted"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description the dinner planner is not running */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meals/plan/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve the plan
+         * @description Needs `write`. Makes the shopping list. Answers as `GET /api/meals/plan`. The body is not read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["MealPlanState"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description there is no plan, or it is not in the state this needs */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description no new dinner could be made just now */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meals/plan/swap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Another dinner for one day
+         * @description Needs `write`. Answers as `GET /api/meals/plan`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description a weekday name such as Tuesday */
+                        day: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["MealPlanState"];
+                    };
+                };
+                /** @description not a weekday, or a day without a dinner */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description there is no plan, or it is not in the state this needs */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description no new dinner could be made just now; the plan stays as it is */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meals/shopping/tick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tick or untick an item on the shopping list
+         * @description Needs `write`. A ticked item goes to the stock list. Answers as `GET /api/meals/plan`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description the `id` of the item */
+                        item: string;
+                        ticked: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["MealPlanState"];
+                    };
+                };
+                /** @description item or ticked is missing, or the item is unknown */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description there is no plan, or it is not in the state this needs */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The newest announcements and the settings (H-035)
+         * @description Needs `read`. The snapshot of `GET /api/announcements/stream`: the 20 newest, none of them to be spoken again.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Announcements"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/announcements/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The speaking rules as they stand now
+         * @description Needs `read`. For kitt, to decide how to tell Chris about something it did on its own (H-036).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["AnnouncementRules"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/announcements/own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post a message about something kitt did on its own (H-036)
+         * @description Needs `write`. `kitt` puts it on the stream, `discord` in the conversation for the bot. It is spoken only when
+         *     `spoken` is true and voice, quiet hours and the daily cap allow it. With `test` it goes to the stream only and
+         *     is never spoken or counted.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description the text per language: en, nl */
+                        text: {
+                            [key: string]: string;
+                        };
+                        /** @enum {string} */
+                        channel: "kitt" | "discord";
+                        /** @default false */
+                        spoken?: boolean;
+                        /** @description the action log entry it is about */
+                        entry?: string | null;
+                        /** @default false */
+                        test?: boolean;
+                        offers?: {
+                            id: string;
+                            label: string;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["AnnouncementPosted"];
+                    };
+                };
+                /** @description no text, or an unknown channel */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/announcements/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the quiet, briefing and language settings
+         * @description Needs `write`. Only the fields that are given change; they are applied in the order below until one is refused.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        quiet?: "1h" | "tomorrow" | "off";
+                        /** @description HH:mm, together with quiet_end */
+                        quiet_start?: string;
+                        /** @description HH:mm */
+                        quiet_end?: string;
+                        /** @description HH:mm */
+                        briefing_time?: string;
+                        /** @enum {string} */
+                        language?: "auto" | "en" | "nl";
+                        /** @description the language kitt last heard */
+                        heard?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["AnnouncementSettings"];
+                    };
+                };
+                /** @description a value that is not allowed; the text says which */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/greeting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What kitt says when it opens
+         * @description Needs `read`. `greet: false`, with at most a `reason`, when nothing is to be said. A greeting is given once per
+         *     visit, so this GET changes state.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description the language to use while the setting is auto */
+                    language?: string;
+                };
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Greeting"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an offer of an announcement
+         * @description Needs `read`, and what the offer does needs its own permission: `start_task` for `retry` and `revert_pr`,
+         *     `approve` for `open_it`. An offer runs once, after an explicit `confirm`: a `tap`, or `voice` with a spoken yes
+         *     in `answer` while approving by voice is on. `open_it` starts nothing; it names the brief to open.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        announcement: string;
+                        offer: string;
+                        /** @enum {string} */
+                        confirm: "tap" | "voice";
+                        /** @description what was said, with confirm voice */
+                        answer?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["OfferTaken"];
+                    };
+                };
+                /** @description no confirm, or an offer that cannot run */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description no such offer, or its event is gone */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description this offer was already taken, or the task is not failed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description daily task limit */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Kitt's own actions: switch, setup and usage limit (H-036)
+         * @description Needs `read`. The homelab page has the same route behind its own check.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["OwnState"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/own/limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chris's usage limit as the box knows it
+         * @description Needs `read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["UsageLimit"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/own/limit/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The usage limit, asked anew when it is not known
+         * @description Needs `write`. May spend one tiny Claude call. The body is not read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["UsageLimit"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/own/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save who is home and what "after dark" means
+         * @description Needs `write`. Only the keys that are given change; nothing is stored when one is refused. The switch itself is
+         *     set on the homelab page only: a body with `enabled` or `switch` is a 403. The homelab page has the same route
+         *     behind its own check.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        presence_entities?: string[];
+                        /** @enum {string} */
+                        dark_mode?: "sunset" | "time";
+                        /** @description HH:mm; needed with dark_mode time unless one was saved before */
+                        dark_time?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["OwnState"];
+                    };
+                };
+                /** @description a value that is not allowed; the text says which */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kitt/acts-on-its-own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether kitt may act on its own
+         * @description Needs `read`. Read live: it is the switch on the homelab page.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["ActsOnItsOwn"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kitt/own-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The setup kitt's orders and habits use
+         * @description Needs `read`. `after_dark` is null until the setup was done. It is saved with `POST /api/own/setup`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["KittOwnSetup"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The picked home items and their state (H-019)
+         * @description Any call from kitt. 200 with `reachable: false` and no items while Home Assistant is down. The homelab page has
+         *     the same route behind its own check.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["HomeState"];
+                    };
+                };
+                /** @description unknown client */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything that can be picked, by area
+         * @description For edit mode. The homelab page has the same route behind its own check.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["HomeItems"];
+                    };
+                };
+                /** @description unknown client */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show or hide an item
+         * @description The choice is shared with the homelab page, which has the same route behind its own check.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description an entity id */
+                        item: string;
+                        /** @default false */
+                        shown?: boolean;
+                        /**
+                         * @description on the home card; true also shows it
+                         * @default false
+                         */
+                        card?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["HomePicked"];
+                    };
+                };
+                /** @description no item, or a kind that cannot be picked */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description Home Assistant does not know this item */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Home Assistant is not reachable */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry out one action on a picked item
+         * @description Refused (403, logged) while home control is off for kitt, for an item that is not picked and for an action that
+         *     does not fit the item. The homelab page has the same route behind its own check.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        item: string;
+                        /** @enum {string} */
+                        action: "on" | "off" | "brightness" | "colour" | "start" | "run";
+                        /** @description brightness */
+                        value?: number;
+                        /** @description colour */
+                        rgb?: number[];
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["HomeDone"];
+                    };
+                };
+                /** @description unknown client */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description Home Assistant is not reachable */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One spoken turn (H-033)
+         * @description Needs `ask` and kitt's voice switch. The body is one recording of at most 8 MB. The answer is only the number of
+         *     the turn; its progress comes as `voice` events on `GET /api/chat/stream` (schema `VoiceEvent`).
+         */
+        post: {
+            parameters: {
+                query?: {
+                    language?: "auto" | "en" | "nl";
+                };
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "audio/*": string;
+                };
+            };
+            responses: {
+                /** @description OK */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["VoiceTurnStarted"];
+                    };
+                };
+                /** @description no recording, or an unknown language */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description the recording is over 8 MB */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/speak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Speech outside a turn (H-035)
+         * @description Needs `ask` and kitt's voice switch.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        text: string;
+                        /**
+                         * @description default: the language of the text
+                         * @enum {string}
+                         */
+                        language?: "en" | "nl";
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["VoiceSpeech"];
+                    };
+                };
+                /** @description no text, or an unknown language */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+                /** @description the voice service could not make that speech */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The voice settings kitt needs
+         * @description Needs `read`. The same object is `voice` in `GET /api/clients/kitt`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["KittVoice"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/voices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The voices, as the homelab page gets them
+         * @description Needs `read`. The body of `GET /api/voice`. Kitt cannot choose a voice; the homelab page does.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["VoiceState"];
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/voices/{id}/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A sample of one voice
+         * @description Needs `read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The voice saying a fixed line. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "audio/wav": string;
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description unknown voice */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                /** @description the voice service is not reachable */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/audio/{turn}/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One spoken sentence
+         * @description Needs `ask`. Kept in memory for five minutes.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path: {
+                    turn: string;
+                    n: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The sentence. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "audio/wav": string;
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description no such audio (it is kept for five minutes) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The home state, pushed (H-032)
+         * @description `snapshot` is a `HomeState`, sent again when an item is added or removed or something other than one item
+         *     changes; `update` is one `HomeItem`. The first event is `snapshot` with the full state, also after a reconnect;
+         *     then `update` events with one item each. `error` carries `{"error"}` and ends the stream. A comment line comes
+         *     at least every 20 s.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream stays open. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One log, pushed (H-032)
+         * @description Needs `read`. `snapshot` is `{log, lines, next, state}` with the last 200 lines; `update` is `{log, line}`.
+         *     Without `log` the newest one; `log` is null in the snapshot when there is none. The first event is `snapshot`
+         *     with the full state, also after a reconnect; then `update` events with one item each. `error` carries
+         *     `{"error"}` and ends the stream. A comment line comes at least every 20 s.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    log?: string;
+                };
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream stays open. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                /** @description no such log */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/announcements/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Announcements, pushed (H-035)
+         * @description Needs `read`. `snapshot` is an `Announcements`, `update` one `Announcement` with its id as the event id.
+         *     `spoken` is true on one stream only. An open stream is also what tells the box that kitt is open. The first
+         *     event is `snapshot` with the full state, also after a reconnect; then `update` events with one item each.
+         *     `error` carries `{"error"}` and ends the stream. A comment line comes at least every 20 s.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream stays open. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Claude sessions on the box, pushed (H-040)
+         * @description Needs `read`. `snapshot` is `{"sessions": [BoxSession]}`, sent again when one is added or removed; `update` is
+         *     one `BoxSession`. The first event is `snapshot` with the full state, also after a reconnect; then `update`
+         *     events with one item each. `error` carries `{"error"}` and ends the stream. A comment line comes at least every
+         *     20 s.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream stays open. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The jobs, pushed (H-040)
+         * @description Needs `read`. `snapshot` is `{"jobs": [JobCard]}` as `GET /api/jobs`, sent again when one is added or removed;
+         *     `update` is one `JobCard`. The first event is `snapshot` with the full state, also after a reconnect; then
+         *     `update` events with one item each. `error` carries `{"error"}` and ends the stream. A comment line comes at
+         *     least every 20 s.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Homelab-Client": components["parameters"]["KittClient"];
+                    /** @description Set by the gate (gate.py); must equal the tailnet owner's login. */
+                    "Tailscale-User-Login": components["parameters"]["TailscaleUser"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream stays open. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                403: components["responses"]["KittRefused"];
+                404: components["responses"]["KittUnknown"];
             };
         };
         put?: never;
@@ -4104,6 +6943,12 @@ export interface components {
             /** @enum {string} */
             kind: "question" | "task" | "answer" | "notification" | "approval_request" | "approval";
             text: string;
+            /** @description the merge this entry asks about (H-041) */
+            merge?: components["schemas"]["MergeConfirmation"] | null;
+            /** @description true on the transcript of a voice turn (H-033) */
+            spoken?: boolean;
+            /** @description true on a progress line of a working session (H-041): not the answer */
+            progress?: boolean;
         };
         JobCard: {
             name: string;
@@ -4477,6 +7322,460 @@ export interface components {
             paused: boolean;
             pause_reason: string | null;
             paused_until: string | null;
+        };
+        MergeConfirmation: {
+            id: number;
+            /** @description owner/repo */
+            repo: string;
+            pr: number;
+            conversation: number;
+            /** @enum {string} */
+            status: "pending" | "confirmed" | "cancelled" | "failed";
+        };
+        PendingMerges: {
+            pending: components["schemas"]["MergeConfirmation"][];
+        };
+        MergeDecision: {
+            /** @enum {string} */
+            status: "confirmed" | "cancelled";
+            repo: string;
+            pr: number;
+        };
+        KittSent: {
+            entry: components["schemas"]["KittEntry"];
+        };
+        KittConversationInfo: {
+            id: number;
+            started: string;
+            /** @description time of the last message; the current conversation only */
+            last?: string;
+            /** @description ended conversations only */
+            ended?: string;
+            /** @description why it ended, for example idle or manual; ended conversations only */
+            reason?: string;
+            messages: number;
+            current: boolean;
+        };
+        KittConversations: {
+            current: components["schemas"]["KittConversationInfo"];
+            past: components["schemas"]["KittConversationInfo"][];
+            idle_minutes: number;
+        };
+        KittNewConversation: {
+            current: components["schemas"]["KittConversationInfo"];
+        };
+        /** @description A KittConversationInfo with its entries. */
+        KittConversation: {
+            id: number;
+            started: string;
+            last?: string;
+            ended?: string;
+            reason?: string;
+            messages: number;
+            current: boolean;
+            entries: components["schemas"]["ConversationEntry"][];
+        };
+        WorkState: {
+            /** @enum {string} */
+            state: "none" | "idle" | "busy" | "paused";
+            conversation: number;
+            pid: number | null;
+            session: string | null;
+            /** @description clock time at which the usage limit lifts; paused only */
+            resets_at: string | null;
+        };
+        WorkInterrupted: {
+            interrupted: boolean;
+        };
+        WorkResumed: {
+            resumed: boolean;
+        };
+        /** @description The working session on kitt's chat stream: in the snapshot and, when it changes, as `update` `{"working": ...}`. */
+        Working: {
+            /** @enum {string} */
+            state: "none" | "idle" | "busy" | "paused";
+            busy: boolean;
+            paused: boolean;
+            resets_at: string | null;
+        };
+        IdeaRun: {
+            id: number;
+            /** @enum {string} */
+            state: "running" | "stopped" | "done" | "cut_short" | "failed";
+            question: string;
+            project: string | null;
+            budget_seconds: number;
+            started_at: string;
+            ended_at: string | null;
+            /** @description the text of a run that is done or cut short */
+            result: string | null;
+            cut_short: boolean;
+            /** @description why it failed */
+            why: string | null;
+        };
+        IdeaState: {
+            running: boolean;
+            idea: components["schemas"]["IdeaRun"] | null;
+        };
+        IdeaStopped: {
+            stopped: boolean;
+            say: string;
+            idea: components["schemas"]["IdeaRun"] | null;
+        };
+        BoxSession: {
+            id: string;
+            /** @enum {string} */
+            source: "kitt" | "claude" | "inbox";
+            /** @enum {string} */
+            user: "claude" | "inbox";
+            kind: string | null;
+            mode: string | null;
+            conversation: string | null;
+            folder: string | null;
+            started_at: string | null;
+            ended_at: string | null;
+            limit_seconds: number | null;
+            live: boolean;
+            /** @description running, busy, finished, ... (docs/kitt-sessions.md) */
+            status: string;
+            summary: string | null;
+            prs: string[];
+            transcript: boolean;
+            can_stop: boolean;
+            can_resume: boolean;
+        };
+        SessionControlled: {
+            session: string;
+            stopped?: boolean;
+            resumed?: boolean;
+            /** @description `kitt run` when it goes on as a new kitt run */
+            as?: string;
+        };
+        SessionTranscript: {
+            session: string;
+            entries: {
+                /** @description user, assistant or tool */
+                role: string;
+                time: string | null;
+                text: string;
+            }[];
+        };
+        StockList: {
+            items: {
+                name: string;
+                amount: number | null;
+                unit: string | null;
+                text: string;
+            }[];
+            count: number;
+        };
+        DishMarks: {
+            items: {
+                name: string;
+                /** @enum {string} */
+                mark: "favourite" | "never";
+            }[];
+            count: number;
+        };
+        Dinner: {
+            name: string;
+            ingredients: {
+                name: string;
+                amount: number;
+                unit: string | null;
+                text: string;
+                /** @enum {string} */
+                status: "at home" | "to buy";
+            }[];
+            steps: string[];
+        };
+        MealPlan: {
+            /** @description the Monday, yyyy-mm-dd */
+            week_start: string;
+            days: {
+                /** @description Monday to Sunday */
+                day: string;
+                date: string;
+                /** @enum {string} */
+                kind: "dinner" | "takeaway" | "free";
+                /** @description takeaway only */
+                label?: string;
+                dinner?: components["schemas"]["Dinner"];
+                /**
+                 * @description dinner only: the answer to the evening question, null while there is none
+                 * @enum {string|null}
+                 */
+                state?: "cooked" | "skipped" | null;
+            }[];
+            big_shop: boolean;
+            big_shop_text: string | null;
+            items_to_buy: number;
+        };
+        ShoppingList: {
+            items: {
+                id: string;
+                name: string;
+                amount: number | null;
+                unit: string | null;
+                text: string;
+                ticked: boolean;
+            }[];
+            count: number;
+            ticked_count: number;
+        };
+        MealPlanState: {
+            /** @enum {string} */
+            status: "none" | "proposed" | "approved";
+            version: number;
+            plan: components["schemas"]["MealPlan"] | null;
+            shopping: components["schemas"]["ShoppingList"] | null;
+        };
+        MealPlanStarted: {
+            started: boolean;
+            monday: string;
+            reply: string;
+        };
+        AnnouncementOffer: {
+            id: string;
+            label: string;
+            /**
+             * @description the box's own offers; kitt's own messages have none
+             * @enum {string}
+             */
+            action?: "retry" | "open_it" | "revert_pr";
+            event?: string;
+        };
+        Announcement: {
+            id: string;
+            at: string;
+            test: boolean;
+            /** @enum {string} */
+            language: "en" | "nl";
+            /** @description how many events of each kind */
+            kinds: {
+                [key: string]: number;
+            };
+            events: string[];
+            text: string;
+            remark: string | null;
+            needs_now: boolean;
+            spoken: boolean;
+            /** @enum {string} */
+            target: "kitt" | "discord";
+            offers: components["schemas"]["AnnouncementOffer"][];
+            link: string;
+            /** @description true in a snapshot */
+            replayed?: boolean;
+            /** @description the morning briefing */
+            briefing?: boolean;
+            /** @description a new dinner plan */
+            meal_plan?: boolean;
+            /** @description the idea run whose result this is */
+            idea_run?: number;
+            /** @description with idea_run */
+            cut_short?: boolean;
+            /** @description kitt's own message */
+            own?: boolean;
+            /** @description with own: the action log entry */
+            entry?: string | null;
+        };
+        AnnouncementSettings: {
+            speaks_up: boolean;
+            quiet_start: string;
+            quiet_end: string;
+            quiet_until: string | null;
+            quiet_now: boolean;
+            briefing_time: string;
+            /** @enum {string} */
+            language: "auto" | "en" | "nl";
+            spoken_today: number;
+            cap: number;
+        };
+        Announcements: {
+            announcements: components["schemas"]["Announcement"][];
+            settings: components["schemas"]["AnnouncementSettings"];
+        };
+        AnnouncementRules: {
+            speaks_up: boolean;
+            /** @description the quiet control is on now */
+            quiet_active: boolean;
+            in_quiet_hours: boolean;
+            spoken_today: number;
+            daily_cap: number;
+        };
+        AnnouncementPosted: {
+            id: string;
+            /** @enum {string} */
+            target: "kitt" | "discord";
+            spoken: boolean;
+        };
+        /** @description With `greet: true` every field but `reason` is there. */
+        Greeting: {
+            greet: boolean;
+            reason?: string;
+            text?: string;
+            /** @enum {string} */
+            language?: "en" | "nl";
+            spoken?: boolean;
+            changed?: number;
+            kinds?: {
+                [key: string]: number;
+            };
+            briefing?: boolean;
+            away_minutes?: number | null;
+        };
+        /** @description `retry` and `revert_pr` give the task, `open_it` the brief. */
+        OfferTaken: {
+            task?: number;
+            url?: string;
+            /** @enum {string} */
+            action?: "open_it";
+            brief?: string;
+            approvals?: string;
+        };
+        UsageLimit: {
+            /** @enum {string} */
+            state: "reached" | "not_reached" | "unknown";
+            /** @description null while it is unknown */
+            reached: boolean | null;
+            known: boolean;
+            resets_at: string | null;
+            since: string | null;
+            source: string | null;
+        };
+        OwnDark: {
+            /** @enum {string} */
+            mode: "sunset" | "time";
+            /** @description HH:mm */
+            time: string;
+        };
+        OwnState: {
+            enabled: boolean;
+            switch: boolean;
+            presence_entities: string[];
+            dark: components["schemas"]["OwnDark"];
+            setup_done: boolean;
+            usage_limit: components["schemas"]["UsageLimit"];
+            may_start_tasks: boolean;
+        };
+        ActsOnItsOwn: {
+            enabled: boolean;
+        };
+        KittOwnSetup: {
+            presence_entities: string[];
+            after_dark: components["schemas"]["OwnDark"] | null;
+        };
+        HomeItem: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            kind: "light" | "switch" | "scene" | "automation" | "sensor";
+            area: string;
+            card: boolean;
+            state: string;
+            available: boolean;
+            /** @description light, switch and automation */
+            on?: boolean;
+            /** @description light */
+            supports_brightness?: boolean;
+            /** @description light */
+            supports_colour?: boolean;
+            /** @description light, 0 to 100 */
+            brightness?: number | null;
+            /** @description light */
+            rgb?: number[] | null;
+            /** @description sensor */
+            unit?: string;
+        };
+        HomeState: {
+            reachable: boolean;
+            lights_on: number;
+            unavailable: string[];
+            items: components["schemas"]["HomeItem"][];
+            home_control: boolean;
+            /** @description only while home control is off */
+            home_control_message?: string;
+        };
+        HomePick: {
+            id: string;
+            /** @description not for a missing item */
+            name?: string;
+            kind: string;
+            shown: boolean;
+            card: boolean;
+            missing?: boolean;
+        };
+        HomeItems: {
+            reachable: boolean;
+            areas: {
+                area: string;
+                items: components["schemas"]["HomePick"][];
+            }[];
+            /** @description picked items Home Assistant no longer knows */
+            missing: components["schemas"]["HomePick"][];
+            /** @description absent while Home Assistant is not reachable */
+            home_control?: boolean;
+            clients: {
+                [key: string]: {
+                    switch: boolean;
+                    home_control: boolean;
+                };
+            };
+        };
+        HomePicked: {
+            id: string;
+            shown: boolean;
+            card: boolean;
+        };
+        HomeDone: {
+            ok: boolean;
+            item: string;
+            action: string;
+        };
+        /** @description Read on every call (H-033). kitt hides its mic button while `enabled` is false. */
+        KittVoice: {
+            /** @description the kitt switch and kitt's voice switch are both on */
+            enabled: boolean;
+            /** @description the English voice id (Alan unless another was chosen) */
+            voice: string;
+            /** @description the voice id kitt uses per language, the same every time (H-035) */
+            voices: {
+                en: string;
+                nl: string;
+            };
+        };
+        VoiceTurnStarted: {
+            turn: number;
+        };
+        VoiceSpeech: {
+            speech: number;
+            /** @enum {string} */
+            language: "en" | "nl";
+            voice: string;
+            clips: {
+                index: number;
+                text: string;
+                url: string;
+                last: boolean;
+            }[];
+        };
+        /** @description One `voice` event on kitt's chat stream. The other fields depend on the stage (docs/voice.md). */
+        VoiceEvent: {
+            turn: number;
+            /** @enum {string} */
+            stage: "transcribing" | "not_understood" | "heard" | "thinking" | "working" | "confirming" | "answering" | "audio" | "speech_failed" | "cancelled" | "failed" | "done";
+            text?: string;
+            message?: string;
+            reason?: string;
+            outcome?: string;
+            brief?: string;
+            title?: string;
+            expires_in?: number;
+            index?: number;
+            url?: string;
+            last?: boolean;
+            /** @description the spoken answer to a typed question */
+            typed?: boolean;
         };
     };
     responses: {

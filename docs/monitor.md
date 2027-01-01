@@ -77,6 +77,7 @@ The LLM logs (`pg_dump: llm`, HL-18, `docs/router.md`) and the two games (HL-23)
 | --- | --- | --- |
 | `llm` (LLM router and helper) | `pg_dump: llm` | The box's own PostgreSQL |
 | `ashfall` (ashfall-world) | `pg_dump: ashfall` | The box's own PostgreSQL |
+| `sdlc_studio` (sdlc-studio) | `pg_dump: sdlc_studio` | The box's own PostgreSQL |
 | `pixelquest` (pixel-quest) | `docker_pg_dump: pixel-quest db pixelquest pixelquest` | The project's container, in the rootless Docker of `deploy` |
 
 A container that does not run is an error, not a missing database: its data exists and got no dump.
@@ -139,6 +140,11 @@ Flyway sees its own history table in the dump and does not run `V1` twice.
 Run `scripts/17-llm.sh` first: it makes the roles and the empty database. Then stop `llm-router` and `llm-helper`, and as
 `postgres`: `pg_restore --clean --if-exists --dbname llm "$D"` with the `.llm.dump` (its tables belong to `postgres`, so no
 `--no-owner` or `--role`). Start both services again.
+
+### Restore sdlc-studio
+
+Run `scripts/34-sdlc-studio.sh` (account, role and empty database), stop `homelab-app-sdlc-studio`, and as `postgres`:
+`pg_restore --clean --if-exists --no-owner --role sdlc_studio --dbname sdlc_studio "$D"`. Start the service again.
 
 ### Restore one of the games
 

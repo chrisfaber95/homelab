@@ -362,7 +362,7 @@ Tailscale address only, port 8109: **`http://homelab:8109`** (the server refuses
 
 Idea-to-scaffold generator and portfolio demo (`chrisfaber95/sdlc-studio`). `service` repo: the box runs `npm ci`
 and `npm run build` (backend and Vue frontend), then `homelab-app-sdlc-studio.service` (`deploy/sdlc-studio.service`,
-`DynamicUser`), which runs `node backend/dist/main.js`. One process serves the built UI and the API.
+account `sdlc-studio`), which runs `node backend/dist/main.js`. One process serves the built UI and the API.
 
 - **Address**: **`http://homelab:8111`**. The app listens on `127.0.0.1:8112` only; `tailscale serve`
   (`changes/0005-sdlc-studio-serve`) publishes it on the tailnet at 8111. Serve listens on the Tailscale addresses
@@ -375,8 +375,9 @@ and `npm run build` (backend and Vue frontend), then `homelab-app-sdlc-studio.se
   app to show it to visitors.
 - **Generation**: through the LLM router on `127.0.0.1:8018` (caller `sdlc-studio`; idea and requirements on tier
   `easy`, the rest on `hard`, i.e. Claude allowance). No API key.
-- **State**: SQLite in `/var/lib/sdlc-studio` (the `StateDirectory`, `DynamicUser` keeps it in
-  `/var/lib/private/sdlc-studio`), in `config/backup.list`.
+- **State**: the database `sdlc_studio` in the box's PostgreSQL (unix socket, no password), made by
+  `scripts/34-sdlc-studio.sh`; the app makes its own tables. In the nightly backup. The old SQLite file is imported once, at
+  the first start of a release that can do that, and kept in `/var/lib/homelab/sdlc-studio-sqlite` for 30 days after.
 - **`/new-project` from a terminal**: needs an owner token. Put `SDLC_OWNER_TOKEN=<random>` in `/etc/sdlc-studio/env`
   (root, 0600), restart `homelab-app-sdlc-studio`, and give the skill `SDLC_URL=http://127.0.0.1:8112` and the same
   token.

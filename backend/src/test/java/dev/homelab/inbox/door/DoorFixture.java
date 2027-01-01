@@ -304,10 +304,16 @@ final class DoorFixture {
 
     /** Kitt's door on this fixture's box, with its own chat actions or home service. */
     KittDoor kittWith(ChatActions chat, HomeService home) {
-        return new CheckedKittDoor(new KittIdentity(owner, peers), new KittAccess(store, clients),
-                new DoorTalk(chat, store, notes, background::add),
-                new DoorBox(tasks, briefs, jobs, new JobCards(tasks, jobs, clock, door.tz()), search, () -> checks,
-                        (key, start) -> logs.getOrDefault(key, new Chunk(List.of(), 0))), home, JSON);
+        return new CheckedKittDoor(new KittIdentity(owner, peers), new KittAccess(store, clients), talk(chat), box(), home, JSON);
+    }
+
+    DoorTalk talk(ChatActions chat) {
+        return new DoorTalk(chat, store, notes, background::add);
+    }
+
+    DoorBox box() {
+        return new DoorBox(tasks, briefs, jobs, new JobCards(tasks, jobs, clock, door.tz()), search, () -> checks,
+                (key, start) -> logs.getOrDefault(key, new Chunk(List.of(), 0)));
     }
 
     /** Empty tables, default clients, every switch on, one draft brief: the start state of each test. */

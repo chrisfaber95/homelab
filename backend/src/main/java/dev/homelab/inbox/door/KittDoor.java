@@ -193,6 +193,10 @@ public class KittDoor {
         return work.working();
     }
 
+    Map<String, Object> idea() {
+        return ideas.state();
+    }
+
     Result mergeDecide(long id, boolean confirm) {
         return work.decide(id, confirm);
     }
@@ -276,6 +280,12 @@ public class KittDoor {
 
     public void attachIdeaControl(IdeaControl c) {
         ideas.attach(c);
+        c.onChange(() -> {
+            KittStreams k = streams;
+            if (k != null) {
+                k.ideaChanged();  // pushed on kitt's chat stream; no client polls GET /api/idea
+            }
+        });
     }
 
     public void attachStock(Stock s) {

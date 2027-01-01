@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.homelab.inbox.announce.AnnounceSettings;
 import dev.homelab.inbox.announce.AnnounceStore;
 import dev.homelab.inbox.announce.Announcer;
+import dev.homelab.inbox.announce.SpeakSettings;
 import dev.homelab.inbox.door.KittStreams.Prepared;
 import dev.homelab.inbox.door.Ports.Brief;
 import dev.homelab.inbox.events.BoxEvents;
@@ -36,8 +37,9 @@ class TabStatusTest {
         f.store.changes(bus);
         events = new BoxEvents(f.db, f.clock, bus);
         AnnounceStore store = new AnnounceStore(f.db);
-        Announcer announcer = new Announcer(events, store, new AnnounceSettings(f.store, store, f.clock, ZoneId.of("UTC")),
-                new VoiceSettings(f.store), f.store, f.clock, "https://kitt.example", 120);
+        SpeakSettings speak = new SpeakSettings(new AnnounceSettings(f.store, store, f.clock, ZoneId.of("UTC")),
+                new VoiceSettings(f.store));
+        Announcer announcer = new Announcer(events, store, speak, f.store, f.clock, "https://kitt.example", 120);
         streams = new KittStreams(bus, f.kitt, f.store, new KittStreamsTest.FakeFeed(), DoorFixture.JSON, 0);
         streams.attachAnnouncer(announcer);
     }

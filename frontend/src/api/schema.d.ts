@@ -61,8 +61,8 @@ export interface paths {
          * @description The data of `GET /jobs` (`pages.jobs_page`): the Claude-run counter of today, the open drafts (newest 10), the
          *     catalogue of `agents/`, all jobs (sorted by name) and the 20 latest runs. Texts are the Dutch ones the page
          *     shows (`next`, `last`, `status_label`, times in `timezone`). A broken job or catalogue file has only `name` and
-         *     `error`; it never hides the others. `refresh` is true while a draft is still being drafted (the page reloads
-         *     itself every 20 seconds then). The query string is ignored. Not `/api/jobs`: that is kitt's door.
+         *     `error`; it never hides the others. `refresh` is true while a draft is still being drafted. The same body is
+         *     pushed on `GET /api/stream/jobs`. The query string is ignored. Not `/api/jobs`: that is kitt's door.
          */
         get: {
             parameters: {
@@ -102,8 +102,8 @@ export interface paths {
         /**
          * What the job page (/job/<name>) renders, as JSON
          * @description Added for the page port (H-022 F7). The job with its parsed facts (`facts` is null when the file is broken and
-         *     `error` says why), its file, and its 30 latest runs. `refresh` is true while a run is queued or running (the
-         *     page reloads itself every 20 seconds). The forms post to `/job/{name}/{action}`. Unknown job: 404.
+         *     `error` says why), its file, and its 30 latest runs. `refresh` is true while a run is queued or running. The
+         *     same body is pushed on `GET /api/stream/job/{name}`. The forms post to `/job/{name}/{action}`. Unknown job: 404.
          */
         get: {
             parameters: {
@@ -147,7 +147,8 @@ export interface paths {
         /**
          * What the draft page (/draft/<id>) renders, as JSON
          * @description A job draft. Only a `ready` draft has `facts` (the parsed file) or `text_error` (why the file is not valid yet).
-         *     `refresh` is true while the draft is `drafting`. Unknown draft: 404.
+         *     `refresh` is true while the draft is `drafting`. The same body is pushed on `GET /api/stream/draft/{id}`. Unknown
+         *     draft: 404.
          */
         get: {
             parameters: {
@@ -191,7 +192,8 @@ export interface paths {
         /**
          * What the run page (/run/<id>) renders, as JSON
          * @description One run of a job: the fields of a list row plus the result `text`, the `note`, whether it can be cancelled on
-         *     the page (`cancellable`: a running run) and `log_key` for `GET /api/log/<key>` (a local run only). Unknown run: 404.
+         *     the page (`cancellable`: a running run) and `log_key` for `GET /api/log/<key>` (a local run only). The
+         *     same body is pushed on `GET /api/stream/run/{id}`. Unknown run: 404.
          */
         get: {
             parameters: {
@@ -235,7 +237,7 @@ export interface paths {
         /**
          * What the Research page (/research) renders, as JSON
          * @description The Claude-run counter, the modes of the form and the 30 latest research questions (newest first). `refresh`
-         *     is true while one is queued or running. Asking goes through `POST /research/ask`. Not `/api/jobs`: that is kitt's door.
+         *     is true while one is queued or running. The same body is pushed on `GET /api/stream/research`. Asking goes through `POST /research/ask`. Not `/api/jobs`: that is kitt's door.
          */
         get: {
             parameters: {
@@ -648,7 +650,7 @@ export interface paths {
          *     repo), the builds so far (newest first) and the number of briefs per status. A brief with a live build has
          *     `build` set and no `actions`; otherwise `actions` lists the buttons (`build`, `build-without-me`, and `park`
          *     on a draft; they POST to `/briefs/<id>/build` and `/briefs/<id>/park`). When the product repo can't be read
-         *     the lists are empty and `error` says why. `refresh` is true while a build is active (the page reloads itself). `timezone` is the zone of the times of the builds.
+         *     the lists are empty and `error` says why. `refresh` is true while a build is active. The same body is pushed on `GET /api/stream/briefs`. `timezone` is the zone of the times of the builds.
          */
         get: {
             parameters: {
@@ -984,6 +986,153 @@ export interface paths {
          * @description Server-sent events for the Briefs page. Access as the page. One `state` event with the body of `GET /api/briefs` at
          *     once on connect, and another whenever a brief changes status through the inbox, or a task (a build and its tasks)
          *     changes, and the data differs from the last event. After a reconnect the first event is the current state.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                403: components["responses"]["ApiForbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/job/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of one job (its facts, file and runs)
+         * @description Server-sent events for that page. Access as the page. One `state` event with the body of `GET /api/job/{name}` at once on
+         *     connect, and another whenever it changes. After a reconnect the first event is the current state.
+         *     `gone` (`{}`) when it no longer exists: the server then closes the stream and the client must not reconnect.
+         *     Unknown: 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: components["parameters"]["JobName"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                403: components["responses"]["ApiForbidden"];
+                404: components["responses"]["ApiNotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/draft/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of one job draft
+         * @description Server-sent events for that page. Access as the page. One `state` event with the body of `GET /api/draft/{id}` at once on
+         *     connect, and another whenever it changes. After a reconnect the first event is the current state.
+         *     `gone` (`{}`) when it no longer exists: the server then closes the stream and the client must not reconnect.
+         *     Unknown: 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["NumericId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                403: components["responses"]["ApiForbidden"];
+                404: components["responses"]["ApiNotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/run/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of one job run (its log is /api/stream/log/r<id>)
+         * @description Server-sent events for that page. Access as the page. One `state` event with the body of `GET /api/run/{id}` at once on
+         *     connect, and another whenever it changes. After a reconnect the first event is the current state.
+         *     `gone` (`{}`) when it no longer exists: the server then closes the stream and the client must not reconnect.
+         *     Unknown: 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["NumericId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["SseStream"];
+                403: components["responses"]["ApiForbidden"];
+                404: components["responses"]["ApiNotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push stream of the Research page
+         * @description Server-sent events for that page. Access as the page. One `state` event with the body of `GET /api/research` at once on
+         *     connect, and another whenever it changes. After a reconnect the first event is the current state.
          */
         get: {
             parameters: {
@@ -1521,7 +1670,7 @@ export interface paths {
          * @description Added for the page port (H-022 F10). Matched on `url.path`. `repos` fills the new-task form (`auto` is the extra
          *     option "auto (homelab beslist)"); `queue` holds queued, running and waiting tasks, oldest first; `history` the
          *     rest of the 200 newest, newest first. Times are the stored ISO 8601 UTC strings. `refresh` is true while the
-         *     queue is not empty (the HTML page reloads itself then).
+         *     queue is not empty. The same body is pushed on `GET /api/stream/tasks`.
          */
         get: {
             parameters: {
@@ -4431,7 +4580,7 @@ export interface components {
                 accept: boolean;
                 attended: boolean;
             };
-            /** @description true while queued (the HTML page reloads itself) */
+            /** @description true while queued */
             refresh: boolean;
             log: components["schemas"]["LogChunk"];
         };

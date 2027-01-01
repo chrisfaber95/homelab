@@ -147,4 +147,19 @@ class ForgeOnThePageTest {
         assertThat(part.path("next").asInt()).isEqualTo(2);
         assertThat(part.path("done").asBoolean()).isFalse();
     }
+
+    @Test
+    void forgesLogEndsAlsoWhenTheStopComesAfterTheLastLine() throws Exception {
+        try (Stream page = new Stream("/api/stream/overview")) {
+            page.next("state", "\"forge\":{");
+            FORGE.push(FakeForge.lines(0, "started") + FakeForge.event("change", "{\"status\":\"running\"}"));
+            page.next("state", "\"running\":true");
+        }
+        try (Stream log = new Stream("/api/stream/log/f1")) {
+            FORGE.push(FakeForge.lines(1, "the last line"));
+            log.next("lines", "the last line");
+            FORGE.push(FakeForge.event("change", "{\"status\":\"stopped\"}"));
+            log.next("done", "\"next\":2");
+        }
+    }
 }

@@ -4,10 +4,12 @@ import dev.homelab.inbox.push.ChangeBus;
 import dev.homelab.inbox.push.ChangeBus.Kind;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -23,10 +25,11 @@ public class ForgeFeed implements AutoCloseable {
     /** The key of forge's log on the bus. */
     public static final String LOG_KEY = "f1";
 
-    /** How long it waits before it tries again. */
-    record Delays(Duration first, Duration most, Duration poll) {
+    /** How long it waits before it tries again, and for forge's last log line after a stop. */
+    record Delays(Duration first, Duration most, Duration poll, Duration lastLine) {
         /** An older forge can't push, so it is asked; the stream is tried first each time. */
-        static final Delays NORMAL = new Delays(Duration.ofSeconds(1), Duration.ofSeconds(30), Duration.ofSeconds(10));
+        static final Delays NORMAL = new Delays(
+                Duration.ofSeconds(1), Duration.ofSeconds(30), Duration.ofSeconds(10), Duration.ofSeconds(1));
 
         Duration after(int failures) {
             Duration wait = first.multipliedBy(1L << Math.min(failures, 10));
@@ -46,6 +49,7 @@ public class ForgeFeed implements AutoCloseable {
     private Thread thread;
     private boolean again;
     private int failures;
+    private List<Object> lastWord;
     private volatile boolean closed;
     private volatile Map<String, Object> state;
 
@@ -148,8 +152,20 @@ public class ForgeFeed implements AutoCloseable {
 
     private void changed(Map<String, Object> now) {
         state = now;
-        answered.countDown();
         bus.publish(Kind.FORGE, "state");
+        answered.countDown();
+        List<Object> word = word(now);
+        if (lastWord != null && !lastWord.equals(word)) {
+            // An open log is done when forge stops, also when no line follows. A line that does follow goes first.
+            CompletableFuture.delayedExecutor(delays.lastLine().toMillis(), TimeUnit.MILLISECONDS)
+                    .execute(() -> bus.publish(Kind.LOG, LOG_KEY));
+        }
+        lastWord = word;
+    }
+
+    /** What forge says about running or stopped, in the field it uses for that. */
+    private static List<Object> word(Map<String, Object> state) {
+        return Arrays.asList(state.get("running"), state.get("status"), state.get("state"));
     }
 
     private void sleep(Duration wait) {

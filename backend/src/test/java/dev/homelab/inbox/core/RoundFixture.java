@@ -141,7 +141,7 @@ abstract class RoundFixture {
                 afterRounds.add(id + ":" + blocks);
             }
         };
-        flow = new RoundFlow(store, fx, memory, fx, fx, fx, catchUp, finisher, fx, fx, "http://homelab:8105");
+        flow = new RoundFlow(store, new RoundFlow.Outside(fx, fx, fx, fx, memory), catchUp, finisher, CoreFixture.telling(fx));
     }
 
     void running(long id, String... columns) throws Exception {

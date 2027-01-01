@@ -225,11 +225,10 @@ class CoreConfig {
     }
 
     @Bean
-    RoundFlow roundFlow(TaskStore store, Repos repos, MemorySteps memory, TaskCommands commands, WorkingCopies copies,
-                        Sessions sessions, CatchUp catchUp, RoundFinisher finisher, TaskLog log, Notifier notifier,
-                        Settings conf) {
-        return new RoundFlow(store, repos, memory, commands, copies, sessions, catchUp, finisher, log, notifier,
-                pageBase(conf));
+    RoundFlow roundFlow(TaskStore store, Repos repos, TaskCommands commands, WorkingCopies copies, Sessions sessions,
+                        MemorySteps memory, CatchUp catchUp, RoundFinisher finisher, Telling telling) {
+        return new RoundFlow(store, new RoundFlow.Outside(repos, commands, copies, sessions, memory), catchUp, finisher,
+                telling);
     }
 
     @Bean

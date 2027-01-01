@@ -149,9 +149,7 @@ class VoiceTurnTest {
         });
         chat = new ChatActions(f.tasks, f.taskActions, f.store, f.clients, f.notes, f.notified, f.briefs, f.jobs,
                 () -> Set.of("homelab"), f.db, f.clock, f.door, intent);
-        kitt = new CheckedKittDoor(chat, f.store, f.clients, f.notes, f.tasks, f.briefs, f.jobs, f.search, () -> f.checks,
-                (key, start) -> new Ports.Chunk(List.of(), 0), f.owner, f.peers, f.background::add, f.clock, f.door,
-                DoorFixture.JSON, null);
+        kitt = f.kittWith(chat, null);
         f.checks.put("disk", Map.of("status", "OK", "text", "40% used"));
         f.briefs.briefs.put("H-016", new Ports.Brief("H-016", "Chat", "draft"));
         settings = new VoiceSettings(f.store);

@@ -107,12 +107,24 @@ class DoorConfig {
     }
 
     @Bean
-    KittDoor kittDoor(ChatActions chat, ConversationStore conversation, Clients clients, ConversationNotes notes,
-                      TaskStore tasks, Briefs briefs, JobsPort jobs, Search search, Health health, Logs logs,
-                      OwnerCheck owner, Peers peers, ExecutorService coreExecutor, Clock clock, DoorSettings door,
-                      JsonMapper json, dev.homelab.inbox.home.HomeService home) {
-        return new KittDoor(chat, conversation, clients, notes, tasks, briefs, jobs, search, health, logs, owner, peers,
-                coreExecutor, clock, door, json, home);
+    DoorTalk doorTalk(ChatActions chat, ConversationStore conversation, ConversationNotes notes, ExecutorService coreExecutor) {
+        return new DoorTalk(chat, conversation, notes, coreExecutor);
+    }
+
+    @Bean
+    DoorBox doorBox(TaskStore tasks, Briefs briefs, JobsPort jobs, JobCards cards, Search search, Health health, Logs logs) {
+        return new DoorBox(tasks, briefs, jobs, cards, search, health, logs);
+    }
+
+    @Bean
+    JobCards jobCards(TaskStore tasks, JobsPort jobs, Clock clock, DoorSettings door) {
+        return new JobCards(tasks, jobs, clock, door.tz());
+    }
+
+    @Bean
+    KittDoor kittDoor(OwnerCheck owner, Peers peers, ConversationStore conversation, Clients clients, DoorTalk talk,
+                      DoorBox box, dev.homelab.inbox.home.HomeService home, JsonMapper json) {
+        return new KittDoor(new KittIdentity(owner, peers), new KittAccess(conversation, clients), talk, box, home, json);
     }
 
     @Bean(destroyMethod = "close")

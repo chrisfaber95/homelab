@@ -2,15 +2,9 @@ package dev.homelab.inbox.door;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.homelab.inbox.conversation.Clients;
-import dev.homelab.inbox.conversation.ConversationStore;
-import dev.homelab.inbox.core.Effects.ConversationNotes;
-import dev.homelab.inbox.core.TaskStore;
 import dev.homelab.inbox.home.HomeService;
-import java.time.Clock;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -19,12 +13,8 @@ class CheckedKittDoor extends KittDoor {
 
     private final JsonMapper json;
 
-    CheckedKittDoor(ChatActions chat, ConversationStore conversation, Clients clients, ConversationNotes notes,
-                    TaskStore tasks, Ports.Briefs briefs, Ports.JobsPort jobs, Ports.Search search, Ports.Health health,
-                    Ports.Logs logs, Ports.OwnerCheck owner, Ports.Peers peers, Executor background, Clock clock,
-                    DoorSettings settings, JsonMapper json, HomeService home) {
-        super(chat, conversation, clients, notes, tasks, briefs, jobs, search, health, logs, owner, peers, background, clock,
-                settings, json, home);
+    CheckedKittDoor(KittIdentity identity, KittAccess access, DoorTalk talk, DoorBox box, HomeService home, JsonMapper json) {
+        super(identity, access, talk, box, home, json);
         this.json = json;
     }
 

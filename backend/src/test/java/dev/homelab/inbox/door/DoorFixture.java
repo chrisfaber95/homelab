@@ -21,6 +21,7 @@ import dev.homelab.inbox.door.Ports.Peers;
 import dev.homelab.inbox.door.Ports.RunInfo;
 import dev.homelab.inbox.door.Ports.Search;
 import dev.homelab.inbox.door.Ports.Verdict;
+import dev.homelab.inbox.home.HomeService;
 import dev.homelab.inbox.read.Settings;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -297,10 +298,16 @@ final class DoorFixture {
                 tokens, ZoneId.of("UTC"));
         chat = new ChatActions(tasks, taskActions, store, clients, notes, notified, briefs, jobs,
                 () -> Set.of("homelab", "visualshopping", "pixel-quest"), db, clock, door, null);
-        kitt = new CheckedKittDoor(chat, store, clients, notes, tasks, briefs, jobs, search, () -> checks,
-                (key, start) -> logs.getOrDefault(key, new Chunk(List.of(), 0)), owner, peers, background::add, clock,
-                door, JSON, null);
+        kitt = kittWith(chat, null);
         chatDoor = new ChatDoor(chat, store, clients, door, JSON);
+    }
+
+    /** Kitt's door on this fixture's box, with its own chat actions or home service. */
+    KittDoor kittWith(ChatActions chat, HomeService home) {
+        return new CheckedKittDoor(new KittIdentity(owner, peers), new KittAccess(store, clients),
+                new DoorTalk(chat, store, notes, background::add),
+                new DoorBox(tasks, briefs, jobs, new JobCards(tasks, jobs, clock, door.tz()), search, () -> checks,
+                        (key, start) -> logs.getOrDefault(key, new Chunk(List.of(), 0))), home, JSON);
     }
 
     /** Empty tables, default clients, every switch on, one draft brief: the start state of each test. */

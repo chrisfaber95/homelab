@@ -11,4 +11,3 @@
 646 backend/src/test/java/dev/homelab/inbox/door/AnnouncerTest.java
 611 backend/src/test/java/dev/homelab/inbox/door/IdeaRunsTest.java
 685 backend/src/test/java/dev/homelab/inbox/door/VoiceTurnTest.java
-854 tests/test_inbox_contract.py

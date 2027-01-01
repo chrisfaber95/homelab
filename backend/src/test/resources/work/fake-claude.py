@@ -13,7 +13,7 @@ of a message holds directives separated by ';':
 Anything else is the text of the answer. Context (what Chris said) is kept per session in <state>/ctx-<session>.json, so
 a resumed session remembers; `recall` answers with the first thing it was told.
 """
-import json, os, queue, subprocess, sys, threading, time
+import json, os, queue, subprocess, sys, threading
 
 state, conv, mode, session, how = sys.argv[1:6]
 os.makedirs(state, exist_ok=True)

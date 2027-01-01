@@ -61,7 +61,7 @@ def mine(pid):
 
 def tree(root, procs):
     """Pids (with their start time) of root, its descendants and the group or session it leads, of this user."""
-    ppid, pgrp, sid = procs[root][0], procs[root][1], procs[root][2]
+    pgrp, sid = procs[root][1], procs[root][2]
     found = {root}
     changed = True
     while changed:

@@ -211,10 +211,10 @@ runs **from such a device** (the phone, or a laptop on the tailnet), not from th
    must print `403` (the box is not one of the owner's devices). `apply.sh` does this itself. `ss -ltnp | grep 8125` must show
    only `100.85.70.34:8125`.
 2. **Contract tests.** From an owner device with a clone of the repo:
-   `INBOX_CONTRACT_BASE_URL=<staging> python3 tests/test_inbox_contract.py`. Every case that arranges state inside the Python
-   process skips. The door cases (`ChatDoor`, `KittDoor`) are loopback-only by design and answer 403 on 8125; run those on the box
-   against the loopback port: `INBOX_CONTRACT_BASE_URL=http://127.0.0.1:8131 INBOX_CONTRACT_CHAT_TOKEN=<token of a client with read>
-   python3 -m unittest tests.test_inbox_contract.ChatDoor`. The POST cases write to staging's database only.
+   `INBOX_CONTRACT_BASE_URL=<staging> python3 tests/test_inbox_contract.py`. The cases only read.
+   The chat door (`ChatDoor`) is loopback-only by design and answers 403 on 8125; run those cases on the box against the
+   loopback port: `INBOX_CONTRACT_BASE_URL=http://127.0.0.1:8131 INBOX_CONTRACT_CHAT_TOKEN=<token of a client with read>
+   python3 -m unittest tests.test_inbox_contract.ChatDoor`.
 3. **`/api/tasks` against 8105.** From the same device, at a moment when no task changes:
    `curl -s http://homelab.tail4eb878.ts.net:8105/api/tasks | python3 -m json.tool --sort-keys > py.json`, the same for
    `<staging>/api/tasks` into `java.json`, then `diff py.json java.json`. The copy was taken when `apply.sh` ran: tasks

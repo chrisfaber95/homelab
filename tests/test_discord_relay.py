@@ -34,7 +34,7 @@ class FakeStream:
 
     @staticmethod
     def state(last):
-        return [f"event: state\n", f"data: {json.dumps({'last': last, 'delivering': True})}\n", "\n"]
+        return ["event: state\n", f"data: {json.dumps({'last': last, 'delivering': True})}\n", "\n"]
 
     @staticmethod
     def wire(e):

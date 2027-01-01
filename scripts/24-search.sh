@@ -8,16 +8,14 @@
 # Draai als: sudo bash /var/lib/homelab/repo/scripts/24-search.sh [--rebuild]
 # Also the query side: the API service `homelab-search-api` (port 8019, ufw: only tailscale0), the CLI (`homelab-search
 # query|ask`) and the MCP tool for Claude sessions (`homelab-search-mcp`, registered for the user claude).
-# The index is in the PostgreSQL database `search` (HL-19): the tables come from search/sql/. The first run moves the old
-# SQLite index over, vectors included, and keeps that file for 30 days.
-# homelab-rerun: root bin/homelab-search bin/homelab-search-mcp search python/homelab_shared/tailnet.py scripts/lib/shared-python.sh config/search.json systemd/homelab-search-sync.service systemd/homelab-search-sync.timer systemd/homelab-search-api.service scripts/lib/postgres.sh scripts/lib/old-files.sh
+# The index is in the PostgreSQL database `search` (HL-19): the tables come from search/sql/.
+# homelab-rerun: root bin/homelab-search bin/homelab-search-mcp search python/homelab_shared/tailnet.py scripts/lib/shared-python.sh config/search.json systemd/homelab-search-sync.service systemd/homelab-search-sync.timer systemd/homelab-search-api.service scripts/lib/postgres.sh
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
 DEST=/usr/local/lib/homelab
 SEARCH_USER=claude   # reads ~/.claude and ~/dev; must match User= in systemd/homelab-search-sync.service
 READERS=("$SEARCH_USER" inbox chris)  # who may ask questions: the API, the inbox's tasks, Chris in a terminal
-OLD_INDEX=/var/lib/homelab-search/index.db
 
 if [[ $EUID -ne 0 ]]; then
   echo "Draai met sudo." >&2
@@ -25,8 +23,6 @@ if [[ $EUID -ne 0 ]]; then
 fi
 # shellcheck source=lib/postgres.sh
 source "$REPO/scripts/lib/postgres.sh"
-# shellcheck source=lib/old-files.sh
-source "$REPO/scripts/lib/old-files.sh"
 
 echo "== Database search (PostgreSQL with pgvector, unix socket only)"
 pg_install
@@ -45,17 +41,13 @@ pg_check_socket_only
 pg_check_access search search_writer "$SEARCH_USER"
 pg_check_access search search_reader "$SEARCH_USER"
 chunks() { pg_sql search "SELECT count(*) FROM live.chunks"; }
-if [[ -s $OLD_INDEX && $(chunks) == 0 ]]; then
-  # From the repo and before the new programs are installed: until then the old ones answer from the old file.
-  as_account "$SEARCH_USER" python3 -B "$REPO/search/import_old_index.py" "$OLD_INDEX"
-  pg_sql search "ANALYZE"
-fi
 
 echo "== Programma's naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/search" "$DEST/config"
 # shellcheck source=lib/shared-python.sh
 source "$REPO/scripts/lib/shared-python.sh"
 install_shared_python "$REPO" "$DEST"
+rm -f "$DEST"/search/*.py  # no module stays behind that the repo no longer has
 for f in "$REPO"/search/*.py; do install -m 644 "$f" "$DEST/search/$(basename "$f")"; done
 install -m 755 "$REPO/bin/homelab-search" "$DEST/bin/homelab-search"
 install -m 755 "$REPO/bin/homelab-search-mcp" "$DEST/bin/homelab-search-mcp"
@@ -99,7 +91,6 @@ ufw status | grep -E "^$SEARCH_PORT/tcp on tailscale0 +ALLOW" >/dev/null
 for _ in $(seq 15); do curl -fsS "http://127.0.0.1:$SEARCH_PORT/health" >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS "http://127.0.0.1:$SEARCH_PORT/health"; echo
 curl -fsS "http://127.0.0.1:$SEARCH_PORT/v1/filters" >/dev/null
-if [[ -e $OLD_INDEX ]]; then keep_old_files search-sqlite /var/lib/homelab/search-sqlite "$SEARCH_USER" "$OLD_INDEX"; fi
 echo "== MCP tool for Claude sessions of $SEARCH_USER"
 CLAUDE_BIN=$(runuser -u "$SEARCH_USER" -- bash -lc 'command -v claude' || true)
 if [[ -n $CLAUDE_BIN ]]; then

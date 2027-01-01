@@ -8,7 +8,7 @@
 # The two services also use python/homelab_shared (settings, tailnet), installed next to llm/.
 # Draai als: sudo bash /home/claude/homelab/scripts/17-llm.sh
 # The logs of both are in the PostgreSQL database `llm` (HL-18): scripts/lib/llm-db.sh.
-# homelab-rerun: root bin/llm bin/llm-route llm python/homelab_shared/settings.py python/homelab_shared/tailnet.py config/llm.conf config/router.json scripts/lib/shared-python.sh scripts/lib/llm-db.sh scripts/lib/postgres.sh scripts/lib/old-files.sh
+# homelab-rerun: root bin/llm bin/llm-route llm python/homelab_shared/settings.py python/homelab_shared/tailnet.py config/llm.conf config/router.json scripts/lib/shared-python.sh scripts/lib/llm-db.sh scripts/lib/postgres.sh
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -22,8 +22,6 @@ fi
 source "$REPO/config/llm.conf"
 # shellcheck source=lib/postgres.sh
 source "$REPO/scripts/lib/postgres.sh"
-# shellcheck source=lib/old-files.sh
-source "$REPO/scripts/lib/old-files.sh"
 # shellcheck source=lib/llm-db.sh
 source "$REPO/scripts/lib/llm-db.sh"
 # shellcheck source=lib/shared-python.sh
@@ -128,9 +126,6 @@ WantedBy=multi-user.target
 UNIT
 
 systemctl daemon-reload
-echo "== Old SQLite logs"
-import_failed=
-llm_import_old_logs "$REPO" || import_failed=1  # the services start again either way; the script fails at the end
 systemctl enable ollama llm-router llm-helper
 systemctl restart ollama llm-router llm-helper
 
@@ -160,5 +155,4 @@ echo "Zeg dit is een test." | sudo -u "${SUDO_USER:-nobody}" -- llm --caller ins
 # Een easy-verzoek via de router (alleen het lokale model; claude wordt hier niet aangeroepen).
 echo "Zeg dit is een test." | sudo -u "${SUDO_USER:-nobody}" -- llm-route --url "http://127.0.0.1:$ROUTER_PORT" ask --caller install --tier easy --job summarize
 /usr/local/bin/ollama ps
-[[ -z $import_failed ]] || { echo "The old SQLite logs are not imported, see above; they are still in place." >&2; exit 1; }
 echo "Klaar: llm, llm-helper en llm-router draaien. In de PROCESSOR-kolom hierboven hoort 100% GPU te staan."

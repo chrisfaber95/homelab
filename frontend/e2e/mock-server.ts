@@ -43,7 +43,7 @@ export class MockServer {
   private readonly conns = new Set<Conn>();
   private port = 0;
   /** The `/api/live` body, and what a new overview stream starts with. */
-  live: { items: ReturnType<typeof liveItem>[]; queued: number; activity: string; usage_limit?: object } = { items: [liveItem(274, "Add a visual regression baseline")], queued: 1, activity: "Claude is working" };
+  live: { items: ReturnType<typeof liveItem>[]; queued: number; activity: string; usage_limit?: object; forge?: object | null } = { items: [liveItem(274, "Add a visual regression baseline")], queued: 1, activity: "Claude is working" };
   /** The Home card's state: what a new overview stream starts with, sent as the `home` event. */
   home: Record<string, unknown> = HOME_STATE;
   /** Log lines by key ("t270"), and the keys that are finished. */

@@ -24,7 +24,7 @@ public class ChangeBus {
         JOB,
         /** A brief changed status on main of the product repo; the key is the brief id. */
         BRIEF,
-        /** A line was appended to a task or run log; the key is the log key ({@code t12}, {@code r7}). */
+        /** A line was appended to a task or run log; the key is the log key ({@code t12}, {@code r7}, forge's {@code f1}). */
         LOG,
         /** A conversation entry was appended; the key is the entry id. */
         ENTRY,
@@ -33,7 +33,9 @@ public class ChangeBus {
         /** A box event was stored (H-035, {@code events.BoxEvents}); the key is the event id. */
         EVENT,
         /** What the box knows of Claude's usage limit changed (HL-7); the key is the new state. */
-        LIMIT
+        LIMIT,
+        /** Forge's state changed, or forge can or can't be reached any more ({@code forge.ForgeFeed}). */
+        FORGE
     }
 
     public record Change(Kind kind, String key) {}

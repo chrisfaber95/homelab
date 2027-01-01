@@ -1,5 +1,6 @@
 package dev.homelab.inbox.push;
 
+import dev.homelab.inbox.read.Forge;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigInteger;
 import java.util.Map;
@@ -20,7 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
  * owner check (tailnet owner only, {@code FrontDoorFilter}) is the same check the pages and their JSON have: a caller who may
  * not open a page may not open its stream.
  * <ul>
- *   <li>{@code /api/stream/log/{key}}: lines of the log of a task ({@code t12}) or a job run ({@code r7}).</li>
+ *   <li>{@code /api/stream/log/{key}}: lines of the log of a task ({@code t12}) or a job run ({@code r7}), or of forge ({@code f1}).</li>
  *   <li>{@code /api/stream/overview}, {@code /tasks}, {@code /jobs}, {@code /briefs}: the data of that page.</li>
  * </ul>
  * See {@code docs/dashboard.md} ("Push streams") and {@code backend/openapi.yaml}.
@@ -49,6 +50,9 @@ public class PushController {
 
     @GetMapping(value = "/api/stream/log/{key}", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter log(@PathVariable String key, HttpServletRequest request) {
+        if (key.equals(Forge.LIVE_KEY)) {
+            return streams.openLog('f', "1", resumeFrom(request));
+        }
         Matcher m = LOG_KEY.matcher(key);
         if (!m.matches()) {
             throw new Refused(404, "Not found.");

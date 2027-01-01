@@ -259,9 +259,9 @@ reviews and merges them, and moves on, inside hard limits. `service` repo: `home
   ufw's 8100-8199 rule on `tailscale0` covers it. Its page shows what it does, its ideas, repos used (of 3), the
   allowance share, the log, open PRs and merged features.
 - **While it works**: as long as forge runs it stands in **Nu bezig** on the homelab page, like an inbox task: the
-  project it is on, what its `claude -p` child is doing this second, and **Log tonen** for its log (the inbox passes
-  forge's `GET /api/log?from=<sequence>` through at `/api/log/f1`, and the answer is kept for a couple of seconds so
-  the poll does not ask forge over and over). The status sentence at the top says "Forge bouwt aan ...". Annuleren is
+  project it is on, what its `claude -p` child is doing this second, and **Log tonen** for its log (the inbox
+  follows forge's `GET /api/stream` over one connection and pushes the row, the card and the log on to the page;
+  `docs/dashboard.md`, "Push streams"). The status sentence at the top says "Forge bouwt aan ...". Annuleren is
   not there: forge is stopped with its own Stop.
 - **Out of tokens**: forge pauses until the window resets and then carries on with the same brief, so a build that
   ran into the limit is not lost and not marked failed. Its page and the pause reason name the time it goes on.
@@ -300,7 +300,8 @@ reviews and merges them, and moves on, inside hard limits. `service` repo: `home
 - **What the inbox expects of forge**: `python3 -m forge` from `src/`, `FORGE_BIND_HOST`, `FORGE_PORT` and
   `FORGE_STATE_DIR`, and the endpoints `GET /api/state` (`status` or `running`, plus `step`, `project`, `activity`,
   `started_at`, `paused`, `pause_reason`, `paused_until`, `fault`), `GET /api/log?from=<sequence>` (`lines`, `next`,
-  `running`), `POST /api/start` and `POST /api/stop`. If a name changes, change `ForgeController.java` with it;
+  `running`), `GET /api/stream` (events `state`, `change` and `log`; without it the inbox asks the two above every 10 s),
+  `POST /api/start` and `POST /api/stop`. If a name changes, change `ForgeController.java` with it;
   a missing field only empties its part of the row.
 - **After a rebuild**: run `scripts/18-projects.sh`; the account, config and unit come back, the code comes from the
   deploy, and a restore brings the state and logins back. Without a restore, do the logins again.

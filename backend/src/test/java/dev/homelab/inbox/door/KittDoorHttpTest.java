@@ -112,8 +112,8 @@ class KittDoorHttpTest {
         @Bean
         @Primary
         DoorSettings tokenSettings() {
-            return new DoorSettings(300, 10, "http://homelab:8105", "kitt-test", "http://127.0.0.1:8122", "", 8121,
-                    TOKENS, ZoneId.of("UTC"));
+            return new DoorSettings(300, 10, "http://homelab:8105", "kitt-test", TOKENS, ZoneId.of("UTC"),
+                    new DoorSettings.Gate("http://127.0.0.1:8122", "", 8121, "", ""));
         }
 
         /** The production peer check, on the real /proc/net and a passwd file the test writes. */

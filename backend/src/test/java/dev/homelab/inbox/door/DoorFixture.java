@@ -301,8 +301,8 @@ final class DoorFixture {
         taskActions = new TaskActions(tasks, CoreSettings.shadowDefaults(), new Cancellations(), shadow, shadow, shadow,
                 notes, shadow, Runnable::run, clock, "http://homelab:8105");
         briefs = new FakeBriefs(tasks);
-        door = new DoorSettings(300, 10, "http://homelab:8105", "homelab-app-kitt", "http://127.0.0.1:8122", "", 8121,
-                tokens, ZoneId.of("UTC"));
+        door = new DoorSettings(300, 10, "http://homelab:8105", "homelab-app-kitt", tokens, ZoneId.of("UTC"),
+                new DoorSettings.Gate("http://127.0.0.1:8122", "", 8121, "", ""));
         chat = chatWith(Set.of("homelab", "visualshopping", "pixel-quest"), null);
         kitt = kittWith(chat, null);
         chatDoor = new ChatDoor(chat, store, clients, door, JSON);

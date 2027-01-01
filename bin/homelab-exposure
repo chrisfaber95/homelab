@@ -134,26 +134,22 @@ else
 fi
 ports+=("$kitt_gate_port")
 svc_ports+=("$kitt_gate_port")
-# --- H-023 inbox backend (Spring Boot): loopback only. No ufw rule, no tailnet port: it binds 127.0.0.1 and the unit
-#     only writes the memory and jobs clones (ReadWritePaths). Since H-024 M5 it also pushes to GitHub, so outgoing traffic is not
-#     limited by the unit any more (inbound still is: it only listens on loopback). The old inbox forwards to it (B6). ---
+# --- H-023 inbox backend (Spring Boot): its main port on 127.0.0.1, and the same port for the page through the tailnet
+#     interface only. The ufw rule 8100:8199 on tailscale0 covers it, so its script opens no port. ---
 backend_unit="$REPO/systemd/homelab-inbox-backend.service"
-backend_port=$(sed -n 's/^BACKEND_PORT=//p' "$REPO/config/inbox.conf" | tr -d '"')
-if [[ -e $backend_unit ]]; then
-  if [[ $(sed -n 's/^Environment=BACKEND_HOST=//p' "$backend_unit") == 127.0.0.1 \
-        && $(sed -n 's/^Environment=BACKEND_PORT=//p' "$backend_unit") == "$backend_port" && $backend_port =~ ^81[0-9][0-9]$ ]] \
-     && [[ $(sed -n 's/^ReadWritePaths=//p' "$backend_unit") == "/var/lib/homelab-inbox/memory-repo /var/lib/homelab-inbox/jobs-repo /var/lib/homelab-inbox/home" ]] \
-     && ! grep -vE '^[[:space:]]*#' "$backend_unit" | grep -qE '0\.0\.0\.0|BACKEND_HOST=(::|\*)' \
-     && grep -qE '^server\.address=\$\{BACKEND_HOST:127\.0\.0\.1\}' "$REPO/backend/src/main/resources/application.properties"; then
-    report OK "exposure:backend:bind" "systemd/homelab-inbox-backend.service: listens on 127.0.0.1:$backend_port only (BACKEND_PORT in config/inbox.conf), writes only the memory and jobs clones and the home data"
-  else
-    report FAIL "exposure:backend:bind" "the backend unit must set BACKEND_HOST=127.0.0.1, the BACKEND_PORT of config/inbox.conf (8100-8199), ReadWritePaths=/var/lib/homelab-inbox/memory-repo /var/lib/homelab-inbox/jobs-repo /var/lib/homelab-inbox/home only; application.properties must default server.address to 127.0.0.1"
-  fi
-  if grep -vE '^[[:space:]]*#' "$REPO/scripts/27-backend.sh" | grep -q ufw; then
-    report FAIL "exposure:backend:no-ufw" "scripts/27-backend.sh touches ufw; the backend is loopback only and gets no rule"
-  else
-    report OK "exposure:backend:no-ufw" "scripts/27-backend.sh opens no port"
-  fi
+unit_env() { sed -n "s/^Environment=$1=//p" "$backend_unit"; }
+if [[ $(unit_env BACKEND_HOST) == 127.0.0.1 && $(unit_env INBOX_PUBLIC_INTERFACE) == tailscale0 \
+      && $(unit_env BACKEND_PORT) == "$inbox_port" && $(unit_env INBOX_PUBLIC_PORT) == "$inbox_port" && $inbox_port =~ ^81[0-9][0-9]$ ]] \
+   && ! grep -vE '^[[:space:]]*#' "$backend_unit" | grep -qE '0\.0\.0\.0|BACKEND_HOST=(::|\*)' \
+   && grep -qE '^server\.address=\$\{BACKEND_HOST:127\.0\.0\.1\}' "$REPO/backend/src/main/resources/application.properties"; then
+  report OK "exposure:backend:bind" "systemd/homelab-inbox-backend.service: 127.0.0.1:$inbox_port, and the page on tailscale0 only"
+else
+  report FAIL "exposure:backend:bind" "the backend unit must set BACKEND_HOST=127.0.0.1, INBOX_PUBLIC_INTERFACE=tailscale0, and BACKEND_PORT and INBOX_PUBLIC_PORT to the INBOX_PORT of config/inbox.conf (8100-8199); application.properties must default server.address to 127.0.0.1"
+fi
+if grep -vE '^[[:space:]]*#' "$REPO/scripts/27-backend.sh" | grep -q ufw; then
+  report FAIL "exposure:backend:no-ufw" "scripts/27-backend.sh touches ufw; the rule 8100:8199 on tailscale0 is enough"
+else
+  report OK "exposure:backend:no-ufw" "scripts/27-backend.sh opens no port"
 fi
 # --- H-033 voice service (speech-to-text and speech): loopback only, no ufw rule, no tailnet port, no writable path and no
 #     network beyond loopback for the unit (audio stays on the box and off the disk). Static: unit, config and script agree.
@@ -204,7 +200,7 @@ while read -r svc mode; do
   report FAIL "exposure:$svc:network" "network_mode $mode: host networking would bypass the per-port bind address"
 done < <(jq -r '.services | to_entries[] | select((.value.network_mode // "") == "host" or (.value.privileged // false)) | "\(.key) \(.value.network_mode // "privileged")"' <<<"$cfg")
 
-# ss shows a JVM socket on an IPv4 address as IPv4-mapped IPv6 ([::ffff:127.0.0.1]:8130); such a socket accepts only that
+# ss shows a JVM socket on an IPv4 address as IPv4-mapped IPv6 ([::ffff:127.0.0.1]:8105); such a socket accepts only that
 # IPv4 address, so read it as that address. A wildcard ([::], *, 0.0.0.0) is left as it is and still fails.
 listeners_of() { ss -Htln "sport = :$1" | awk '{print $4}' | sed -E 's/^\[::ffff:([0-9.]+)\]:/\1:/'; }
 
@@ -267,23 +263,16 @@ if (( live )) && [[ -e /etc/systemd/system/homelab-voice.service && $voice_port 
     report OK "exposure:live:$voice_port" "the voice service listens on 127.0.0.1:$voice_port only"
   fi
 fi
-# After the cut-over (changes/0011, its drop-in) the backend is the inbox: 127.0.0.1:8105 for the doors and the tailnet
-# address on 8105 for the page; 8121 (the kitt gate) is checked with the other ports. Before it: 127.0.0.1:BACKEND_PORT only.
-cutover_dropin=/etc/systemd/system/homelab-inbox-backend.service.d/10-cutover.conf
-live_backend_port=$backend_port; backend_allowed=("127.0.0.1:$backend_port")
-if [[ -f $cutover_dropin ]]; then
-  live_backend_port=$(sed -n 's/^Environment=BACKEND_PORT=//p' "$cutover_dropin")
-  backend_allowed=("127.0.0.1:$live_backend_port" "$TS_IP:$live_backend_port")
-fi
-if (( live )) && [[ $live_backend_port =~ ^[0-9]+$ ]]; then
-  backend=$(listeners_of "$live_backend_port")
-  allowed=$(printf '%s\n' "${backend_allowed[@]}")
+# The inbox: 127.0.0.1 for the doors and the tailnet address for the page; the kitt gate is checked with the other ports.
+if (( live )) && [[ $inbox_port =~ ^[0-9]+$ ]]; then
+  backend=$(listeners_of "$inbox_port")
+  allowed=$(printf '%s\n' "127.0.0.1:$inbox_port" "$TS_IP:$inbox_port")
   if [[ -z $backend ]]; then
-    report FAIL "exposure:live:$live_backend_port" "nothing listens on $live_backend_port (is homelab-inbox-backend running?)"
+    report FAIL "exposure:live:$inbox_port" "nothing listens on $inbox_port (is homelab-inbox-backend running?)"
   elif [[ $(grep -v -x -F "$allowed" <<<"$backend" || true) ]]; then
-    report FAIL "exposure:live:$live_backend_port" "the inbox backend listens on $(paste -sd' ' <<<"$backend"), expected only $(paste -sd' ' <<<"$allowed")"
+    report FAIL "exposure:live:$inbox_port" "the inbox backend listens on $(paste -sd' ' <<<"$backend"), expected only $(paste -sd' ' <<<"$allowed")"
   else
-    report OK "exposure:live:$live_backend_port" "the inbox backend listens on $(paste -sd' ' <<<"$backend") only"
+    report OK "exposure:live:$inbox_port" "the inbox backend listens on $(paste -sd' ' <<<"$backend") only"
   fi
 fi
 

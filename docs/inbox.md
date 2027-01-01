@@ -297,6 +297,8 @@ memory, search, forge, SSH); a small test task runs through to a PR; a Discord m
 
 ### Rollback (Q9)
 
+History: since January 2027 the live settings are in the unit itself, and there is nothing left to roll back to.
+
 Revert the PR, then enable the old unit. In this order, so the files still exist:
 
 1. On the box, as root, from root's clone while the cut-over is still on `main`:

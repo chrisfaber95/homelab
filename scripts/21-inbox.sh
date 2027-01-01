@@ -336,7 +336,7 @@ chmod 600 /etc/homelab/inbox-ntfy-token
 
 echo "== The inbox is the Java backend (H-028 X2)"
 # The old Python unit is gone from the repo. Where an earlier run installed it, stop and remove it; the Java backend
-# (scripts/27-backend.sh, changes/0011-inbox-java-cutover) owns the inbox port.
+# (scripts/27-backend.sh) owns the inbox port.
 if [[ -e /etc/systemd/system/homelab-inbox.service ]]; then
   systemctl disable --now homelab-inbox >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/homelab-inbox.service
@@ -346,8 +346,12 @@ fi
 [[ -n ${HOMELAB_RERUN:-} ]] || systemctl restart homelab-admin
 
 echo "== Controle"
-code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$INBOX_PORT/api/backend/health")
-[[ $code == 200 ]] || { echo "The Java inbox answers on $INBOX_PORT with $code (expected 200); run scripts/27-backend.sh." >&2; exit 1; }
+if [[ -e /etc/systemd/system/homelab-inbox-backend.service ]]; then
+  code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$INBOX_PORT/api/backend/health" || true)
+  [[ $code == 200 ]] || { echo "The Java inbox answers on $INBOX_PORT with $code (expected 200); run scripts/27-backend.sh." >&2; exit 1; }
+else
+  echo "New box: the inbox itself is not installed yet. Next: scripts/28-inbox-db.sh, scripts/32-kitt-cert.sh, scripts/27-backend.sh."
+fi
 # inbox kan niet bij GitHub-gegevens of bij claude.
 for f in /etc/homelab/inbox-github-token /home/claude/.config/gh/hosts.yml /home/claude/dev; do
   if sudo -u inbox test -r "$f"; then echo "inbox kan $f lezen." >&2; exit 1; fi

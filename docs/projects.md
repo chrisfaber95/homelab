@@ -384,8 +384,7 @@ account `sdlc-studio`), which runs `node backend/dist/main.js`. One process serv
 - **Generation**: through the LLM router on `127.0.0.1:8018` (caller `sdlc-studio`; idea and requirements on tier
   `easy`, the rest on `hard`, i.e. Claude allowance). No API key.
 - **State**: the database `sdlc_studio` in the box's PostgreSQL (unix socket, no password), made by
-  `scripts/34-sdlc-studio.sh`; the app makes its own tables. In the nightly backup. The old SQLite file is imported once, at
-  the first start of a release that can do that, and kept in `/var/lib/homelab/sdlc-studio-sqlite` for 30 days after.
+  `scripts/34-sdlc-studio.sh`; the app makes its own tables. In the nightly backup.
 - **`/new-project` from a terminal**: needs an owner token. Put `SDLC_OWNER_TOKEN=<random>` in `/etc/sdlc-studio/env`
   (root, 0600), restart `homelab-app-sdlc-studio`, and give the skill `SDLC_URL=http://127.0.0.1:8112` and the same
   token.

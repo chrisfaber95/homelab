@@ -3492,27 +3492,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json; charset=utf-8": {
-                            enabled: boolean;
-                            /** @description open event streams of kitt */
-                            streams?: number;
-                            conversation?: components["schemas"]["KittConversationInfo"];
-                            voice?: components["schemas"]["KittVoice"];
-                            permissions: {
-                                /** @description read, write, ask */
-                                chat: boolean;
-                                /** @description read, run_job */
-                                jobs: boolean;
-                                /** @description approve */
-                                approvals: boolean;
-                                /** @description read */
-                                usage: boolean;
-                                /** @description read */
-                                logs: boolean;
-                                /** @description read, control_sessions */
-                                sessions: boolean;
-                            };
-                        };
+                        "application/json; charset=utf-8": components["schemas"]["KittClientState"];
                     };
                 };
                 403: components["responses"]["KittRefused"];
@@ -3812,14 +3792,7 @@ export interface paths {
                     };
                     content: {
                         "application/json; charset=utf-8": {
-                            items: {
-                                /** @description a brief id, or `question:<task id>` */
-                                id: string;
-                                /** @enum {string} */
-                                kind: "brief" | "question";
-                                title: string;
-                                at: string;
-                            }[];
+                            items: components["schemas"]["KittApproval"][];
                         };
                     };
                 };
@@ -6777,7 +6750,10 @@ export interface paths {
         };
         /**
          * Announcements, pushed (H-035)
-         * @description Needs `read`. `snapshot` is an `Announcements`, `update` one `Announcement` with its id as the event id.
+         * @description Needs `read`. `snapshot` is an `Announcements` and a `KittTabStatus` in one object. `update` is one `Announcement`
+         *     with its id as the event id, or, without an event id, a `KittTabStatus` with the one field that changed: kitt's switch,
+         *     its permissions and the approval bell need no timer (R14). When kitt is switched off it gets that `update` and the
+         *     stream ends; until kitt is on again a new one is refused with 403.
          *     `spoken` is true on one stream only. An open stream is also what tells the box that kitt is open. The first
          *     event is `snapshot` with the full state, also after a reconnect; then `update` events with one item each.
          *     `error` carries `{"error"}` and ends the stream. A comment line comes at least every 20 s.
@@ -7741,6 +7717,44 @@ export interface components {
             language: "auto" | "en" | "nl";
             spoken_today: number;
             cap: number;
+        };
+        KittClientState: {
+            enabled: boolean;
+            /** @description open event streams of kitt */
+            streams?: number;
+            conversation?: components["schemas"]["KittConversationInfo"];
+            voice?: components["schemas"]["KittVoice"];
+            permissions: {
+                /** @description read, write, ask */
+                chat: boolean;
+                /** @description read, run_job */
+                jobs: boolean;
+                /** @description approve */
+                approvals: boolean;
+                /** @description read */
+                usage: boolean;
+                /** @description read */
+                logs: boolean;
+                /** @description read, control_sessions */
+                sessions: boolean;
+            };
+        };
+        KittApproval: {
+            /** @description a brief id, or `question:<task id>` */
+            id: string;
+            /** @enum {string} */
+            kind: "brief" | "question";
+            title: string;
+            at: string;
+        };
+        /**
+         * @description What every tab of kitt shows whatever its screen (R14), on the announcement stream: both fields in the `snapshot`, one of
+         *     them in an `update`. A field the box could not read is left out.
+         */
+        KittTabStatus: {
+            client?: components["schemas"]["KittClientState"];
+            /** @description the items of `GET /api/approvals` */
+            approvals?: components["schemas"]["KittApproval"][];
         };
         Announcements: {
             announcements: components["schemas"]["Announcement"][];

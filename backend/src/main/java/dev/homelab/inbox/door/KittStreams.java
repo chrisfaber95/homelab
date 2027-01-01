@@ -1,6 +1,12 @@
 package dev.homelab.inbox.door;
 
 import dev.homelab.inbox.conversation.ConversationStore;
+import dev.homelab.inbox.door.StreamSubs.AnnounceSub;
+import dev.homelab.inbox.door.StreamSubs.ChatSub;
+import dev.homelab.inbox.door.StreamSubs.HomeSub;
+import dev.homelab.inbox.door.StreamSubs.ListSub;
+import dev.homelab.inbox.door.StreamSubs.LogSub;
+import dev.homelab.inbox.door.StreamSubs.Sub;
 import dev.homelab.inbox.home.HomeFeed;
 import dev.homelab.inbox.push.ChangeBus;
 import dev.homelab.inbox.push.ChangeBus.Kind;
@@ -17,7 +23,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,68 +67,6 @@ public class KittStreams {
     private static final int MAX_HEARTBEAT_SECONDS = 20;
     private static final Logger LOG = LoggerFactory.getLogger(KittStreams.class);
 
-    private abstract static class Sub {
-        final String kind;
-        final Out out;
-        final AtomicBoolean closed = new AtomicBoolean();
-        /** Set once the snapshot was sent: an update before it is skipped, the snapshot already holds it. */
-        volatile boolean ready;
-
-        Sub(String kind, Out out) {
-            this.kind = kind;
-            this.out = out;
-        }
-    }
-
-    private static final class HomeSub extends Sub {
-        volatile Runnable leave;
-        Map<String, String> items;
-        String header;
-
-        HomeSub(Out out) {
-            super("home", out);
-        }
-    }
-
-    private static final class ChatSub extends Sub {
-        long next;
-        /** The kitt tab that opened it ({@code ?tab=}, H-037): typed answers are spoken in that tab only. */
-        String tab;
-        /** The run state last sent as {@code working} (H-041), as JSON: an update goes out only when it changed. */
-        String working;
-
-        ChatSub(Out out) {
-            super("chat", out);
-        }
-    }
-
-    /** The announcement stream (H-035): its open count is kitt's presence for the announcer. */
-    private static final class AnnounceSub extends Sub {
-        String token;
-
-        AnnounceSub(Out out) {
-            super("announce", out);
-        }
-    }
-
-    /** The sessions and jobs streams (H-040): what each sub last saw, by item id, as JSON; the next state is diffed against it. */
-    private static final class ListSub extends Sub {
-        Map<String, String> seen = new LinkedHashMap<>();
-
-        ListSub(String kind, Out out) {
-            super(kind, out);
-        }
-    }
-
-    private static final class LogSub extends Sub {
-        String key;
-        int next;
-
-        LogSub(Out out) {
-            super("logs", out);
-        }
-    }
-
     private final KittDoor door;
     private final ConversationStore conversation;
     private final HomeFeed home;
@@ -143,6 +86,7 @@ public class KittStreams {
     private final ScheduledExecutorService sessionsTick;
     static final int SESSIONS_EVERY_MS = 1000;
     private volatile dev.homelab.inbox.announce.Announcer announcer;
+    private final TabStatus tabStatus;
 
     /** @param heartbeatSeconds how often a comment line goes down every stream (cut to 20); 0 for none (tests) */
     public KittStreams(ChangeBus bus, KittDoor door, ConversationStore conversation, HomeFeed home, JsonMapper json,
@@ -152,7 +96,11 @@ public class KittStreams {
         this.home = home;
         this.json = json;
         door.attach(this);
+        tabStatus = new TabStatus(door, json, change -> sender.execute(() -> tellTabs(change)));
         bus.listen(c -> {
+            if (TabStatus.KINDS.contains(c.kind()) && subs.stream().anyMatch(AnnounceSub.class::isInstance)) {
+                tabStatus.changed();
+            }
             if (c.kind() == Kind.ENTRY) {
                 for (Sub s : subs) {
                     if (s instanceof ChatSub chat) {
@@ -203,6 +151,18 @@ public class KittStreams {
                 }
             }
         }));
+    }
+
+    /** kitt's switch or the approval bell changed (R14). Switched off, the stream ends: no tab of kitt counts as open then. */
+    private void tellTabs(Map<String, Object> change) {
+        for (Sub s : subs) {
+            if (s instanceof AnnounceSub && s.ready) {
+                event(s, "update", null, change);
+                if (door.need("read") != null) {
+                    close(s);
+                }
+            }
+        }
     }
 
     /** How many kitt streams are open now. */
@@ -294,7 +254,10 @@ public class KittStreams {
         sender.execute(() -> write(sub, "retry: " + RETRY_MS + "\n\n"));
         if (sub instanceof AnnounceSub a) {
             a.token = announcer.streamOpened();  // before the snapshot: an announcement in between is sent again, not lost
-            sender.execute(() -> snapshot(sub));
+            tabStatus.read(status -> {
+                a.status = status;
+                sender.execute(() -> snapshot(sub));
+            });
         } else if (sub instanceof HomeSub h) {
             // registered before the first state is read: a change in between is sent again, not lost
             Runnable leave = home.listen("kitt", r -> sender.execute(() -> homeState(h, r)));
@@ -373,8 +336,10 @@ public class KittStreams {
                 if (r.get("cursor") instanceof Number n) {
                     chat.next = n.longValue();
                 }
-            } else if (s instanceof AnnounceSub) {
-                event(s, "snapshot", null, announcer.snapshot());
+            } else if (s instanceof AnnounceSub a) {
+                Map<String, Object> body = announcer.snapshot();
+                body.putAll(a.status);
+                event(a, "snapshot", null, body);
             } else if (s instanceof ListSub list) {
                 listState(list, true);
             } else if (s instanceof LogSub log) {
@@ -609,6 +574,7 @@ public class KittStreams {
 
     /** Waits until everything queued so far has been sent (for tests). */
     public void drain() {
+        tabStatus.drain();
         try {
             sender.submit(() -> { }).get(10, TimeUnit.SECONDS);
         } catch (InterruptedException | ExecutionException | TimeoutException e) {
@@ -621,6 +587,7 @@ public class KittStreams {
             heartbeat.shutdownNow();
         }
         sessionsTick.shutdownNow();
+        tabStatus.close();
         sender.shutdownNow();
         new ArrayList<>(subs).forEach(this::close);
     }

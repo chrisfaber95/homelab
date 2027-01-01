@@ -203,6 +203,13 @@ Contract kitt relies on:
   {state, busy, paused, resets_at}` in its `snapshot` and an `update {working}` whenever it changes (`docs/kitt-work.md`). If something changes that is not one item (Home
   Assistant unreachable or back, kitt's home switch, an item ticked or unticked) Home's stream sends a new `snapshot`
   instead: a client replaces everything it has when it gets one.
+- The announcement stream (`/api/announcements/stream`, `docs/announcer.md`), which every tab of kitt holds open, also carries
+  what each tab shows whatever its screen (R14, `TabStatus`): `client` (the answer of `GET /api/clients/kitt`) and `approvals` (the
+  items of `GET /api/approvals`), both in the `snapshot` and one of them in an `update` when it differs. They are read again when
+  a switch, a task or a brief's status changes and when the box sees a new draft brief. What has no such event (an edit of
+  `config/clients.json`, a brief whose status is changed in the product repo by hand) shows with the next of these or after a
+  reconnect; `streams`, `conversation` and `voice` in `client` are as of that moment. When kitt is switched off the tab gets
+  `client` with `enabled: false` and the stream ends.
 - A comment line (`: keep-alive`) is sent every 10 seconds (`push.keep-alive-seconds`, never more than 20), so a stream
   stays open for at least 10 minutes without updates. The first frame is `retry: 3000`, so browsers reconnect after 3 s.
 - Updates reach the stream within 2 seconds of the change on the box: Home Assistant's own change feed

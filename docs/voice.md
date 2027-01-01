@@ -309,7 +309,7 @@ A stream that is still sending its snapshot misses an event; the turn's outcome 
 briefs, status, unclear clips) and the approval dialogs (switch off, yes, other answers, no answer in 30 s, answer too late,
 "without me", unknown brief, switch turned off in between), each with what it must lead to. `say` is the transcript the
 recogniser returned for the recorded phrase (the clip's audio is not stored: audio is never kept); `model` is what the local
-model answered. `VoiceTurnTest` runs them through the real turn (fakes only for the voice service, local model, Home Assistant,
+model answered. `VoiceTurnTest` and `VoiceApprovalTest` run them through the real turn (fakes only for the voice service, local model, Home Assistant,
 Claude, search and ntfy). Add a phrase there when a case is found.
 
 ## On the homelab page: the Kitt voice section (H-033)

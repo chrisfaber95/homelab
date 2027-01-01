@@ -2,7 +2,7 @@
 
 Turns box events (`docs/events.md`) into announcements and delivers them to kitt or Discord. Code:
 `backend/src/main/java/dev/homelab/inbox/announce/` (`Announcer`, `AnnounceTexts`, `AnnounceSettings`, `AnnounceStore`,
-`Presence`, `Briefings`, `MorningBriefing`, `Persona`), the routes in `door/KittDoor.java` and the stream in `door/KittStreams.java`. Test: `AnnouncerTest`
+`Presence`, `Briefings`, `MorningBriefing`, `Persona`), the routes in `door/KittDoor.java` and the stream in `door/KittStreams.java`. Tests: `AnnouncerTest`, `AnnouncerRoutesTest`
 (drives every part with the fake event feed). The rules are in the skills `proactive-speech` and `kitt-persona`.
 
 ## Flow

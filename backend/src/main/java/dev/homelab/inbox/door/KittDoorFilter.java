@@ -38,8 +38,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Order(Ordered.HIGHEST_PRECEDENCE + 4)
 public class KittDoorFilter extends OncePerRequestFilter {
 
-    private static final int MAX_BODY = 64 * 1024;
-
     private final KittDoor door;
     private final KittStreams streams;
     private final JsonMapper json;
@@ -71,7 +69,7 @@ public class KittDoorFilter extends OncePerRequestFilter {
         }
         // the peer is the connection's own address, never a forwarded header; the body is not parsed before KittDoor
         // has identified the caller
-        byte[] body = method.equals("POST") ? in.getInputStream().readNBytes(MAX_BODY) : new byte[0];
+        byte[] body = method.equals("POST") ? Req.read(in.getInputStream()) : new byte[0];
         Req req = new Req(method, in.getRequestURI(), DoorHttp.query(in.getQueryString()), headers, body,
                 in.getRemoteAddr(), in.getRemotePort(), in.getLocalPort());
         Result result = method.equals("GET") && KittStreams.PATHS.containsKey(req.path()) && door.identify(req) == null

@@ -153,6 +153,10 @@ public class VoiceDoor {
         if (!settings.enabled()) {
             return Result.error(403, "voice is off for kitt");
         }
+        Result tooLarge = Req.refusedBody(body);
+        if (tooLarge != null) {
+            return tooLarge;
+        }
         String text;
         String language;
         try {

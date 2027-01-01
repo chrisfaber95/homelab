@@ -36,10 +36,10 @@ class CronTest {
     @Test
     void timelinePositionsMatchPython() {
         Instant now = Instant.parse("2026-11-17T20:50:30Z");
-        assertThat(OverviewService.tlX(now.minusSeconds(18000), now)).isEqualTo(67.91666666666667);
-        assertThat(OverviewService.tlX(now.minusSeconds(604805), now)).isEqualTo(0.0);
-        assertThat(OverviewService.tlX(now.plusSeconds(10800), now)).isEqualTo(73.75);
-        assertThat(OverviewService.tlX(now.plusSeconds(90000), now)).isEqualTo(100.0);
-        assertThat(OverviewService.tlX(now, now)).isEqualTo(70.0);
+        assertThat(TimelineCard.tlX(now.minusSeconds(18000), now)).isEqualTo(67.91666666666667);
+        assertThat(TimelineCard.tlX(now.minusSeconds(604805), now)).isEqualTo(0.0);
+        assertThat(TimelineCard.tlX(now.plusSeconds(10800), now)).isEqualTo(73.75);
+        assertThat(TimelineCard.tlX(now.plusSeconds(90000), now)).isEqualTo(100.0);
+        assertThat(TimelineCard.tlX(now, now)).isEqualTo(70.0);
     }
 }

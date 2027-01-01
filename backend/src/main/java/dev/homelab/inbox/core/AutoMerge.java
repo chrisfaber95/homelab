@@ -5,10 +5,8 @@ import dev.homelab.inbox.ci.CommitChecks;
 import dev.homelab.inbox.core.Effects.GitHubHttpException;
 import dev.homelab.inbox.core.Effects.GitHubReads;
 import dev.homelab.inbox.core.Effects.GitHubWrites;
-import dev.homelab.inbox.core.Effects.Notifier;
 import dev.homelab.inbox.core.Effects.Repos;
 import dev.homelab.inbox.core.Effects.Research;
-import dev.homelab.inbox.core.Effects.TaskLog;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -25,26 +23,27 @@ public class AutoMerge {
     /** A merge there runs root scripts on the box: always the user. */
     static final Set<String> NEVER_SELF_MERGE = Set.of("homelab");
 
+    /** GitHub for a merge: the CI state is read, the merge is the only write. */
+    public record GitHub(GitHubReads reads, GitHubWrites writes) {}
+
     private final TaskStore store;
     private final GitHubWrites writes;
     private final CommitChecks checks;
     private final CiRepair repair;
     private final Repos repos;
     private final Research research;
-    private final Notifier notifier;
-    private final TaskLog taskLog;
+    private final Telling telling;
     private final Clock clock;
 
-    public AutoMerge(TaskStore store, GitHubReads reads, GitHubWrites writes, CiRepair repair, Repos repos,
-                     Research research, Notifier notifier, TaskLog taskLog, Clock clock) {
+    public AutoMerge(TaskStore store, GitHub github, CiRepair repair, Repos repos, Research research, Telling telling,
+                     Clock clock) {
         this.store = store;
-        this.writes = writes;
-        this.checks = new CommitChecks(reads);
+        this.writes = github.writes();
+        this.checks = new CommitChecks(github.reads());
         this.repair = repair;
         this.repos = repos;
         this.research = research;
-        this.notifier = notifier;
-        this.taskLog = taskLog;
+        this.telling = telling;
         this.clock = clock;
     }
 
@@ -65,32 +64,19 @@ public class AutoMerge {
     /** Returns true when the PR was merged; the caller closes the task. */
     boolean tryMerge(Task t, String slug, JsonNode pr) {
         String sha = text(pr.path("head"), "sha");
-        CiState state = null;
-        String unreadable = null;
+        CiState state;
         try {
             OffsetDateTime since = OffsetDateTime.parse(t.has("ended") ? t.str("ended") : t.str("created"));
             state = checks.of(slug, sha, Duration.between(since, OffsetDateTime.now(clock))).state();
         } catch (GitHubHttpException e) { // e.g. a token without permission to read checks: say so, don't stay silent
             String[] parts = e.url().split("api.github.com", -1);
-            unreadable = "GitHub refused to show the CI status (" + e.code() + " on " + cut(parts[parts.length - 1], 80) + ")";
+            unreadable(t, "GitHub refused to show the CI status (" + e.code() + " on " + cut(parts[parts.length - 1], 80) + ")");
+            return false;
         }
         if (state == CiState.PENDING) {
             return false;
         }
-        String prUrl = t.str("pr_url");
-        int number = t.num("pr_number");
-        if (unreadable != null) { // can pass by itself (a token that gets the permission): try again, say so once
-            if (!orEmpty(t.str("review")).contains(unreadable)) {
-                store.update(t.id(), TaskStore.fields("review",
-                        cut("Not merged yet: " + unreadable + ". " + orEmpty(t.str("review")), 2000))); // first: the cap keeps it
-                taskLog.line("t" + t.id(), "info", "build without me: not merged yet: " + unreadable);
-                notifier.notify(TaskActions.label(t) + ": PR #" + number + " waits for you",
-                        "Build without me: " + unreadable + ". The inbox keeps trying; you can also merge it yourself.", prUrl);
-            }
-            return false;
-        }
-        Integer reviewOk = t.numOrNull("review_ok");
-        String why = null;
+        String why;
         if (state == CiState.RED || state == CiState.CANCELLED) {
             Optional<String> waits = repair.handle(t, slug, sha, state);
             if (waits.isEmpty()) {
@@ -98,28 +84,61 @@ public class AutoMerge {
             }
             why = waits.get();
         } else {
-            why = state == CiState.TIMEOUT ? "CI didn't finish in 30 minutes" : state == CiState.NONE && reviewOk != null && reviewOk == 2
-                    ? "a criterion can only be confirmed by CI (🧪) and this repo has none"
-                    : pr.path("draft").asBoolean(false) ? "the PR is a draft" : null;
+            why = blocker(t, pr, state);
         }
         if (why == null) {
-            try {
-                writes.merge(slug, number, sha, "Merge PR #" + number + ": " + TaskPr.title(t, research) + " (build without me)");
-            } catch (GitHubHttpException e) {
-                why = "GitHub refused the merge (" + e.code() + ": " + cut(e.body(), 150) + ")";
-            }
+            why = merge(t, slug, sha);
         }
         if (why != null) {
             store.update(t.id(), TaskStore.fields("review_ok", 0, "review", cut(orEmpty(t.str("review")) + ". Not merged: " + why, 2000)));
-            taskLog.line("t" + t.id(), "info", "build without me: not merged: " + why);
-            notifier.notify(TaskActions.label(t) + ": PR #" + number + " waits for you", "Build without me: " + why + ".", prUrl);
+            telling.log().line("t" + t.id(), "info", "build without me: not merged: " + why);
+            tell(t, "waits for you", "Build without me: " + why + ".");
             return false;
         }
-        taskLog.line("t" + t.id(), "info", "build without me: merged PR #" + number);
-        notifier.notify(TaskActions.label(t) + ": PR #" + number + " merged",
-                "Build without me (" + t.str("brief") + "): every criterion met" + (state == CiState.GREEN ? ", CI green" : "")
-                        + ". To undo: revert the PR.", prUrl);
+        telling.log().line("t" + t.id(), "info", "build without me: merged PR #" + t.num("pr_number"));
+        tell(t, "merged", "Build without me (" + t.str("brief") + "): every criterion met"
+                + (state == CiState.GREEN ? ", CI green" : "") + ". To undo: revert the PR.");
         return true;
+    }
+
+    /** The CI state can't be read. That can pass by itself (a token that gets the permission): try again, say so once. */
+    private void unreadable(Task t, String why) {
+        if (orEmpty(t.str("review")).contains(why)) {
+            return;
+        }
+        store.update(t.id(), TaskStore.fields("review",
+                cut("Not merged yet: " + why + ". " + orEmpty(t.str("review")), 2000))); // first: the cap keeps it
+        telling.log().line("t" + t.id(), "info", "build without me: not merged yet: " + why);
+        tell(t, "waits for you",
+                "Build without me: " + why + ". The inbox keeps trying; you can also merge it yourself.");
+    }
+
+    /** Why a PR without red CI still isn't merged, or null. */
+    private static String blocker(Task t, JsonNode pr, CiState state) {
+        if (state == CiState.TIMEOUT) {
+            return "CI didn't finish in 30 minutes";
+        }
+        Integer reviewOk = t.numOrNull("review_ok");
+        if (state == CiState.NONE && reviewOk != null && reviewOk == 2) {
+            return "a criterion can only be confirmed by CI (🧪) and this repo has none";
+        }
+        return pr.path("draft").asBoolean(false) ? "the PR is a draft" : null;
+    }
+
+    /** Merges the PR; why GitHub refused, or null when it is merged. */
+    private String merge(Task t, String slug, String sha) {
+        int number = t.num("pr_number");
+        try {
+            writes.merge(slug, number, sha,
+                    "Merge PR #" + number + ": " + TaskPr.title(t, research) + " (build without me)");
+            return null;
+        } catch (GitHubHttpException e) {
+            return "GitHub refused the merge (" + e.code() + ": " + cut(e.body(), 150) + ")";
+        }
+    }
+
+    private void tell(Task t, String what, String body) {
+        telling.notifier().notify(TaskActions.label(t) + ": PR #" + t.num("pr_number") + " " + what, body, t.str("pr_url"));
     }
 
     private static String text(JsonNode node, String field) {

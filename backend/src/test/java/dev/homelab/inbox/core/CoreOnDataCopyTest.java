@@ -71,7 +71,8 @@ class CoreOnDataCopyTest {
         chain.settleRouted();
         new GitHubPoller(store, off, "chris", new GitHubPoller.Outside(fx, fx, fx, fx), chain,
                 new MainConflicts(store, fx, fx, fx, telling, 2),
-                new AutoMerge(store, fx, fx, new CiRepair(store, fx, fx, fx, () -> false, 2), fx, fx, fx, fx, clock)).poll();
+                new AutoMerge(store, new AutoMerge.GitHub(fx, fx), new CiRepair(store, fx, fx, fx, () -> false, 2), fx,
+                        fx, telling, clock)).poll();
         java.util.Map<String, dev.homelab.inbox.read.Jobs.Job> jobs = java.util.Map.of("daily",
                 JobFixture.parse("daily", "---\nschedule: \"0 7 * * *\"\nkind: box-report\nmodel: claude\n---\nReport.\n"));
         JobEngine engine = new JobEngine(runs, store, off, JobFixture.SETTINGS, () -> jobs,

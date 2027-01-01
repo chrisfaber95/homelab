@@ -126,7 +126,7 @@ class GitHubPollerTest {
     /** {@code hub} is a ShadowEffects too, so every effect of the merge and the repair goes through it. */
     private AutoMerge merges(ShadowEffects fx) {
         CiRepair repair = new CiRepair(store, fx, fx, fx, () -> limitReached, 2);
-        return new AutoMerge(store, fx, fx, repair, hub, fx, fx, fx, clock);
+        return new AutoMerge(store, new AutoMerge.GitHub(fx, fx), repair, hub, fx, CoreFixture.telling(fx), clock);
     }
 
     private MainConflicts conflicts(Hub repos, ShadowEffects fx) {

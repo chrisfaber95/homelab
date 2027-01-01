@@ -265,8 +265,8 @@ class CoreConfig {
 
     @Bean
     AutoMerge autoMerge(TaskStore store, Effects.GitHubReads reads, Effects.GitHubWrites writes, CiRepair repair,
-                        Repos repos, Research research, Notifier notifier, TaskLog log, Clock clock) {
-        return new AutoMerge(store, reads, writes, repair, repos, research, notifier, log, clock);
+                        Repos repos, Research research, Telling telling, Clock clock) {
+        return new AutoMerge(store, new AutoMerge.GitHub(reads, writes), repair, repos, research, telling, clock);
     }
 
     @Bean

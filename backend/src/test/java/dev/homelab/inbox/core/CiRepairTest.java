@@ -88,7 +88,7 @@ class CiRepairTest {
     /** One poll of GitHub, by objects made anew: everything it must remember is in the database. */
     private void poll() {
         CiRepair repair = new CiRepair(store, hub, hub, hub, () -> limitReached, 2);
-        AutoMerge merges = new AutoMerge(store, hub, hub, repair, hub, hub, hub, hub, clock);
+        AutoMerge merges = new AutoMerge(store, new AutoMerge.GitHub(hub, hub), repair, hub, hub, CoreFixture.telling(hub), clock);
         new GitHubPoller(store, CoreSettings.shadowDefaults().withSchedulerEnabled(true),
                 "chris", new GitHubPoller.Outside(hub, hub, hub, hub), null,
                 new MainConflicts(store, hub, hub, hub, CoreFixture.telling(hub), 2), merges)

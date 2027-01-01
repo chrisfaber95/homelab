@@ -1,64 +1,63 @@
-# homelab: H-023 (B3), the Spring Boot backend of the inbox, beside the old Python inbox. Installed by
-# scripts/27-backend.sh; the jar is built there. Loopback only: it binds 127.0.0.1:8130 (BACKEND_HOST/BACKEND_PORT); there
-# is no ufw rule and no tailnet port. Since H-024 M5 it also reaches GitHub (git push of the memory and jobs branches), so outgoing
-# traffic is no longer limited to loopback here (see the end of the [Service] section).
+# homelab: the task inbox (F-021, H-023, H-028), a Spring Boot program. scripts/27-backend.sh builds the jar and installs
+# this unit. It listens on three addresses, all inside the ufw rule 8100:8199 on tailscale0:
+#   127.0.0.1:8105       the doors for programs on the box (Discord bot, kitt's adapter, chat)
+#   <tailnet>:8105       the homelab page (INBOX_PUBLIC_PORT, INBOX_PUBLIC_INTERFACE)
+#   <tailnet>:8121       the kitt gate (KITT_GATE_HOST and KITT_GATE_PORT in config/inbox.conf)
 # Runs as inbox-runner, the account the PostgreSQL role inbox_app trusts (peer authentication over the unix socket,
 # scripts/28-inbox-db.sh): a DynamicUser would have another name and be refused. Docs: docs/inbox-backend.md.
 [Unit]
-Description=homelab inbox backend (H-023, Spring Boot, loopback only)
-After=network.target postgresql.service
-Wants=postgresql.service
+Description=homelab inbox backend (H-023, Spring Boot)
+After=network-online.target tailscaled.service postgresql.service ntfy.service
+Wants=network-online.target postgresql.service
 
 [Service]
 User=inbox-runner
 Group=inbox-runner
+# The group that shares the task files with the runners, which must be able to read them.
+SupplementaryGroups=inbox-share
+UMask=0027
 WorkingDirectory=/
 Environment=BACKEND_HOST=127.0.0.1
-Environment=BACKEND_PORT=8130
+Environment=BACKEND_PORT=8105
+Environment=INBOX_PUBLIC_PORT=8105
+Environment=INBOX_PUBLIC_INTERFACE=tailscale0
+Environment=INBOX_FRONT_DOOR_ENABLED=true
+Environment=KITT_GATE_ENABLED=true
+# Tasks really run, and the scheduler starts them. Without these two lines nothing leaves the process (tests).
+Environment=CORE_EFFECTS=live
+Environment=CORE_SCHEDULER_ENABLED=true
 # PostgreSQL through its unix socket (junixsocket), no TCP and no password: peer authentication as inbox_app.
 Environment="SPRING_DATASOURCE_URL=jdbc:postgresql://localhost/inbox?socketFactory=org.newsclub.net.unix.AFUNIXSocketFactory$FactoryArg&socketFactoryArg=/var/run/postgresql/.s.PGSQL.5432"
 Environment=SPRING_DATASOURCE_USERNAME=inbox_app
-# The secret the Python facade sends in X-Inbox-Facade (B6); the file is made by scripts/27-backend.sh (0600, inbox-runner).
+# The secret of the internal routes (X-Inbox-Facade); the file is made by scripts/27-backend.sh (0600, inbox-runner).
 Environment=BACKEND_SECRET_FILE=/var/lib/homelab-inbox/backend-secret
-# H-024 M1: the read routes read the Python inbox's files (inbox.db read-only, logs, job files, monitor state) and the
-# installed config directory, as inbox-runner like the old inbox. INBOX_CONFIG_DIR is where 21-inbox.sh installs config/.
+# Where scripts/21-inbox.sh installs config/.
 Environment=INBOX_CONFIG_DIR=/usr/local/lib/homelab/config
+# After a reboot the tailnet address may come a moment later than the unit: wait for it, or the page's listener cannot bind.
+ExecStartPre=/bin/bash -c 'for i in $$(seq 90); do ip -4 -o addr show tailscale0 2>/dev/null | grep -q "inet 100\\." && exit 0; sleep 1; done; exit 1'
 # Explicit heap: 256 MiB at most, and an OOM ends the process so systemd restarts it. Measure it (docs/inbox-backend.md).
 ExecStart=/usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=64m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -jar /usr/local/lib/homelab/inbox-backend/inbox-backend.jar
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
-# The whole process (heap, metaspace, threads, code cache) stays under this; above it the kernel kills it.
-MemoryMax=640M
-# Hardening. No MemoryDenyWriteExecute: the JVM's JIT needs writable code memory.
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
+# No memory limit: tasks (Claude, git, npm) are children of this process in the same cgroup, and a limit would kill them.
+MemoryMax=infinity
+# A task starts through `sudo -n -u inbox homelab-inbox-task`, and the program runs git, gh and python3 and writes the task
+# logs, the shared folders and the clones in /var/lib/homelab-inbox. So no NoNewPrivileges, no RestrictSUIDSGID, no
+# read-only file system, no private /tmp or /dev and no namespace limit here. What is left:
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-RestrictNamespaces=yes
 RestrictRealtime=yes
-RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=
+# What sudo needs, and nothing more.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_SYS_RESOURCE
 AmbientCapabilities=
-# IPv4/IPv6 for the loopback listener, AF_UNIX for the PostgreSQL socket in /var/run/postgresql.
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-# H-024 M5: the backend owns the clone of the memory branch of DATA_REPO and pushes to GitHub (git over https, the token of
-# the inbox in /etc/homelab/inbox-github-token, readable as for the old inbox). So there is no IPAddressDeny any more: the
-# addresses of GitHub change, and a list of them would break the push. It still listens only on 127.0.0.1 (BACKEND_HOST);
-# nothing reaches it from outside, and the only files it may write are the two clones below (memory, M5; job files, M6).
-# H-019: the home module keeps the picked list, the client switches and the action log in the third path (no new port: it
-# calls Home Assistant on the tailnet address, with its own token in /etc/homelab/home-token).
-# The directories are created by scripts/27-backend.sh (the unit does not start without it: no leading '-' on purpose).
-ReadWritePaths=/var/lib/homelab-inbox/memory-repo /var/lib/homelab-inbox/jobs-repo /var/lib/homelab-inbox/home
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

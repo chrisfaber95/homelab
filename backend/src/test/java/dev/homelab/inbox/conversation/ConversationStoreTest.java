@@ -2,7 +2,6 @@ package dev.homelab.inbox.conversation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.homelab.inbox.db.ConversationImporter;
 import dev.homelab.inbox.db.ThrowawayPostgres;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -29,9 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The conversation routes (H-024 M4) against a throwaway PostgreSQL: the chat door's entries and state per client of a
- * clients.json (permissions, switches, refusals, scrubbing, error bodies), the internal routes the Python inbox uses,
- * and the rule that nothing works before the import has run. Runs in the order written: the first test is the
- * "not imported" state.
+ * clients.json (permissions, switches, refusals, scrubbing, error bodies) and the internal routes. Runs in the order
+ * written: the first test is the empty database of a new box.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "backend.secret=test-secret")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -47,7 +45,6 @@ class ConversationStoreTest {
     static ThrowawayPostgres pg;
     static String url;
     static Path config;
-    static Path sqlite;
 
     static {
         try {
@@ -58,18 +55,6 @@ class ConversationStoreTest {
             url = pg.jdbcUrl("conv");
             config = Files.createTempDirectory("conv-conf");
             Files.writeString(config.resolve("clients.json"), CLIENTS);
-            sqlite = Files.createTempDirectory("conv-sqlite").resolve("inbox.db");
-            try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + sqlite); Statement s = c.createStatement()) {
-                s.execute("CREATE TABLE conversation (id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, author TEXT NOT NULL,"
-                        + " client TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, link TEXT, ref TEXT)");
-                s.execute("CREATE TABLE conversation_refusals (id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL,"
-                        + " client TEXT NOT NULL, action TEXT NOT NULL, why TEXT NOT NULL)");
-                s.execute("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT)");
-                s.execute("INSERT INTO conversation VALUES (5, '2026-11-01T10:00:00+00:00', 'chris', 'page', 'message', 'oud ✓', NULL, NULL),"
-                        + " (9, '2026-11-01T10:01:00+00:00', 'claude', 'inbox', 'answer', 'antwoord', 'http://x/task/1', 'task:1')");
-                s.execute("INSERT INTO conversation_refusals VALUES (3, '2026-11-01T10:02:00+00:00', 'discord', 'approve', 'no permission')");
-                s.execute("INSERT INTO kv VALUES ('switch:kitt', 'off'), ('other', 'keep me in sqlite')");
-            }
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
@@ -111,29 +96,28 @@ class ConversationStoreTest {
 
     @Test
     @Order(1)
-    void nothingWorksBeforeTheImport() throws Exception {
-        assertThat(body(send("GET", "/api/chat/state", "discord", null), 503).path("error").asString()).contains("not imported");
-        body(send("POST", "/internal/conversation/append", null,
-                "{\"author\":\"chris\",\"client\":\"page\",\"kind\":\"message\",\"text\":\"x\"}"), 503);
-        body(send("GET", "/api/chat/entries", "discord", null), 503);
+    void aNewDatabaseWorksAtOnce() throws Exception {
+        assertThat(body(send("GET", "/api/chat/state", "discord", null), 200).path("discord").asBoolean()).isTrue();
+        JsonNode e = body(send("GET", "/api/chat/entries", "discord", null), 200);
+        assertThat(e.path("entries")).isEmpty();
     }
 
     @Test
     @Order(2)
-    void theImportMovesTheThreeSetsAndKeepsIdsAndTheRest() throws Exception {
-        var counts = ConversationImporter.importFrom(sqlite.toString(), url, pg.user(), false);
-        assertThat(counts).isEqualTo(new ConversationImporter.Counts(2, 1, 1));
+    void earlierEntriesAndSwitchesAreReadAndTheNextIdFollows() throws Exception {
+        try (Connection c = DriverManager.getConnection(url, pg.user(), null); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO conversation (id, time, author, client, kind, text, link, ref) OVERRIDING SYSTEM VALUE VALUES"
+                    + " (5, '2026-11-01T10:00:00+00:00', 'chris', 'page', 'message', 'oud ✓', NULL, NULL),"
+                    + " (9, '2026-11-01T10:01:00+00:00', 'claude', 'inbox', 'answer', 'antwoord', 'http://x/task/1', 'task:1')");
+            s.execute("SELECT setval(pg_get_serial_sequence('conversation', 'id'), 10, false)");
+            s.execute("INSERT INTO kv (key, value) VALUES ('switch:kitt', 'off')");
+        }
         JsonNode e = body(send("GET", "/api/chat/entries?after=0", "discord", null), 200);
         assertThat(e.path("entries")).hasSize(2);
         assertThat(e.path("entries").get(0).path("id").asInt()).isEqualTo(5);
         assertThat(e.path("entries").get(1).path("ref").asString()).isEqualTo("task:1");
         assertThat(e.path("next").asInt()).isEqualTo(9);
-        // only switch:* moved: kitt is off, the other kv key stayed in SQLite
         assertThat(body(send("GET", "/internal/conversation/switch/kitt", null, null), 200).path("on").asBoolean()).isFalse();
-        // a second import refuses (Java owns the store now) and --if-not-imported is a quiet no-op via the command
-        org.junit.jupiter.api.Assertions.assertThrows(ConversationImporter.AlreadyImported.class,
-                () -> ConversationImporter.importFrom(sqlite.toString(), url, pg.user(), false));
-        // the next generated id comes after the imported ones
         assertThat(body(send("POST", "/api/chat/entries", "discord", "{\"text\":\"eerste\"}"), 200).path("entry").path("id").asInt())
                 .isEqualTo(10);
         switchTo("kitt", true);

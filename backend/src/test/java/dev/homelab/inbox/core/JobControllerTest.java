@@ -151,8 +151,6 @@ class JobControllerTest {
         try (Connection c = db.open(); var st = c.createStatement()) {
             st.execute("TRUNCATE drafts, job_runs RESTART IDENTITY");
             st.execute("DELETE FROM kv WHERE key LIKE 'switch:%'");
-            st.execute("INSERT INTO kv (key, value) VALUES ('" + dev.homelab.inbox.conversation.ConversationStore.MARKER
-                    + "', 'imported') ON CONFLICT (key) DO NOTHING"); // the conversation store is imported
         }
         Path agents = DIR.resolve("home/repos/homelab/agents");
         if (Files.isDirectory(agents)) {

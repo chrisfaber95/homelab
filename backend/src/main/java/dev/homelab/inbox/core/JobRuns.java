@@ -16,8 +16,7 @@ import java.util.Set;
 
 /**
  * The tables of jobs ({@code job_runs}, {@code job_state}, {@code kv}) and the one insert into {@code tasks} a Claude
- * job makes, over the PostgreSQL {@code inbox} database (H-026 K6). The SQL is that of {@code jobs.py}; the SQLite
- * {@code INSERT OR REPLACE} became an upsert.
+ * job makes, over the PostgreSQL {@code inbox} database (H-026 K6).
  */
 public class JobRuns {
 

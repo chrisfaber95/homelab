@@ -188,7 +188,7 @@ class FollowupChainTest {
         assertThat(statuses(75)).containsExactly("cancelled");
     }
 
-    /** test_migration_flags_only_existing_followups: the SQLite ALTER TABLE is not Java's; V1 has the column, default 0 */
+    /** test_migration_flags_only_existing_followups: V1 has the column, default 0 */
     @Test
     void theColumnNoAutoReviveDefaultsToZero() {
         assertThat(task(74).num("no_auto_revive")).isZero();

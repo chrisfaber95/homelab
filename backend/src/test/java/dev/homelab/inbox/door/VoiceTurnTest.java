@@ -149,9 +149,9 @@ class VoiceTurnTest {
         });
         chat = new ChatActions(f.tasks, f.taskActions, f.store, f.clients, f.notes, f.notified, f.briefs, f.jobs,
                 () -> Set.of("homelab"), f.db, f.clock, f.door, intent);
-        kitt = new KittDoor(chat, f.store, f.clients, f.notes, f.tasks, f.briefs, f.jobs, f.search, () -> f.checks,
+        kitt = new CheckedKittDoor(chat, f.store, f.clients, f.notes, f.tasks, f.briefs, f.jobs, f.search, () -> f.checks,
                 (key, start) -> new Ports.Chunk(List.of(), 0), f.owner, f.peers, f.background::add, f.clock, f.door,
-                DoorFixture.JSON);
+                DoorFixture.JSON, null);
         f.checks.put("disk", Map.of("status", "OK", "text", "40% used"));
         f.briefs.briefs.put("H-016", new Ports.Brief("H-016", "Chat", "draft"));
         settings = new VoiceSettings(f.store);
@@ -162,7 +162,7 @@ class VoiceTurnTest {
         timers = Executors.newSingleThreadScheduledExecutor();
         turns = new VoiceTurns(voice, settings, new ClaudeVoiceAnswerer(claude, () -> f.checks, chat, f.search), chat,
                 f.store, f.notes, Runnable::run, timers, f.clock, e -> {
-                    events.add(e);
+                    events.add(Contract.sent("VoiceEvent", e));
                     timeline.add("event:" + e.get("stage") + (e.containsKey("index") ? ":" + e.get("index") : ""));
                 }, new SpokenAudio(f.clock));
     }
@@ -535,7 +535,7 @@ class VoiceTurnTest {
         assertThat(s.clips()).hasSize(2);
         assertThat(turns.audio().get(s.id(), 0)).isEqualTo("WAV:Welcome back.".getBytes(StandardCharsets.UTF_8));
         assertThat(entries()).isEmpty();
-        VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        VoiceDoor door = new CheckedVoiceDoor(kitt, turns, settings, DoorFixture.JSON);
         VoiceDoor.Reply ok = door.handle("POST", "/api/voice/speak",
                 "{\"text\":\"Goedemorgen, u hebt niets gemist.\",\"language\":\"nl\"}".getBytes(StandardCharsets.UTF_8),
                 "application/json");
@@ -614,7 +614,7 @@ class VoiceTurnTest {
     @Test
     void theLanguageKittAsksForReachesTheVoiceService() {
         modelAnswers.put("hoe gaat het", "{\"result\":\"none\"}");
-        VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        VoiceDoor door = new CheckedVoiceDoor(kitt, turns, settings, DoorFixture.JSON);
         byte[] clip = "hoe gaat het".getBytes(StandardCharsets.UTF_8);
         assertThat(door.handle("POST", "/api/voice/turn", clip, "audio/webm", "nl").status()).isEqualTo(202);
         assertThat(door.handle("POST", "/api/voice/turn", clip, "audio/webm", "auto").status()).isEqualTo(202);
@@ -626,7 +626,7 @@ class VoiceTurnTest {
 
     @Test
     void anUnknownLanguageIsRefusedBeforeAnythingIsTranscribed() {
-        VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        VoiceDoor door = new CheckedVoiceDoor(kitt, turns, settings, DoorFixture.JSON);
         VoiceDoor.Reply r = door.handle("POST", "/api/voice/turn", "x".getBytes(StandardCharsets.UTF_8), "audio/webm",
                 "de&x=1");
         assertThat(r.status()).isEqualTo(400);
@@ -641,7 +641,7 @@ class VoiceTurnTest {
 
     @Test
     void kittIsToldTheVoiceSettingsInItsClientState() throws Exception {
-        VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        VoiceDoor door = new CheckedVoiceDoor(kitt, turns, settings, DoorFixture.JSON);
         settings.setVoice("en", "en_US-ryan-medium");
         Map<String, Object> voiceState = kitt.clientState().body().get("voice") instanceof Map<?, ?> m
                 ? new java.util.LinkedHashMap<>((Map<String, Object>) m) : null;
@@ -667,7 +667,7 @@ class VoiceTurnTest {
     void voiceAudioIsServedFromMemoryToKittOnly() {
         modelAnswers.put("how is the box", "{\"result\":\"none\"}");
         say("how is the box");
-        VoiceDoor door = new VoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        VoiceDoor door = new CheckedVoiceDoor(kitt, turns, settings, DoorFixture.JSON);
         VoiceDoor.Reply ok = door.handle("GET", "/api/voice/audio/1/0", new byte[0], null);
         assertThat(ok.status()).isEqualTo(200);
         assertThat(ok.contentType()).isEqualTo("audio/wav");

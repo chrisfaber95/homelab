@@ -96,26 +96,38 @@ public class ConversationStore {
     /** A saved value of the continued conversation ({@code conversation:*} keys only); null when unset. */
     public String kv(String key) {
         checkKey(key);
+        return value(key);
+    }
+
+    public void setKv(String key, String value) {
+        checkKey(key);
+        put(key, value);
+    }
+
+    private String value(String key) {
         try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
             ps.setString(1, key);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getString(1) : null;
             }
         } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+            throw failed(e);
         }
     }
 
-    public void setKv(String key, String value) {
-        checkKey(key);
+    private void put(String key, String value) {
         try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
             ps.setString(1, key);
             ps.setString(2, value);
             ps.executeUpdate();
         } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+            throw failed(e);
         }
+    }
+
+    private static ConversationDb.Unavailable failed(SQLException e) {
+        return new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
     }
 
     private static void checkKey(String key) {
@@ -188,7 +200,7 @@ public class ConversationStore {
             changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.ENTRY, entry.get("id"));
             return entry;
         } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+            throw failed(e);
         }
     }
 
@@ -206,7 +218,7 @@ public class ConversationStore {
             }
             return out;
         } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+            throw failed(e);
         }
     }
 
@@ -228,58 +240,30 @@ public class ConversationStore {
             }
             return out;
         } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+            throw failed(e);
         }
     }
 
     /** True unless the switch was turned off. */
     public boolean switchOn(String name) {
-        try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
-            ps.setString(1, "switch:" + name);
-            try (ResultSet rs = ps.executeQuery()) {
-                return !(rs.next() && "off".equals(rs.getString(1)));
-            }
-        } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
-        }
+        return !"off".equals(value("switch:" + name));
     }
 
     public void setSwitch(String name, boolean on) {
         if (!SWITCHES.contains(name)) {
             throw new Invalid("unknown switch: " + name);
         }
-        try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
-            ps.setString(1, "switch:" + name);
-            ps.setString(2, on ? "on" : "off");
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
-        }
+        put("switch:" + name, on ? "on" : "off");
         changes.publish(dev.homelab.inbox.push.ChangeBus.Kind.SWITCH, name);
     }
 
     /** A voice setting (H-033) from {@code kv}, read on every call so a change on the page needs no restart; null when unset. */
     public String voiceSetting(String name) {
-        try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
-            ps.setString(1, "voice:" + name);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
-        }
+        return value("voice:" + name);
     }
 
     public void setVoiceSetting(String name, String value) {
-        try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
-            ps.setString(1, "voice:" + name);
-            ps.setString(2, value);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
-        }
+        put("voice:" + name, value);
     }
 
     /**
@@ -287,25 +271,11 @@ public class ConversationStore {
      * what "after dark" means), read on every call so a change needs no restart; null when unset.
      */
     public String ownSetting(String name) {
-        try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement("SELECT value FROM kv WHERE key = ?")) {
-            ps.setString(1, "own:" + name);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
-        }
+        return value("own:" + name);
     }
 
     public void setOwnSetting(String name, String value) {
-        try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")) {
-            ps.setString(1, "own:" + name);
-            ps.setString(2, value);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
-        }
+        put("own:" + name, value);
     }
 
     /** The id of the newest entry, 0 when there is none. */
@@ -315,7 +285,7 @@ public class ConversationStore {
             rs.next();
             return rs.getLong(1);
         } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+            throw failed(e);
         }
     }
 
@@ -383,7 +353,7 @@ public class ConversationStore {
             ps.setString(4, why);
             ps.executeUpdate();
         } catch (SQLException e) {
-            throw new ConversationDb.Unavailable("the conversation store failed: " + e.getMessage(), e);
+            throw failed(e);
         }
     }
 }

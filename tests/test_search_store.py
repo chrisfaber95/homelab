@@ -19,16 +19,16 @@ class Rebuild(SearchFixture):
         return self.rows("SELECT nspname FROM pg_namespace WHERE nspname IN ('live', 'building')")
 
     def test_a_search_during_a_rebuild_uses_the_old_index(self):
-        want, during = self.query("we chose sqlite for storage"), []
+        want, during = self.query("we chose postgres for storage"), []
 
         def documents(texts):
-            during.append(self.query("we chose sqlite for storage"))
+            during.append(self.query("we chose postgres for storage"))
             return self.documents(texts)
         self.emb.documents = documents
         index.rebuild(self.conf, self.emb, log=lambda *_: None)
         self.assertGreater(len(during), 1)
         self.assertTrue(all(hits == want for hits in during))
-        self.assertEqual(self.query("we chose sqlite for storage"), want)  # and the reader may read the new one
+        self.assertEqual(self.query("we chose postgres for storage"), want)  # and the reader may read the new one
         self.assertEqual(self.schemas(), [("live",)])
 
     def test_a_failed_rebuild_leaves_the_old_index_in_use(self):
@@ -43,7 +43,7 @@ class Rebuild(SearchFixture):
         with self.assertRaisesRegex(OSError, "GPU"):
             index.rebuild(self.conf, self.emb, log=lambda *_: None)
         self.assertEqual((self.all_rows(), self.schemas()), (before, [("live",)]))
-        self.assertTrue(self.query("sqlite"))
+        self.assertTrue(self.query("postgres"))
 
     def test_a_sync_during_a_rebuild_is_refused(self):
         def documents(texts):

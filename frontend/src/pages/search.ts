@@ -42,7 +42,7 @@ function citedText(a: Answer): HTMLElement {
 }
 
 export async function renderSearch(main: HTMLElement): Promise<void> {
-  const q = el("textarea", { id: "sq", name: "q", rows: "2", maxlength: "2000", required: "", placeholder: "Where did we decide on sqlite?" }) as HTMLTextAreaElement;
+  const q = el("textarea", { id: "sq", name: "q", rows: "2", maxlength: "2000", required: "", placeholder: "Where did we decide on postgres?" }) as HTMLTextAreaElement;
   const project = el("select", { id: "sproject", name: "project" }, el("option", { value: "", text: "All projects" })) as HTMLSelectElement;
   const type = el("select", { id: "stype", name: "type" }, el("option", { value: "", text: "All types" })) as HTMLSelectElement;
   const hard = el("input", { type: "checkbox", id: "shard", name: "hard", value: "1" }) as HTMLInputElement;

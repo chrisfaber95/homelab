@@ -64,7 +64,7 @@ class SearchFixture(unittest.TestCase):
         (t / "vault/wiki/projects").mkdir(parents=True)
         (t / "vault/raw").mkdir()
         (t / "vault/wiki/projects/alpha.md").write_text(
-            "---\nupdated: 2026-11-01\n---\n# Alpha\nIntro about alpha.\n## Decisions\nWe chose sqlite for storage.\n"
+            "---\nupdated: 2026-11-01\n---\n# Alpha\nIntro about alpha.\n## Decisions\nWe chose postgres for storage.\n"
             "## Open\nNothing open.\n")
         (t / "vault/raw/secret-note.md").write_text("# Raw\nshould never be indexed\n")
         (t / "product/homelab").mkdir(parents=True)
@@ -197,7 +197,7 @@ class SearchTest(SearchFixture):
         self.sync()
         hits = self.query("deploy dashboard", k=50, type="transcript")
         self.assertTrue(hits and {h["type"] for h in hits} == {"transcript"})
-        hits = self.query("sqlite storage", k=50, project="alpha")
+        hits = self.query("postgres storage", k=50, project="alpha")
         self.assertTrue(hits and {h["project"] for h in hits} == {"alpha"})
         self.assertEqual(hits[0]["location"], "Alpha > Decisions")
 

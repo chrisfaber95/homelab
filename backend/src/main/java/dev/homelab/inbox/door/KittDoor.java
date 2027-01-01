@@ -12,7 +12,6 @@ import dev.homelab.inbox.stock.Stock;
 import dev.homelab.inbox.voice.VoiceSettings;
 import dev.homelab.inbox.work.WorkingSessions;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,7 +32,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public class KittDoor {
 
-    private static final int MAX_BODY = 64 * 1024;
     private static final Logger LOG = LoggerFactory.getLogger(KittDoor.class);
 
     private final KittIdentity identity;
@@ -99,6 +97,10 @@ public class KittDoor {
             sessions.auditRefused(req);
             return Optional.of(Result.error(403, "refused: " + why));
         }
+        Result tooLarge = Req.refusedBody(req.body());
+        if (tooLarge != null) {
+            return Optional.of(tooLarge);
+        }
         JsonNode body;
         try {
             body = "POST".equals(req.method()) ? parseBody(req.body()) : json.createObjectNode();
@@ -116,7 +118,7 @@ public class KittDoor {
     }
 
     private JsonNode parseBody(byte[] raw) {
-        byte[] bytes = raw == null ? new byte[0] : raw.length > MAX_BODY ? Arrays.copyOf(raw, MAX_BODY) : raw;
+        byte[] bytes = raw == null ? new byte[0] : raw;
         if (new String(bytes, StandardCharsets.UTF_8).isBlank()) {
             return json.createObjectNode();
         }

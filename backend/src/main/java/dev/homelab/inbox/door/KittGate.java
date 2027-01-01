@@ -38,8 +38,8 @@ import org.slf4j.LoggerFactory;
  * <p>Exposure: this class opens no socket until {@link #listen} is called; {@link KittGateStarter} calls it only with
  * {@code kitt.gate.enabled=true} (env {@code KITT_GATE_ENABLED}, off by default). {@link #listen} refuses an empty or
  * wildcard host like {@code gate.run()}, and, while {@code exposed} is false (the default), every host that is not
- * loopback, so a shadow gate can never take the place of the Python gate on the Tailscale address (port 8121). An
- * exposed gate listens on loopback or on one address in the tailnet range ({@code 100.64.0.0/10}) only: never the LAN.
+ * loopback, so a gate of a test or of staging never takes the Tailscale address (port 8121). An exposed gate listens on
+ * loopback or on one address in the tailnet range ({@code 100.64.0.0/10}) only: never the LAN.
  *
  * <p>HTTPS (H-033): with a certificate directory ({@code KITT_GATE_TLS_DIR}) the gate speaks TLS and nothing else: a
  * plain HTTP request on the port gets no answer, and if the certificate is missing or unusable the gate does not listen
@@ -117,8 +117,8 @@ public class KittGate {
     }
 
     /**
-     * Listen on {@code host:port} (port 0: any free port). Empty when it refuses: an empty or wildcard host, or, in
-     * shadow, a host that is not loopback. Otherwise the port it listens on.
+     * Listen on {@code host:port} (port 0: any free port). Empty when it refuses: an empty or wildcard host, or,
+     * while the gate is not exposed, a host that is not loopback. Otherwise the port it listens on.
      */
     public synchronized Optional<Integer> listen(String host, int port) throws IOException {
         if (host == null || host.isEmpty() || List.of("0.0.0.0", "::", "*").contains(host)) {
@@ -127,7 +127,7 @@ public class KittGate {
         }
         InetAddress address = InetAddress.getByName(host);
         if (!exposed && !address.isLoopbackAddress()) {
-            LOG.warn("kitt gate: shadow gate refuses to listen on {}: only loopback until the cut-over (H-027)", host);
+            LOG.warn("kitt gate: not exposed, so it refuses to listen on {}: only loopback", host);
             return Optional.empty();
         }
         if (exposed && !address.isLoopbackAddress() && !tailnet(address)) {
@@ -248,7 +248,7 @@ public class KittGate {
                 refuse(x, 400, "bad request\n");
                 return;
             }
-            if (n > MAX_BODY) { // stricter than gate.py, which cuts the body and keeps the length
+            if (n > MAX_BODY) { // refused, never cut off
                 refuse(x, 413, "request too large\n");
                 return;
             }

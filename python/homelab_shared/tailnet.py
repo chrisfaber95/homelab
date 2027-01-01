@@ -3,14 +3,17 @@ import ipaddress
 import socket
 from http.server import ThreadingHTTPServer
 
-ALLOWED_NETS = [ipaddress.ip_network(net) for net in
-                ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48")]
+TAILNET = [ipaddress.ip_network(net) for net in ("100.64.0.0/10", "fd7a:115c:a1e0::/48")]
+
+
+def on_tailnet(ip):
+    address = ipaddress.ip_address(ip.removeprefix("::ffff:"))
+    return any(address in net for net in TAILNET)
 
 
 def client_allowed(ip):
     """Loopback or the tailnet."""
-    address = ipaddress.ip_address(ip.removeprefix("::ffff:"))
-    return any(address in net for net in ALLOWED_NETS)
+    return on_tailnet(ip) or ipaddress.ip_address(ip.removeprefix("::ffff:")).is_loopback
 
 
 class TailnetServer(ThreadingHTTPServer):

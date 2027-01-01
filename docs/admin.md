@@ -142,7 +142,7 @@ after the new programs start; otherwise the script stops and the installed versi
 | --- | --- |
 | `settings.py`, `json_file.py`, `clock.py` | `config/*.conf`, state files, times |
 | `ntfy.py` | messages to the phone |
-| `tailnet.py` | an HTTP server that only answers loopback and the tailnet |
+| `tailnet.py` | is an address on the tailnet, and an HTTP server that only answers loopback and the tailnet |
 | `github.py`, `ci_gate.py`, `ci_rules.py` | GitHub, and whether a commit passed its CI |
 
 **The parts of `homelab-admin`.** `bin/homelab-admin` only starts `python/homelab_admin/cli.py`; `service.py` puts the

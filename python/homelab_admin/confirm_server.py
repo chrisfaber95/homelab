@@ -1,9 +1,8 @@
 """The Confirm button on the phone: POST /confirm/<id>/<secret>, only from another device on the tailnet."""
-import ipaddress
 import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+from homelab_shared.tailnet import on_tailnet
 
 
 class ConfirmServer(ThreadingHTTPServer):
@@ -14,7 +13,7 @@ class ConfirmServer(ThreadingHTTPServer):
 
     def answer(self, ip, path):
         """Returns (HTTP status, text)."""
-        if ip in self._own or not any(ipaddress.ip_address(ip) in network for network in TAILNET):
+        if ip in self._own or not on_tailnet(ip):
             return 403, "alleen vanaf een ander apparaat op het tailnet"
         parts = path.strip("/").split("/")
         if len(parts) != 3 or parts[0] != "confirm":

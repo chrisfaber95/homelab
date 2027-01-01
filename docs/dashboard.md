@@ -66,7 +66,10 @@ Vite builds with `base: "/app/"` (the inbox serves the build under `/app/`).
 npm scripts (run in `frontend/`, install with `npm ci --ignore-scripts`):
 
 - `npm run gen:types`: regenerate `src/api/schema.d.ts` from `../backend/openapi.yaml` (openapi-typescript).
-- `npm run lint`: `tsc --noEmit -p tsconfig.lint.json`.
+- `npm run lint`: `oxlint` (`.oxlintrc.json`: wrong code, unused and unreachable code, import cycles), then
+  `tsc --noEmit -p tsconfig.lint.json`. The page builds its elements with `el()` and has no JSX, so the accessibility
+  rules are our own: `lint/a11y.js` (a field without a label, a button or link without text, an image without alt, a
+  misspelt role or aria attribute). Their test, `lint/a11y.test.ts`, runs the real linter on `lint/fixtures/`.
 - `npm run typecheck`: `tsc --noEmit`.
 - `npm test`: `vitest run`.
 - `npm run build`: `vite build`, output in `frontend/dist`.

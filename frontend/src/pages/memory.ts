@@ -85,7 +85,7 @@ export async function renderMemoryEntry(main: HTMLElement, id: string): Promise<
     ["About", aboutText(m.about)], ["Added", m.added_local], ["Changed", m.changed_local], ["Source", src]];
   if (m.status) rows.push(["Status", m.status]);
   if (m.pr) rows.push(["PR", safeUrl(m.pr) ? el("a", { href: m.pr, text: m.pr }) : m.pr]);
-  const text = el("textarea", { name: "text", rows: "10" }) as HTMLTextAreaElement;
+  const text = el("textarea", { name: "text", rows: "10", "aria-label": "Text" }) as HTMLTextAreaElement;
   text.value = m.body;
   const save = el("form", { method: "post", action: `/memory/e/${m.id}/save` }, text, el("button", { text: "Save" }));
   save.addEventListener("submit", (ev) => {

@@ -15,6 +15,7 @@ import dev.homelab.inbox.core.Effects.Repos;
 import dev.homelab.inbox.core.Effects.TaskLog;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -146,6 +147,56 @@ public class BriefRounds {
                 + "result. The other tasks:\n" + String.join("\n", others) + "\n\n";
     }
 
+    static final String CONTRACT_HEADER = "Contract of this task:";
+
+    /** What the task provides and needs, in its text, so the reviewer and the tasks that wait for it can read it (H-042). */
+    static String contract(List<PlannedTask> all, PlannedTask self) {
+        if (self.provides().isEmpty() && self.needs().isEmpty()) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder(CONTRACT_HEADER).append('\n');
+        self.provides().forEach(p -> b.append("Provides: ").append(p).append('\n'));
+        for (BriefParsing.Need n : self.needs()) {
+            String from = n.from() == null || n.from().isEmpty() || n.from().equals("main") ? "on main" : "provided by task " + n.from()
+                    + all.stream().filter(o -> o.key().equals(n.from())).findFirst().map(o -> " (" + o.title() + ")").orElse("");
+            b.append("Needs: ").append(n.item()).append(" [").append(from).append("]\n");
+        }
+        return b.append('\n').toString();
+    }
+
+    /** The "Provides:" lines of a task's contract block, empty when it has none. */
+    static List<String> providesOf(String taskText) {
+        List<String> out = new ArrayList<>();
+        int at = taskText.indexOf(CONTRACT_HEADER);
+        if (at < 0) {
+            return out;
+        }
+        for (String line : taskText.substring(at + CONTRACT_HEADER.length()).stripLeading().split("\n")) {
+            if (line.startsWith("Provides: ")) {
+                out.add(line.substring("Provides: ".length()).strip());
+            } else if (!line.startsWith("Needs: ")) {
+                break; // the blank line that ends the block
+            }
+        }
+        return out;
+    }
+
+    /** What the tasks in this task's {@code after} chain provide, nearest first. */
+    private String chainProvides(Task t) {
+        List<String> lines = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        Task cur = t;
+        while (cur.has("after_task") && seen.add((long) cur.num("after_task"))) {
+            Task pre = store.get(cur.num("after_task")).orElse(null);
+            if (pre == null) {
+                break;
+            }
+            providesOf(pre.str("text")).forEach(p -> lines.add("- " + p + " (task #" + pre.id() + ")"));
+            cur = pre;
+        }
+        return lines.isEmpty() ? "(none)" : String.join("\n", lines);
+    }
+
     /** The planner (Claude without tools) splits an approved brief; the child tasks then run as normal tasks. */
     public void planTask(long taskId) {
         Task t = store.get(taskId).orElseThrow();
@@ -212,7 +263,7 @@ public class BriefRounds {
                 String text = body + "\n\nAcceptance criteria for this task:\n"
                         + v.criteria().stream().map(c -> "- " + c).collect(Collectors.joining("\n"))
                         + "\n\nThis task is part of brief " + b.id() + " (" + b.title() + "), build #" + taskId + ". "
-                        + "Touch only this repo. " + siblings(plan.tasks(), v)
+                        + "Touch only this repo. " + contract(plan.tasks(), v) + siblings(plan.tasks(), v)
                         + "The full brief, for context only (not a to-do list):\n\n" + BriefParsing.cut(b.text(), 12000);
                 ids.put(v.key(), store.newChild(v.repo(), text, taskId, ids.get(v.after()), "planned from " + b.id(),
                         b.id(), JSON.writeValueAsString(v.criteria())));
@@ -270,13 +321,14 @@ public class BriefRounds {
             }
             String prompt = "Acceptance criteria of this task:\n" + criteria.stream().map(c -> "- " + c)
                     .collect(Collectors.joining("\n")) + "\n\nThe task as given:\n\n" + BriefParsing.cut(t.str("text"), 16000)
+                    + "\n\nProvided by the tasks this task waits for:\n" + chainProvides(t)
                     + "\n\nThe diff of PR #" + t.num("pr_number") + ":\n\n" + diff;
             taskLog.line("t" + taskId, "info", "brief review of PR #" + t.num("pr_number") + " started");
             ClaudeAnswer answer = claude.review(taskId, BriefReview.SYSTEM, prompt);
             if (!answer.ok()) {
                 throw new IllegalStateException(failure(answer));
             }
-            BriefReview review = BriefReview.parse(answer.text());
+            BriefReview review = BriefReview.parse(answer.text()).withCallsChecked();
             List<BriefReview.Row> misses = review.with("miss");
             int round = t.num("reviews");
             github.comment(slug, t.num("pr_number"), review.comment(t.str("brief"), round + 1));

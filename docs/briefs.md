@@ -108,6 +108,16 @@ kit is in the repo and a new build doesn't add it twice.
   say so in the PR description. A task without `after` doesn't get it. Only the rule is added: not the earlier task's
   PR link, contract or diff. `RoundFlowPromptTest` covers both cases.
 
+- **The reviewer checks calls (H-042)**: the task text carries the task's contract ("Contract of this task:", one
+  `Provides:` / `Needs: ... [on main | provided by task ...]` line per item). The brief reviewer gets the diff and what
+  the tasks in the task's `after` chain provide (`BriefRounds.chainProvides`), and lists every route, SSE event or
+  command the PR calls without creating it, each marked `main`, `chain` or `missing`. A call marked `missing` (not on
+  main and not provided by a task this one waits for) becomes a ❌ on the row "Calls only routes, events and commands
+  that are on main or provided by a task this one waits for", and goes through the usual one automatic round back
+  (`REVIEW_REWORK_ROUNDS`, see Review). Calls on main or from the chain give a ✅ on that row; a PR with no such calls
+  gets no row. Tests: `BriefsTest.aCallToAMissingRouteThatNoEarlierTaskProvidesIsAMiss` and
+  `aCallToARouteOnMainOrFromAnEarlierTaskIsFine` (fake diff and fake reviewer reply).
+
 ## 3. Review
 
 After every push of a brief task, the **brief reviewer** (Claude without tools, on `REVIEW_MODEL`: Opus 5.5, like the

@@ -78,6 +78,7 @@ public class KittStreams {
             Executors.newSingleThreadScheduledExecutor(daemon("kitt-streams-sessions"));
     static final int SESSIONS_EVERY_MS = 1000;
     private volatile Announcer announcer;
+    private final TabStatus tabStatus;
 
     /** @param heartbeatSeconds how often a comment line goes down every stream (cut to 20); 0 for none (tests) */
     public KittStreams(ChangeBus bus, KittDoor door, ConversationStore conversation, HomeFeed home, JsonMapper json,
@@ -87,6 +88,7 @@ public class KittStreams {
         this.home = home;
         this.json = json;
         door.attach(this);
+        tabStatus = new TabStatus(door, json, change -> sender.execute(() -> tellTabs(change)));
         bus.listen(this::changed);
         sessionsTick.scheduleWithFixedDelay(() -> listChanged("sessions"), SESSIONS_EVERY_MS, SESSIONS_EVERY_MS,
                 TimeUnit.MILLISECONDS);
@@ -144,7 +146,7 @@ public class KittStreams {
             case "home" -> ready(new HomeStream(wire, home));
             case "chat" -> ready(new ChatStream(wire, door, conversation, query.get("tab")));
             case "announce" -> announcer == null ? refused(Result.error(404, "announcements are not wired"))
-                    : ready(new AnnounceStream(wire, announcer));
+                    : ready(new AnnounceStream(wire, announcer, tabStatus));
             case "sessions" -> door.sessionsOrNull() == null ? refused(Result.error(404, "sessions are not wired"))
                     : ready(new ListStream(wire, kind, "id", door::sessionsList));
             case "jobs" -> ready(new ListStream(wire, kind, "name", door::jobsList));
@@ -211,6 +213,9 @@ public class KittStreams {
     }
 
     private void changed(Change c) {
+        if (TabStatus.KINDS.contains(c.kind()) && streams.stream().anyMatch(AnnounceStream.class::isInstance)) {
+            tabStatus.changed();
+        }
         switch (c.kind()) {
             case ENTRY -> each(ChatStream.class, s -> sender.execute(s::entries));
             case RUN, JOB, TASK -> listChanged("jobs");
@@ -221,6 +226,17 @@ public class KittStreams {
             });
             default -> { }
         }
+    }
+
+    /** One changed field of {@link TabStatus} to every tab. A tab kitt may no longer read with is told, and then ended. */
+    private void tellTabs(Map<String, Object> change) {
+        boolean mayRead = door.need("read") == null;
+        each(AnnounceStream.class, s -> {
+            s.status(change);
+            if (!mayRead) {
+                s.close();
+            }
+        });
     }
 
     private void listChanged(String kind) {
@@ -262,6 +278,7 @@ public class KittStreams {
 
     /** Waits until everything queued so far has been sent (for tests). */
     public void drain() {
+        tabStatus.drain();
         try {
             sender.submit(() -> { }).get(10, TimeUnit.SECONDS);
         } catch (InterruptedException | ExecutionException | TimeoutException e) {
@@ -274,6 +291,7 @@ public class KittStreams {
             heartbeat.shutdownNow();
         }
         sessionsTick.shutdownNow();
+        tabStatus.close();
         sender.shutdownNow();
         new ArrayList<>(streams).forEach(KittStream::close);
     }

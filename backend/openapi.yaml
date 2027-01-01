@@ -1578,24 +1578,7 @@ paths:
           description: Capabilities; all false while the switch is off.
           content:
             application/json; charset=utf-8:
-              schema:
-                type: object
-                required: [enabled, permissions]
-                properties:
-                  enabled: {type: boolean}
-                  streams: {type: integer, description: "open event streams of kitt"}
-                  conversation: {$ref: "#/components/schemas/KittConversationInfo"}
-                  voice: {$ref: "#/components/schemas/KittVoice"}
-                  permissions:
-                    type: object
-                    required: [chat, jobs, approvals, usage, logs, sessions]
-                    properties:
-                      chat: {type: boolean, description: "read, write, ask"}
-                      jobs: {type: boolean, description: "read, run_job"}
-                      approvals: {type: boolean, description: "approve"}
-                      usage: {type: boolean, description: "read"}
-                      logs: {type: boolean, description: "read"}
-                      sessions: {type: boolean, description: "read, control_sessions"}
+              schema: {$ref: "#/components/schemas/KittClientState"}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
   /api/conversation:
@@ -1741,14 +1724,7 @@ paths:
                 properties:
                   items:
                     type: array
-                    items:
-                      type: object
-                      required: [id, kind, title, at]
-                      properties:
-                        id: {type: string, description: "a brief id, or `question:<task id>`"}
-                        kind: {type: string, enum: [brief, question]}
-                        title: {type: string}
-                        at: {type: string, description: "when the brief became a draft on main of the product repo; of a question, when its task stopped to ask"}
+                    items: {$ref: "#/components/schemas/KittApproval"}
         "403": {$ref: "#/components/responses/KittRefused"}
   /api/approvals/{item}:
     post:
@@ -2939,7 +2915,10 @@ paths:
       x-access: kitt door
       x-machine: true
       description: |
-        Needs `read`. `snapshot` is an `Announcements`, `update` one `Announcement` with its id as the event id.
+        Needs `read`. `snapshot` is an `Announcements` and a `KittTabStatus` in one object. `update` is one `Announcement`
+        with its id as the event id, or, without an event id, a `KittTabStatus` with the one field that changed: kitt's switch,
+        its permissions and the approval bell need no timer (R14). When kitt is switched off it gets that `update` and the
+        stream ends; until kitt is on again a new one is refused with 403.
         `spoken` is true on one stream only. An open stream is also what tells the box that kitt is open. The first
         event is `snapshot` with the full state, also after a reconnect; then `update` events with one item each.
         `error` carries `{"error"}` and ends the stream. A comment line comes at least every 20 s.
@@ -4015,6 +3994,40 @@ components:
         language: {type: string, enum: [auto, en, nl]}
         spoken_today: {type: integer}
         cap: {type: integer}
+    KittClientState:
+      type: object
+      required: [enabled, permissions]
+      properties:
+        enabled: {type: boolean}
+        streams: {type: integer, description: "open event streams of kitt"}
+        conversation: {$ref: "#/components/schemas/KittConversationInfo"}
+        voice: {$ref: "#/components/schemas/KittVoice"}
+        permissions:
+          type: object
+          required: [chat, jobs, approvals, usage, logs, sessions]
+          properties:
+            chat: {type: boolean, description: "read, write, ask"}
+            jobs: {type: boolean, description: "read, run_job"}
+            approvals: {type: boolean, description: "approve"}
+            usage: {type: boolean, description: "read"}
+            logs: {type: boolean, description: "read"}
+            sessions: {type: boolean, description: "read, control_sessions"}
+    KittApproval:
+      type: object
+      required: [id, kind, title, at]
+      properties:
+        id: {type: string, description: "a brief id, or `question:<task id>`"}
+        kind: {type: string, enum: [brief, question]}
+        title: {type: string}
+        at: {type: string, description: "when the brief became a draft on main of the product repo; of a question, when its task stopped to ask"}
+    KittTabStatus:
+      type: object
+      description: |
+        What every tab of kitt shows whatever its screen (R14), on the announcement stream: both fields in the `snapshot`, one of
+        them in an `update`. A field the box could not read is left out.
+      properties:
+        client: {$ref: "#/components/schemas/KittClientState"}
+        approvals: {type: array, items: {$ref: "#/components/schemas/KittApproval"}, description: "the items of `GET /api/approvals`"}
     Announcements:
       type: object
       required: [announcements, settings]

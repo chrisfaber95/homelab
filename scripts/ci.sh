@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # homelab: the checks of every pull request (.github/workflows/ci.yml runs this). Run it yourself
 # before a PR: bash scripts/ci.sh. The frontend/ checks (npm) are a separate job in ci.yml. For the rest of the repo:
-#   lint       shellcheck on the shell scripts, py_compile on the Python (also catches syntax errors = "typecheck")
+#   lint       shellcheck on every shell script, a syntax check and pyflakes on every Python file; a program without an
+#              extension is found by its first line (scripts/list-programs.py, scripts/lint-python.sh)
 #   sizes      no source file over 400 lines, no test over 600 (scripts/check-file-sizes.py)
 #   sqlite     no new code uses SQLite (scripts/check-sqlite.py)
 #   validate   docker compose config on compose.yaml, and the exposure check on its definition
@@ -12,7 +13,10 @@ cd "$(dirname "$(dirname "$(readlink -f "$0")")")"
 
 echo "== shellcheck"
 if command -v shellcheck >/dev/null; then
-  shellcheck -S error scripts/*.sh scripts/lib/*.sh bin/homelab-health bin/homelab-inbox-task bin/homelab-exposure bin/homelab-backend-heap changes/*/*.sh
+  found="$(scripts/list-programs.py shell)"
+  mapfile -t shell_files <<<"$found"
+  shellcheck -S error "${shell_files[@]}"
+  echo "${#shell_files[@]} files checked"
 else
   # In CI (CI=true, set by GitHub Actions) a missing shellcheck is a failure, never a silent skip.
   [[ ${CI:-} == true ]] && { echo "shellcheck is not installed" >&2; exit 1; }
@@ -25,17 +29,22 @@ scripts/check-file-sizes.py
 echo "== no SQLite"
 scripts/check-sqlite.py
 
-echo "== python syntax"
-python3 -I - <<'PY'
-import ast, pathlib
-files = [p for p in pathlib.Path(".").rglob("*.py") if ".git" not in p.parts and "node_modules" not in p.parts]
-files += [pathlib.Path(f) for f in ("bin/homelab-admin", "bin/homelab-backup", "bin/homelab-deploy",
-                                    "bin/homelab-monitor", "bin/llm",
-                                    "bin/llm-route", "bin/homelab-search", "bin/homelab-webhook")]
-for p in files:
-    ast.parse(p.read_text(), str(p))
-print(f"{len(files)} files parse")
+echo "== python"
+found="$(scripts/list-programs.py python)"
+mapfile -t python_files <<<"$found"
+python3 -I - "${python_files[@]}" <<'PY'
+import ast, pathlib, sys
+for name in sys.argv[1:]:
+    ast.parse(pathlib.Path(name).read_text(), name)
+print(f"{len(sys.argv) - 1} files parse")
 PY
+result=0
+scripts/lint-python.sh "${python_files[@]}" || result=$?
+if [[ $result == 3 && ${CI:-} != true ]]; then
+  echo "no linter: skipped (CI would fail here)" >&2
+elif [[ $result != 0 ]]; then
+  exit 1
+fi
 
 echo "== compose config and exposure"
 docker compose -f compose.yaml config --quiet

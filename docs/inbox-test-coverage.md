@@ -6,8 +6,8 @@ document maps **all** of them. Java tests are in `backend/src/test/java/dev/home
 the chat and kitt doors, `frontdoor/` access, CSRF and CSP.
 
 > **H-028 X2:** the Python tests listed as "Python" below that test the removed inbox modules were deleted with the modules; the
-> contract tests (`tests/test_inbox_contract.py`, now run against a Java inbox with `INBOX_CONTRACT_BASE_URL`) and the runner tests
-> stay. The Java tests named in the tables are what covers those behaviours now.
+> contract tests that only read (16 in `tests/test_inbox_contract.py`, run against a Java inbox with `INBOX_CONTRACT_BASE_URL`) and
+> the runner tests stay. The other 41 contract tests needed the removed Python server and never ran again; HL-13 deleted them. The Java tests named in the tables are what covers those behaviours now.
 
 H-028 adds the route-by-route view: for each route of `bin/homelab_inbox/server.py`, and for the doors, the gate and the
 connector, the Java test that covers it (the "Route tables" sections and "Everything else, by route" below). What has no
@@ -196,7 +196,7 @@ exit 2, no prompt or token in the command line, fixtures, `test_runner_contract`
 | `test_inbox_memory_api`, `test_inbox_memory_writes`, `test_inbox_skills_api`, `test_inbox_m5_parity` | 5 + 6 + 2 + 7 | `MemoryReaderTest`, `MemoryWriterTest` |
 | `test_inbox_jobs_writes`, `test_inbox_m6_parity` | 8 + 7 | `JobsWriterTest` |
 | `test_inbox_m1_parity`, `test_inbox_overview_api`, `test_inbox_ported_pages` | 6 + 4 + 11 | `read/` tests and the parity runs against Python (`tests/test_inbox_m1_parity.py`); page serving is the route's |
-| `test_inbox_contract`, `test_inbox_openapi`, `test_inbox_routes`, `test_inbox_facade`, `test_parity` | 57 + 4 + 6 + 15 + 18 | Python by design: the HTTP contract of the Python server, the OpenAPI/route check and the facade that forwards to Java; `proxy/ProxyControllersTest`, `DeadUpstreamTest` test the Java side |
+| `test_inbox_contract`, `test_inbox_openapi`, `test_inbox_routes`, `test_inbox_facade`, `test_parity` | 57 (16 left since HL-13) + 4 + 6 + 15 + 18 | Python by design: the HTTP contract of the inbox, the OpenAPI/route check and the facade that forwards to Java; `proxy/ProxyControllersTest`, `DeadUpstreamTest` test the Java side |
 | `test_inbox_forge`, `test_inbox_search`, `test_search_index`, `test_search_query`, `test_llm_router`, `test_discord_bot` | 14 + 13 + 13 + 17 + 37 + 35 | Python by design: not part of the inbox core (forge proxy, search, LLM router, Discord bot stay Python services) |
 
 ## Not tested anywhere yet

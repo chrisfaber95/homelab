@@ -3,7 +3,6 @@ in tests/fakes/ replays the fixtures. These tests keep the four in step: the rea
 produces the fixtures, the fake replays them, and every exit code is in the table of SCHEMA.md.
 Run: python3 -m unittest discover -s tests"""
 import json
-import os
 import re
 import subprocess
 import sys

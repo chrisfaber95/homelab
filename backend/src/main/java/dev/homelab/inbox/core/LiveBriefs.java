@@ -12,6 +12,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -94,6 +96,20 @@ final class LiveBriefs implements ProductRepo, BriefGitHub, Diffs, RepoProfiles,
             return Files.isRegularFile(f) ? Files.readString(f) : null;
         } catch (IOException e) {
             return null;
+        }
+    }
+
+    /** Reads the clone as {@link #briefFiles} left it; a brief merged as a draft counts from its merge. */
+    @Override
+    public Instant draftSince(String path) {
+        lock().lock();
+        try {
+            String at = git.git(conf.runnerHome().resolve("repos").resolve("product"), "log", "-1", "--first-parent",
+                    "--diff-merges=first-parent", "--no-patch", "--format=%cI", "-G^status: *draft", "origin/main", "--", path)
+                    .strip();
+            return at.isEmpty() ? null : OffsetDateTime.parse(at).toInstant();
+        } finally {
+            lock().unlock();
         }
     }
 

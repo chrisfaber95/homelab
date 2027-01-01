@@ -31,10 +31,10 @@ class LivePortsTest {
 
     @BeforeEach
     void setUp() {
-        ports = new LivePorts(null, null, null, null, null, body -> {
+        ports = new LivePorts(null, null, null, body -> {
             sent.add(body);
             return reply;
-        }, JSON);
+        }, null, JSON);
     }
 
     @Test
@@ -56,7 +56,7 @@ class LivePortsTest {
     @Test
     void theQuickSearchAsksTheRankedResultsAndPassesThemOn() {
         List<String> queries = new ArrayList<>();
-        LivePorts withFind = new LivePorts(null, null, null, null, null, body -> reply, q -> {
+        LivePorts withFind = new LivePorts(null, null, null, body -> reply, q -> {
             queries.add(q);
             return new Upstream.Reply(200, JSON.readTree("{\"results\": [{\"path\": \"docs/kitt.md\", \"snippet\": \"s\"}]}"));
         }, JSON);

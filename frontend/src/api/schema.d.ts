@@ -3073,6 +3073,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;

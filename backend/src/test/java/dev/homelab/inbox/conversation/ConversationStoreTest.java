@@ -223,6 +223,15 @@ class ConversationStoreTest {
     }
 
     @Test
+    void anEntryThatIsTooLargeIsRefusedAndNotStored() throws Exception {
+        String large = "{\"text\":\"" + "a".repeat(64 * 1024) + "\"}";
+        assertThat(body(send("POST", "/api/chat/entries", "discord", large), 413).path("error").asString())
+                .isEqualTo("the body is over 64 KB");
+        body(send("POST", "/api/chat/entries", null, large), 401); // who calls is checked first
+        assertThat(send("GET", "/api/chat/entries?after=0", "reader", null).body()).doesNotContain("aaaa");
+    }
+
+    @Test
     @Order(8)
     void theInternalRoutesAreForThePythonInboxAndNeedTheSecret() throws Exception {
         JsonNode e = body(send("POST", "/internal/conversation/append", null,

@@ -7,6 +7,7 @@ import { LogView } from "../../log";
 import { subscribe } from "../../stream";
 import { showHome } from "../home";
 import { showLimit } from "../own";
+import { showForge } from "./forge";
 import { link, note } from "./parts";
 
 type LiveItem = components["schemas"]["LiveItem"];
@@ -36,7 +37,7 @@ export class LiveSection {
     subscribe({
       url: "/api/stream/overview",
       on: {
-        state: (d) => { this.show(d as Live, hero); showLimit(d); },
+        state: (d) => { this.show(d as Live, hero); showLimit(d); showForge(d); },
         home: showHome, // the Home card's state: it has no stream of its own, the tab holds one
       },
     });

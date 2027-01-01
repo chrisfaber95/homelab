@@ -253,7 +253,7 @@ use them (they use the doors with their own token, `/api/chat/*` and kitt's door
 | `GET /api/overview` | everything the Overview page shows: status sentence, live items, the job timeline, the last five changes, services, switches, a week of usage, health. `application/json; charset=utf-8` |
 | `GET /api/live` | `{items, queued, activity}`, plain `application/json` |
 | `GET /api/log/t<id>`, `/api/log/r<id>` | lines of `logs/<key>.log` from `?from=` (at most 500), `{lines, next, done}`; an unknown id is empty and done |
-| `GET /api/log/f1` | forge's log through forge's own endpoint; 502 `{"error": ...}` when forge does not answer |
+| `GET /api/log/f1` | forge's log as the backend holds it (`docs/dashboard.md`, "Push streams"); 502 `{"error": ...}` while forge can't be reached |
 
 Other keys under `/api/log/` are 404 `{"error": "Not found."}`; a `from` that is not a number is 400. The code is in
 `backend/src/main/java/dev/homelab/inbox/read/`; it is a port of `overview.py`, the log branch of `server.py`, `forge.py`
@@ -263,7 +263,7 @@ Other keys under `/api/log/` are 404 `{"error": "Not found."}`; a `from` that is
 conversation store), where the Java inbox has written them since the cut-over (`LiveFromPostgresTest`). If the database is unreachable the
 read routes answer with an error instead of an empty list. The files `logs/`, `jobs-repo/jobs/*.md`, `repos/homelab/skills/`,
 `new-repos.json`, the monitor and deploy state, `changes.jsonl` and `backup.json` are read from the same paths as Python,
-and forge (`FORGE_URL`) and the LLM helper (`LLM_URL`) are asked over HTTP with the same timeouts. Settings come from the installed
+the LLM helper (`LLM_URL`) is asked over HTTP with the same timeout, and forge (`FORGE_URL`) tells its changes over one connection (`forge/ForgeFeed.java`). Settings come from the installed
 `*.conf` files (`INBOX_CONFIG_DIR`, set in the unit, default `/usr/local/lib/homelab/config`) with the same environment overrides.
 Java reaches forge on the box's own tailnet address (since M5 the unit no longer limits outgoing traffic). Job files are read on each request (Python keeps them in memory between syncs).
 

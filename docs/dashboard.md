@@ -203,8 +203,8 @@ state, when the log is done. A hidden tab closes its stream and opens it again w
 
 | Endpoint | Events | Fed by |
 |---|---|---|
-| `GET /api/stream/log/t<id>` or `r<id>` | `lines`, `done`, `error` | a line written to the log; the task or run changing |
-| `GET /api/stream/overview` | `state` (body of `/api/live` plus `usage_limit`), `home` (body of `/api/home/state?client=homelab`) | tasks, job runs, job files and the Claude usage limit changing; the home state changing (Home Assistant, an action, a switch) |
+| `GET /api/stream/log/t<id>`, `r<id>` or `f1` | `lines`, `done`, `error` | a line written to the log; the task or run changing; forge's own stream (`f1`) |
+| `GET /api/stream/overview` | `state` (body of `/api/live` plus `usage_limit` and `forge`), `home` (body of `/api/home/state?client=homelab`) | tasks, job runs, job files, the Claude usage limit and forge changing; the home state changing (Home Assistant, an action, a switch) |
 | `GET /api/stream/tasks` | `state` (body of `/api/tasks`) | tasks changing |
 | `GET /api/stream/jobs` | `state` (body of `/api/jobs-page`) | job runs, drafts, job files and tasks changing |
 | `GET /api/stream/briefs` | `state` (body of `/api/briefs`) | a brief's status and tasks (builds) changing |
@@ -224,6 +224,12 @@ events of the overview's subscription on the shared client (`frontend/src/stream
 connect and one whenever `HomeController` pushes a change; the open stream counts as a listener of Home Assistant's
 websocket (`docs/home.md`). It follows the home permission of client `homelab`, and the `state` events (live list) are
 unaffected by it.
+
+**Forge.** The backend holds one connection to forge's own `GET /api/stream` (`backend/.../forge/ForgeFeed.java`), made at
+the first question and shared by every page. It keeps the state and the last 1000 log lines, and publishes each change on
+the `ChangeBus`; the Forge card, forge's row under "Running now" and its log follow. A lost connection, or 40 s without even
+a keep-alive, makes forge "not reachable" and is tried again after 1 s, 2 s, 4 s ... up to 30 s, and at once after Start or
+Stop. A forge without that stream (404) can't push, so it is asked every 10 s instead, and the stream is tried first each time.
 
 **State on connect.** Every stream sends the current state at once, so a page opened after a change shows it. A page stream
 sends one `state` event; the log stream sends all lines after the resume position (all of them on a first connect), in
@@ -247,4 +253,4 @@ within 35 s.
 
 **Access.** The streams are under `/api/`, so they get the same front-door check as the pages: only the owner's own
 devices on the tailnet (`FrontDoorFilter`). A caller who may not open a page gets a 403 `{"error": ...}` and nothing is
-streamed. An unknown log key is a 404, a `Last-Event-ID` that is not a number a 400. Forge's log (`f1`) is not pushed.
+streamed. An unknown log key is a 404, a `Last-Event-ID` that is not a number a 400.

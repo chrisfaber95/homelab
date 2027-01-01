@@ -43,7 +43,7 @@ export class MockServer {
   private readonly conns = new Set<Conn>();
   private port = 0;
   /** The `/api/live` body, and what a new overview stream starts with. */
-  live: { items: ReturnType<typeof liveItem>[]; queued: number; activity: string; usage_limit?: object } = { items: [liveItem(274, "Add a visual regression baseline")], queued: 1, activity: "Claude is working" };
+  live: { items: ReturnType<typeof liveItem>[]; queued: number; activity: string; usage_limit?: object; forge?: object | null } = { items: [liveItem(274, "Add a visual regression baseline")], queued: 1, activity: "Claude is working" };
   /** The Home card's state: what a new overview stream starts with, sent as the `home` event. */
   home: Record<string, unknown> = HOME_STATE;
   /** Log lines by key ("t270"), and the keys that are finished. */
@@ -168,7 +168,7 @@ export class MockServer {
     const page = pagePath(path);
     if (page && !this.pages.has(page)) { res.writeHead(404).end(); return; }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-    const log = /^\/api\/stream\/log\/([tr]\d+)$/.exec(path);
+    const log = /^\/api\/stream\/log\/(f1|[tr]\d+)$/.exec(path);
     const conn: Conn = { res, key: log?.[1], page, muted: false };
     this.conns.add(conn);
     res.on("close", () => this.conns.delete(conn));

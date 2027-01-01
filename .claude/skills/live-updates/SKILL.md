@@ -17,7 +17,7 @@ open points: check the code or ask, do not invent them.
   section of `claude/CLAUDE.md` reworded: SSE, or a WebSocket when the client also needs to send a live stream; its
   other points stay.
 - The backend feeds streams from the changes themselves. Do not add a timer that re-reads the database or log files.
-- Push in the Forge service, live updating of the Discord switches on the overview and the "Running now" bug are out of
+- Live updating of the Discord switches on the overview and the "Running now" bug are out of
   scope. That bug's fix is a separate inbox task that must be merged before this build starts: check that it is.
 
 ## The precedent in the repo (read it first)
@@ -75,8 +75,8 @@ in the tab's one stream.
 
 ## Polling that stays
 
-- Forge status keeps its timer, with a comment: push is not possible yet because Forge has no push endpoint, and a
-  later brief removes it.
+- Forge pushes: the backend follows its `/api/stream` over one connection (`forge/ForgeFeed.java`) and the overview's stream
+  carries it. Only a forge from before that stream is asked every 10 s, by the backend, with a comment.
 - Every other data-fetching timer in `frontend/src` and `discord-bot` gets a comment saying why push is impossible;
   list them in the PR description.
 

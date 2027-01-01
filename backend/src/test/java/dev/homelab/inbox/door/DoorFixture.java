@@ -170,9 +170,13 @@ final class DoorFixture {
         final List<String> paused = new ArrayList<>();
         Result research = Result.of(200, "run", 5, "mode", "quick", "url", "http://homelab:8105/research");
         RuntimeException pauseFails;
+        RuntimeException jobsFail;
 
         @Override
         public Map<String, JobInfo> jobs() {
+            if (jobsFail != null) {
+                throw jobsFail;
+            }
             return jobs;
         }
 

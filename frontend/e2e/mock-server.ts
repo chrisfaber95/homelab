@@ -168,7 +168,7 @@ export class MockServer {
     const page = pagePath(path);
     if (page && !this.pages.has(page)) { res.writeHead(404).end(); return; }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-    const log = /^\/api\/stream\/log\/([tr]\d+)$/.exec(path);
+    const log = /^\/api\/stream\/log\/(f1|[tr]\d+)$/.exec(path);
     const conn: Conn = { res, key: log?.[1], page, muted: false };
     this.conns.add(conn);
     res.on("close", () => this.conns.delete(conn));

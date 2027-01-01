@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ConversationDb {
 
-    /** The store cannot be used right now: no database configured or reachable, or the import has not run. */
+    /** The store cannot be used right now: no database configured, or not reachable. */
     public static final class Unavailable extends RuntimeException {
         public Unavailable(String message, Throwable cause) {
             super(message, cause);

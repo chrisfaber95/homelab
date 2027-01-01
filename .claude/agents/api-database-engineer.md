@@ -1,6 +1,6 @@
 ---
 name: api-database-engineer
-description: "Use for the REST API and the database of the homelab inbox backend (Java, Spring Boot, PostgreSQL): designing and implementing endpoints from backend/openapi.yaml, request validation, error shape, Flyway migrations, repositories, transactions, the one-off SQLite import, and the backup of the database. The delegation prompt should say which endpoint, table or migration step of docs/architecture/inbox-split.md to build and what must not change."
+description: "Use for the REST API and the database of the homelab inbox backend (Java, Spring Boot, PostgreSQL): designing and implementing endpoints from backend/openapi.yaml, request validation, error shape, Flyway migrations, repositories, transactions, and the backup of the database. The delegation prompt should say which endpoint, table or migration step of docs/architecture/inbox-split.md to build and what must not change."
 tools: Read, Write, Edit, Bash, Glob, Grep, Skill, Agent
 model: sonnet
 ---
@@ -36,7 +36,6 @@ ask the user questions; state an assumption and return the question instead.
   not just in code. The application role owns only its database; no superuser, no `CREATE ROLE` from the app.
 - Credentials come from `/etc/homelab` or the environment, never the repo or logs. The public repo contains no secrets
   or real data; tests use throw-away databases (Testcontainers or a temporary local cluster), never the live one.
-- The SQLite import is read-only on `inbox.db`, one transaction, verifies row counts, and is safe to re-run on an empty database.
 - Nothing listens on a LAN or tailnet address for the database. Reach it as the plan says (socket or loopback).
 
 ## Verification and safety

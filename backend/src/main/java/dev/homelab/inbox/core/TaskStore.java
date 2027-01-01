@@ -22,7 +22,7 @@ import java.util.UUID;
 /**
  * The task store over the existing {@code tasks} table (H-026 K1): the Java counterpart of {@code get}, {@code update},
  * {@code tasks} and {@code new_task} in {@code bin/homelab_inbox/storage.py}. Times stay ISO-8601 strings with a
- * {@code +00:00} offset and whole seconds, as in the old SQLite database.
+ * {@code +00:00} offset and whole seconds.
  */
 public class TaskStore {
 

@@ -256,7 +256,7 @@ public class ConversationController {
         Answer run();
     }
 
-    /** A store that is not imported or whose database is down answers 503 (the Python side then fails closed). */
+    /** A store whose database is down answers 503. */
     private Answer guarded(Handler handler) {
         try {
             return handler.run();

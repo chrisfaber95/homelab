@@ -50,8 +50,10 @@ class FakeForge implements AutoCloseable {
         if (path.startsWith("/api/stream") && hasStream) {
             x.getResponseHeaders().add("Content-Type", "text/event-stream");
             x.sendResponseHeaders(200, 0);
-            write(x, "retry: 3000\n\n" + event("state", state) + log);
-            open.add(x);
+            synchronized (open) {  // a push right after the state must find this connection
+                write(x, "retry: 3000\n\n" + event("state", state) + log);
+                open.add(x);
+            }
             return;
         }
         String body = path.equals("/api/state") ? state : path.startsWith("/api/log")
@@ -74,8 +76,10 @@ class FakeForge implements AutoCloseable {
     }
 
     void push(String text) throws IOException {
-        for (HttpExchange x : open) {
-            write(x, text);
+        synchronized (open) {
+            for (HttpExchange x : open) {
+                write(x, text);
+            }
         }
     }
 

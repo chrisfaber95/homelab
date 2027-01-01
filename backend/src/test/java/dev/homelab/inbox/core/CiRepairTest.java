@@ -90,7 +90,8 @@ class CiRepairTest {
         CiRepair repair = new CiRepair(store, hub, hub, hub, () -> limitReached, 2);
         AutoMerge merges = new AutoMerge(store, hub, hub, repair, hub, hub, hub, hub, clock);
         new GitHubPoller(store, CoreSettings.shadowDefaults().withSchedulerEnabled(true),
-                new GitHubPoller.GitHubSettings("chris", 2), hub, hub, hub, hub, hub, null, hub, hub, hub, merges, "http://h")
+                "chris", new GitHubPoller.Outside(hub, hub, hub, hub), null,
+                new MainConflicts(store, hub, hub, hub, CoreFixture.telling(hub), 2), merges)
                 .checkPr(task(), new HashSet<>());
     }
 

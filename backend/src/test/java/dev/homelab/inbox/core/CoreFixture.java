@@ -106,6 +106,11 @@ public final class CoreFixture {
         }
     }
 
+    /** Notifications, notes and task log that all end up in {@code fx}, with links to {@code http://homelab:8105}. */
+    static Telling telling(ShadowEffects fx) {
+        return new Telling(fx, fx, fx, "http://homelab:8105");
+    }
+
     static final class MutableClock extends Clock {
         private Instant now;
 

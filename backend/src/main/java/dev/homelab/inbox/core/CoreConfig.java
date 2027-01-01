@@ -260,13 +260,19 @@ class CoreConfig {
     }
 
     @Bean
-    GitHubPoller gitHubPoller(TaskStore store, CoreSettings settings, Effects.GitHubReads reads, Notifier notifier,
-                              TaskLog log, WorkingCopies copies, Effects.TaskHistory history, FollowupChain followups,
-                              Repos repos, TaskCommands commands, Pushes pushes, AutoMerge autoMerge, Settings conf) {
+    MainConflicts mainConflicts(TaskStore store, Repos repos, TaskCommands commands, Pushes pushes, Telling telling,
+                                Settings conf) {
+        return new MainConflicts(store, repos, commands, pushes, telling, conf.confInt("CONFLICT_ROUNDS", 2));
+    }
+
+    @Bean
+    GitHubPoller gitHubPoller(TaskStore store, CoreSettings settings, Effects.GitHubReads reads, Repos repos,
+                              WorkingCopies copies, Effects.TaskHistory history, FollowupChain followups,
+                              MainConflicts conflicts, AutoMerge autoMerge, Settings conf) {
         String owner = System.getenv("OWNER_LOGIN") != null ? System.getenv("OWNER_LOGIN")
                 : conf.conf("OWNER_GITHUB", "chrisfaber95");
-        return new GitHubPoller(store, settings, new GitHubPoller.GitHubSettings(owner, conf.confInt("CONFLICT_ROUNDS", 2)),
-                reads, notifier, log, copies, history, followups, repos, commands, pushes, autoMerge, pageBase(conf));
+        return new GitHubPoller(store, settings, owner, new GitHubPoller.Outside(reads, repos, copies, history), followups,
+                conflicts, autoMerge);
     }
 
     /** The data of the task pages (H-028 W2a): read through the store, the follow-up chain and the briefs. */

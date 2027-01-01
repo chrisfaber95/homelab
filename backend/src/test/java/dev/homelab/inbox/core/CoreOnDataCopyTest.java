@@ -63,14 +63,15 @@ class CoreOnDataCopyTest {
         CoreFixture.Fakes fx = new CoreFixture.Fakes();
         FollowupChain chain = new FollowupChain(store, off, fx, fx, fx, fx, "http://h");
         Cancellations cancellations = new Cancellations();
+        Telling telling = CoreFixture.telling(fx);
 
         assertThat(new Scheduler(store, off, fx, fx, Runnable::run, () -> false).tick()).isEmpty();
         new Recovery(store, off, fx, fx).recover();
         new TaskActions(store, off, cancellations, fx, fx, fx, fx, fx, Runnable::run, clock, "http://h").sweepCapped();
         chain.settleRouted();
-        new GitHubPoller(store, off, new GitHubPoller.GitHubSettings("chris", 2), fx, fx, fx, fx, fx, chain, fx, fx, fx,
-                new AutoMerge(store, fx, fx, new CiRepair(store, fx, fx, fx, () -> false, 2), fx, fx, fx, fx, clock),
-                "http://h").poll();
+        new GitHubPoller(store, off, "chris", new GitHubPoller.Outside(fx, fx, fx, fx), chain,
+                new MainConflicts(store, fx, fx, fx, telling, 2),
+                new AutoMerge(store, fx, fx, new CiRepair(store, fx, fx, fx, () -> false, 2), fx, fx, fx, fx, clock)).poll();
         java.util.Map<String, dev.homelab.inbox.read.Jobs.Job> jobs = java.util.Map.of("daily",
                 JobFixture.parse("daily", "---\nschedule: \"0 7 * * *\"\nkind: box-report\nmodel: claude\n---\nReport.\n"));
         JobEngine engine = new JobEngine(runs, store, off, JobFixture.SETTINGS, () -> jobs,
@@ -78,8 +79,8 @@ class CoreOnDataCopyTest {
         engine.tick();
         engine.releaseHeld();
         Briefs briefs = new Briefs(store, fx, fx, fx, fx, fx, Briefs.Settings.defaults(), clock);
-        new BriefRounds(store, briefs, new BriefRounds.Outside(fx, fx, fx, fx, fx, fx),
-                new Telling(fx, fx, fx, "http://h"), cancellations).settle();
+        new BriefRounds(store, briefs, new BriefRounds.Outside(fx, fx, fx, fx, fx, fx), telling,
+                cancellations).settle();
 
         assertThat(fx.calls()).as("no real task, merge or notification: no effect of the core is called at all").isEmpty();
         assertThat(dump(db, "tasks")).isEqualTo(tasksBefore);

@@ -674,7 +674,7 @@ start `InterruptedRuns` ends the local runs that a restart cut off (`docs/jobs.m
 `askResearch`, `startClaude` and `dispatch` are not called by anything while no route exists (K8/H-027 will).
 
 Left out of K6: the HTTP side of the job pages and `/api/research` (routes, CSRF, JSON errors: K8), the chat permission for
-`research` (K7), the end of a research task (`RoundFinisher.finishResearch`, K2; `JobResearch` is the K6 side of its `Research` hook), the shell script `bin/homelab-inbox-task`
+`research` (K7), the end of a research task (`ResearchFinish`, K2; `JobResearch` is the K6 side of its `Research` hook), the shell script `bin/homelab-inbox-task`
 (read-only tools of a research run, stays as it is), the real `JobIo` (a later task), the job drafts via Claude (`make_draft`,
 a runner process since H-025 R2).
 
@@ -717,7 +717,7 @@ Already Java before K6, with their own tests: `test_inbox_jobs_writes`, `test_in
 Still **nothing switched**: Python's `queue.finish_round` and `run_round` run the tasks; the Java ones are only called by tests
 and (once the scheduler is on, which needs real effects) by K7/H-027.
 
-- `RoundFinisher.finish` ports `finish_round` and `finish_research`: cancelled round, research report (mode and time on
+- `RoundFinisher.finish` ports `finish_round` (the PR: `TaskPr`) and `finish_research` (`ResearchFinish`): cancelled round, research report (mode and time on
   top, `report check:` note), answer, question, refusal, capped (research: nothing pushed; others: the working copy stays
   and the pushed branch is named), no commits = failed, PR opened or updated, brief tasks reviewed instead of notified,
   skill proposal split off and kept only for a `DONE`/`ANSWER` (or Dutch `KLAAR`/`ANTWOORD`) that was not capped. A failing push or PR fails the task

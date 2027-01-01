@@ -121,6 +121,12 @@ class CoreConfig {
     }
 
     @Bean
+    CoreRuntime coreRuntime(Cancellations cancellations, java.util.concurrent.ExecutorService coreExecutor, Clock clock,
+                            Settings conf) {
+        return new CoreRuntime(cancellations, coreExecutor, clock, pageBase(conf));
+    }
+
+    @Bean
     Scheduler scheduler(TaskStore store, CoreSettings settings, RoundRunner runner, TaskLog log,
                         java.util.concurrent.ExecutorService coreExecutor, ClaudeLimit limit) {
         return new Scheduler(store, settings, runner, log, (Executor) coreExecutor, () -> limit.now().reached());
@@ -208,12 +214,14 @@ class CoreConfig {
     }
 
     @Bean
-    RoundFinisher roundFinisher(TaskStore store, WorkingCopies copies, Notifier notifier, ConversationNotes notes,
-                                Pushes pushes, PullRequests pullRequests, Research research, AfterEffects after,
-                                Repos repos, java.util.concurrent.ExecutorService coreExecutor, Clock clock,
-                                Settings conf) {
-        return new RoundFinisher(store, copies, notifier, notes, pushes, pullRequests, research, after, repos,
-                coreExecutor, clock, pageBase(conf));
+    TaskPr taskPr(TaskStore store, Repos repos, Pushes pushes, PullRequests pullRequests, Research research) {
+        return new TaskPr(store, repos, pushes, pullRequests, research);
+    }
+
+    @Bean
+    RoundFinisher roundFinisher(TaskStore store, WorkingCopies copies, Research research, TaskPr taskPr,
+                                AfterEffects after, Telling telling, CoreRuntime runtime) {
+        return new RoundFinisher(store, copies, research, taskPr, after, telling, runtime);
     }
 
     @Bean

@@ -104,7 +104,7 @@ public class AutoMerge {
         }
         if (why == null) {
             try {
-                writes.merge(slug, number, sha, "Merge PR #" + number + ": " + titleOf(t) + " (build without me)");
+                writes.merge(slug, number, sha, "Merge PR #" + number + ": " + TaskPr.title(t, research) + " (build without me)");
             } catch (GitHubHttpException e) {
                 why = "GitHub refused the merge (" + e.code() + ": " + cut(e.body(), 150) + ")";
             }
@@ -120,14 +120,6 @@ public class AutoMerge {
                 "Build without me (" + t.str("brief") + "): every criterion met" + (state == CiState.GREEN ? ", CI green" : "")
                         + ". To undo: revert the PR.", prUrl);
         return true;
-    }
-
-    private String titleOf(Task t) {
-        if (t.has("job")) {
-            String instruction = research.jobInstruction(t.str("job"));
-            return "job " + t.str("job") + ": " + RoundFinisher.firstLine(instruction == null ? "" : instruction);
-        }
-        return "inbox " + t.id() + ": " + RoundFinisher.firstLine(t.str("text"));
     }
 
     private static String text(JsonNode node, String field) {

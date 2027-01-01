@@ -111,6 +111,16 @@ public final class CoreFixture {
         return new Telling(fx, fx, fx, "http://homelab:8105");
     }
 
+    /** Everything in the calling thread, on {@code clock}. */
+    static CoreRuntime runtime(Clock clock) {
+        return new CoreRuntime(new Cancellations(), Runnable::run, clock, "http://homelab:8105");
+    }
+
+    /** A finisher whose every effect is {@code fx}. */
+    static RoundFinisher finisher(TaskStore store, ShadowEffects fx, Clock clock) {
+        return new RoundFinisher(store, fx, fx, new TaskPr(store, fx, fx, fx, fx), fx, telling(fx), runtime(clock));
+    }
+
     static final class MutableClock extends Clock {
         private Instant now;
 

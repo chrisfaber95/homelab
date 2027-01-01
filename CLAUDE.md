@@ -84,7 +84,7 @@ part load automatically from `.claude/rules/` when you work on that part.
 | H-033 voice service (speech-to-text and speech for kitt's voice mode, loopback only, audio never written to a file) | `voice/` (`voice_engine.py`, `voice_server.py`), `scripts/31-voice.sh`, `systemd/homelab-voice.service` | `config/voice.json` | `docs/voice.md` |
 | H-015 forge (Start/Stop on the homelab page, service) | `backend/.../proxy/ForgeController.java`, `deploy/forge.service`, `scripts/25-forge.sh` | `config/forge.env`, `config/inbox.conf` | `docs/projects.md` |
 | F-024 homelab page (JSON API in Java, contract `backend/openapi.yaml`; TypeScript frontend built to `frontend/dist`, served by the Java inbox) | `backend/.../frontdoor/`, `backend/.../read/`, `frontend/` (SCSS stylesheet and fonts in `frontend/src/styles/`) | `INBOX_PORT`, `FRONTEND_DIST` (env) | `docs/dashboard.md` |
-| H-023 Spring Boot backend, the inbox (service `homelab-inbox-backend`; owns 8105 and 8121 since the H-028 cut-over; also the one-off `import-sqlite` command) | `backend/` (`pom.xml`, `mvnw`, `src/`), `scripts/27-backend.sh`, `systemd/homelab-inbox-backend.service` | `BACKEND_HOST`, `BACKEND_PORT` (env, `config/inbox.conf`) | `backend/README.md`, `docs/inbox-backend.md` |
+| H-023 Spring Boot backend, the inbox (service `homelab-inbox-backend`; owns 8105 and 8121 since the H-028 cut-over) | `backend/` (`pom.xml`, `mvnw`, `src/`), `scripts/27-backend.sh`, `systemd/homelab-inbox-backend.service` | `BACKEND_HOST`, `BACKEND_PORT` (env, `config/inbox.conf`) | `backend/README.md`, `docs/inbox-backend.md` |
 | H-024 reads and stores moved to Java (M1: `/api/overview`, `/api/live`, `/api/log/*`; M2: `/api/skills`, `/api/memory`, `/api/memory/e/*`; read-only, no store switched, M5: the memory writes and the memory clone are Java's) | `backend/src/main/java/dev/homelab/inbox/read/`, `backend/src/test/` | `INBOX_CONFIG_DIR` (unit) | `docs/inbox-backend.md` ("Overview, live and log reads (M1)", "Skills and memory reads (M2)") |
 | H-026 inbox core in Java (K1: task store, scheduler, recovery, limits; K4: briefs, planner, brief review, handoff; K6: jobs, research, agent catalogue, job page data; K7: chat actions, approvals, kitt door, gate; effects behind interfaces, real ones with `CORE_EFFECTS=live`) | `backend/src/main/java/dev/homelab/inbox/core/`, `backend/src/main/java/dev/homelab/inbox/door/`, `bin/homelab-backend-heap` (K9: heap measurement) | `core.scheduler.enabled` (`CORE_SCHEDULER_ENABLED`) | `docs/inbox-backend.md` ("Core in shadow"), `docs/inbox-test-coverage.md` (every Python test and its Java equivalent) |
 | H-028 built UI in Java (W5a: `/`, `/app/*`; `./mvnw -Pui package` builds jar and UI together) | `backend/src/main/java/dev/homelab/inbox/core/UiController.java`, `read/EmbeddedUi.java` | `FRONTEND_DIST`, `BACKEND_HOST`, `BACKEND_PORT`, `INBOX_FRONT_DOOR_ENABLED` | `docs/inbox-backend.md` ("The built UI in Java"); staging unit `homelab-inbox-staging` on 8125: `changes/0010-inbox-staging`, `docs/inbox.md` ("Staging the Java inbox"); X1b cut-over (Java owns 8105 and 8121): `changes/0011-inbox-java-cutover`; X2 removed the Python inbox, `docs/inbox.md` ("Cut-over to the Java inbox") |
@@ -99,7 +99,7 @@ part load automatically from `.claude/rules/` when you work on that part.
 The inbox is the Spring Boot backend in `backend/` (`docs/inbox-backend.md`). Packages under `backend/src/main/java/dev/homelab/inbox/`:
 `core` (task store, scheduler, recovery, effects, briefs, jobs, research), `door` (chat and kitt doors, the kitt gate), `frontdoor`
 (tailnet owner check, CSRF, public connector, SSH), `read` (page data, settings, embedded UI), `proxy` (search and forge),
-`conversation`, `memory`, `jobs`, `gitstore`, `runner` (the contract with `runner/*.py`), `db` (Flyway, one-off imports). The Claude work runs as
+`conversation`, `memory`, `jobs`, `gitstore`, `runner` (the contract with `runner/*.py`), `db` (one-off imports of the memory and job clones). The Claude work runs as
 Python processes in `runner/` (`runner/SCHEMA.md`). `docs/inbox-test-coverage.md` maps the removed Python tests to the Java tests.
 
 Addresses: Tailscale `homelab` = `100.85.70.34`; homelab page and inbox `http://homelab.tail4eb878.ts.net:8105`
@@ -129,7 +129,7 @@ Added for brief H-017 (agents: deep research, delivery and a catalogue):
 Added for the inbox split (plan: `docs/architecture/inbox-split.md`):
 - `architect` (agent): where code belongs and the contracts between frontend (TypeScript), backend (Spring Boot) and Python runners; writes plans in `docs/architecture/`.
 - `frontend-developer` (agent): the frontend in TypeScript, against the JSON API of the plan.
-- `api-database-engineer` (agent): the REST API and the PostgreSQL database of the Spring Boot backend (Flyway migrations, the SQLite import, the OpenAPI contract).
+- `api-database-engineer` (agent): the REST API and the PostgreSQL database of the Spring Boot backend (Flyway migrations, the OpenAPI contract).
 
 Added for brief H-019 (Home: a Home Assistant front in kitt, the homelab page and chat):
 - `home-actions` (skill, written for H-019): the picked list, the fixed set of home actions, per-client permission and off-switch, the Home Assistant token in `/etc/homelab`, and what is logged.

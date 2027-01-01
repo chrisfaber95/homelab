@@ -2,7 +2,7 @@ package dev.homelab.inbox.core;
 
 import java.util.Map;
 
-/** One row of the {@code tasks} table, column name to value (what {@code sqlite3.Row} is to the Python inbox). */
+/** One row of the {@code tasks} table, column name to value. */
 public record Task(Map<String, Object> row) {
 
     public Task {

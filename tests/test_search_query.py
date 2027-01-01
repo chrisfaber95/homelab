@@ -40,7 +40,7 @@ def load_script(name):
 
 
 class FakeRouter:
-    def __init__(self, output="We chose sqlite for storage [1]."):
+    def __init__(self, output="We chose postgres for storage [1]."):
         self.output, self.calls = output, []
 
     def __call__(self, conf, body):
@@ -57,13 +57,13 @@ class QueryTest(SearchFixture):
 
     def test_results_show_source_location_date_project_and_link(self):
         ro = self.synced()
-        hits = answer.search(ro, self.conf, "we chose sqlite for storage", k=3)
+        hits = answer.search(ro, self.conf, "we chose postgres for storage", k=3)
         top = hits[0]
         self.assertEqual((top["source"], top["type"], top["project"], top["date"]),
                          ("second-brain", "wiki", "alpha", "2026-11-01"))
         self.assertEqual(top["location"], "Alpha > Decisions")
         self.assertEqual(top["link"], "obsidian://open?vault=second-brain&file=wiki%2Fprojects%2Falpha")
-        self.assertIn("sqlite", top["snippet"])
+        self.assertIn("postgres", top["snippet"])
         code = answer.search(ro, self.conf, "def first", type="repo-code")[0]
         self.assertEqual(code["link"], "https://github.com/chrisfaber95/one/blob/main/app.py")
         turn = answer.search(ro, self.conf, "how do we deploy the dashboard", type="transcript")[0]
@@ -82,7 +82,7 @@ class QueryTest(SearchFixture):
     def test_ask_cites_with_links_and_returns_the_request_id(self):
         ro, router = self.synced(), FakeRouter()
         self.conf["query"]["min_score"] = 0.3
-        r = answer.ask(ro, self.conf, "we chose sqlite for storage", project="alpha", router=router)
+        r = answer.ask(ro, self.conf, "we chose postgres for storage", project="alpha", router=router)
         self.assertTrue(r["found"])
         self.assertEqual((r["request_id"], r["backend"], r["tier"]), ("abc123def456", "local", "easy"))
         self.assertEqual(len(router.calls), 1)
@@ -95,13 +95,13 @@ class QueryTest(SearchFixture):
     def test_ask_hard_uses_the_hard_tier(self):
         ro, router = self.synced(), FakeRouter()
         self.conf["query"]["min_score"] = 0.3
-        r = answer.ask(ro, self.conf, "we chose sqlite for storage", hard=True, router=router)
+        r = answer.ask(ro, self.conf, "we chose postgres for storage", hard=True, router=router)
         self.assertEqual((router.calls[0]["tier"], r["tier"], r["hard"]), ("hard", "hard", True))
 
     def test_uncited_answer_lists_the_sources_it_was_given_and_ignores_invented_numbers(self):
         ro = self.synced()
         self.conf["query"]["min_score"] = 0.0
-        r = answer.ask(ro, self.conf, "sqlite", router=FakeRouter("Probably sqlite [99]."))
+        r = answer.ask(ro, self.conf, "postgres", router=FakeRouter("Probably postgres [99]."))
         self.assertTrue(r["citations"])
         self.assertFalse(any(c["cited"] for c in r["citations"]))
         self.assertNotIn("](", r["answer_markdown"])
@@ -130,7 +130,7 @@ class QueryTest(SearchFixture):
         def broken(conf, body):
             raise answer.AskError(502, "The router failed: boom", "rid1")
         with self.assertRaises(answer.AskError) as cm:
-            answer.ask(ro, self.conf, "sqlite", router=broken)
+            answer.ask(ro, self.conf, "postgres", router=broken)
         self.assertEqual(cm.exception.request_id, "rid1")
 
     def test_query_side_never_writes_the_index(self):
@@ -156,7 +156,7 @@ class QueryTest(SearchFixture):
         self.conf["scrub"] = self.conf["scrub"] + [{"name": "x", "regex": "zzz"}]
         ro = SearchQuery(self.conf, self.emb)
         with self.assertRaises(index.FingerprintMismatch):
-            ro.query("sqlite")
+            ro.query("postgres")
         ro.close()
 
     def test_link_for_unknown_source_is_none(self):
@@ -187,13 +187,13 @@ class ApiTest(SearchFixture):
     def test_http_search_ask_and_filters(self):
         router = FakeRouter()
         base = self.start(router)
-        st, r = self.get(f"{base}/v1/search?q=sqlite+storage&type=wiki&k=2")
+        st, r = self.get(f"{base}/v1/search?q=postgres+storage&type=wiki&k=2")
         self.assertEqual(st, 200)
         self.assertTrue(r["results"] and {h["type"] for h in r["results"]} == {"wiki"})
         self.assertLessEqual(len(r["results"]), 2)
-        st, r = self.get(f"{base}/v1/ask?q=we+chose+sqlite+for+storage&hard=1")
+        st, r = self.get(f"{base}/v1/ask?q=we+chose+postgres+for+storage&hard=1")
         self.assertEqual((st, r["tier"], r["request_id"]), (200, "hard", "abc123def456"))
-        st, r = self.get(f"{base}/v1/ask", {"question": "we chose sqlite for storage", "project": "alpha"})
+        st, r = self.get(f"{base}/v1/ask", {"question": "we chose postgres for storage", "project": "alpha"})
         self.assertEqual((st, r["found"], router.calls[-1]["tier"]), (200, True, "easy"))
         st, r = self.get(f"{base}/v1/filters")
         self.assertIn("alpha", r["projects"])
@@ -226,12 +226,12 @@ class ApiTest(SearchFixture):
         def call(name, args):
             return mcp.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                "params": {"name": name, "arguments": args}})["result"]
-        res = call("search", {"query": "we chose sqlite for storage", "project": "alpha", "k": 2})
+        res = call("search", {"query": "we chose postgres for storage", "project": "alpha", "k": 2})
         text = res["content"][0]["text"]
         self.assertNotIn("isError", res)
         self.assertIn("alpha · wiki · wiki/projects/alpha.md · Alpha > Decisions · 2026-11-01", text)
         self.assertIn("obsidian://", text)
-        res = call("ask", {"question": "we chose sqlite for storage", "hard": True})
+        res = call("ask", {"question": "we chose postgres for storage", "hard": True})
         self.assertIn("[1] alpha", res["content"][0]["text"])
         self.assertIn("abc123def456", res["content"][0]["text"])
         self.assertTrue(call("search", {"query": ""})["isError"])
@@ -265,14 +265,14 @@ class ApiTest(SearchFixture):
                 code = cli.main(list(argv))
             return code, buf.getvalue()
         try:
-            code, out = run("query", "we chose sqlite for storage", "--project", "alpha", "--json")
+            code, out = run("query", "we chose postgres for storage", "--project", "alpha", "--json")
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out)[0]["location"], "Alpha > Decisions")
-            code, out = run("query", "sqlite", "--type", "wiki")
+            code, out = run("query", "postgres", "--type", "wiki")
             self.assertIn("[wiki] alpha · wiki/projects/alpha.md · Alpha > Decisions · 2026-11-01", out)
-            code, out = run("ask", "we chose sqlite for storage", "--hard")
+            code, out = run("ask", "we chose postgres for storage", "--hard")
             self.assertEqual(code, 0)
-            self.assertIn("We chose sqlite for storage [1].", out)
+            self.assertIn("We chose postgres for storage [1].", out)
             self.assertIn("request id abc123def456", out)
             self.assertEqual(answer.route_http.calls[0]["tier"], "hard")
         finally:

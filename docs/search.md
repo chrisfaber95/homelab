@@ -168,7 +168,7 @@ built with another model, chunker version or scrub patterns is refused (as `sync
 
 ### Results
 
-`homelab-search query "where did we decide on sqlite?" --project homelab --type product` prints, per result, the score,
+`homelab-search query "where did we decide on postgres?" --project homelab --type product` prints, per result, the score,
 `[type] project · path · location · date`, a snippet and a link. `--json` gives the same as objects. The HTTP and MCP
 variants return the same fields: `score`, `source`, `type`, `path`, `location` (heading path or `turn N (role)`), `date`,
 `project`, `link`, `snippet`. Filters: `project`, `type` (`wiki`, `product`, `transcript`, `repo-doc`, `repo-code`,

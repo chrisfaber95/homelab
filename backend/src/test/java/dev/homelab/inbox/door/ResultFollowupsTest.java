@@ -81,8 +81,10 @@ class ResultFollowupsTest {
     }
 
     ResultFollowups followups() {
-        return new ResultFollowups(f.db, events, f.store, f.tasks::get, gate::conversationOfTask, () -> "en",
-                dir.resolve("repos.conf"), path -> github.getOrDefault(path, DoorFixture.JSON.createObjectNode()), f.clock);
+        return new ResultFollowups(f.db, events, f.store,
+                new ResultFollowups.KittWork(f.tasks::get, gate::conversationOfTask), () -> "en",
+                new ResultFollowups.GitHub(dir.resolve("repos.conf"),
+                        path -> github.getOrDefault(path, DoorFixture.JSON.createObjectNode())), f.clock);
     }
 
     @AfterEach

@@ -79,8 +79,8 @@ Spoken announcements are made with `POST /api/voice/speak` (`docs/voice.md`, "Sp
 
 ## Results of work kitt started (H-041)
 
-`results/ResultFollowups` posts what became of work kitt started, without Chris asking, into the conversation it came from.
-The link comes from `work_links` (`WorkGate`: task id or PR to conversation id).
+`results/ResultFollowups` posts what became of work kitt started, without Chris asking, into the conversation it came from
+(`CiResults` does the CI part). The link comes from `work_links` (`WorkGate`: task id or PR to conversation id).
 
 | Result | Trigger | Line |
 |---|---|---|

@@ -2,30 +2,23 @@ package dev.homelab.inbox.announce;
 
 import dev.homelab.inbox.announce.AnnounceTexts.Composed;
 import dev.homelab.inbox.announce.AnnounceTexts.Offer;
+import dev.homelab.inbox.announce.Deliveries.Message;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.events.BoxEvent;
 import dev.homelab.inbox.events.BoxEvents;
 import dev.homelab.inbox.events.EventKind;
 import dev.homelab.inbox.push.ChangeBus;
 import dev.homelab.inbox.voice.VoiceSettings;
-import dev.homelab.inbox.voice.VoiceTurns;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Turns box events into kitt's announcements (H-035). It listens for {@link ChangeBus.Kind#EVENT}, collects events into a
@@ -42,13 +35,13 @@ import org.slf4j.LoggerFactory;
  *   <li>test events (the fake feed) are shown on the stream only: never spoken, counted, written to the conversation or
  *       sent to Discord.
  * </ul>
- * No Claude call anywhere: the words come from {@link AnnounceTexts}.
+ * No Claude call anywhere: the words come from {@link AnnounceTexts}. The parts: {@link EventGroup}, {@link Deliveries},
+ * {@link Visits} (presence and the greeting) and {@link Offers}.
  */
 public class Announcer {
 
     public static final int CAP = 8;
     public static final int GREETING_AWAY_MINUTES = 30;
-    private static final Logger LOG = LoggerFactory.getLogger(Announcer.class);
 
     /** An announcement for the open streams; {@code speaker} is the one stream token that may speak it, or null. */
     public record Delivery(Map<String, Object> announcement, String speaker) {}
@@ -57,17 +50,12 @@ public class Announcer {
     private final AnnounceStore store;
     private final AnnounceSettings settings;
     private final VoiceSettings voice;
-    private final ConversationStore conversation;
     private final Clock clock;
-    private final String kittUrl;
-    private final long windowSeconds;
-    private final Presence presence = new Presence();
-    private final List<Consumer<Delivery>> listeners = new CopyOnWriteArrayList<>();
-    private final AtomicLong seq = new AtomicLong();
-    private final Object lock = new Object();
-    private final Object visitLock = new Object();
-    private final List<BoxEvent> pending = new ArrayList<>();
-    private Instant windowStart;
+    private final Visits visits;
+    private final Presence presence;
+    private final Deliveries deliveries;
+    private final EventGroup group;
+    private final Offers offers;
     private volatile Briefings briefings;
     private volatile Predicate<String> resultPosted = id -> false;
 
@@ -77,10 +65,12 @@ public class Announcer {
         this.store = store;
         this.settings = settings;
         this.voice = voice;
-        this.conversation = conversation;
         this.clock = clock;
-        this.kittUrl = kittUrl.endsWith("/") ? kittUrl.substring(0, kittUrl.length() - 1) : kittUrl;
-        this.windowSeconds = windowSeconds;
+        this.visits = new Visits(events, store, settings, voice, conversation, clock, () -> briefings);
+        this.presence = visits.presence();
+        this.deliveries = new Deliveries(store, conversation, presence, clock, kittUrl);
+        this.group = new EventGroup(clock, windowSeconds, this::deliver);
+        this.offers = new Offers(events, store, voice);
     }
 
     public Presence presence() {
@@ -92,7 +82,7 @@ public class Announcer {
     }
 
     public void listen(Consumer<Delivery> l) {
-        listeners.add(l);
+        deliveries.listen(l);
     }
 
     /**
@@ -113,7 +103,7 @@ public class Announcer {
 
     public void onChange(ChangeBus.Change c) {
         if (c.kind() == ChangeBus.Kind.EVENT) {
-            events.find(c.key()).ifPresent(this::add);
+            events.find(c.key()).ifPresent(group::add);
         }
     }
 
@@ -122,76 +112,27 @@ public class Announcer {
         Instant cutoff = Instant.now(clock).minus(Duration.ofMinutes(15));
         for (BoxEvent e : events.recent(200)) {
             if (!e.test() && Instant.from(OffsetDateTime.parse(e.at())).isAfter(cutoff) && store.claimOf(e.id()).isEmpty()) {
-                add(e);
-            }
-        }
-    }
-
-    void add(BoxEvent e) {
-        synchronized (lock) {
-            if (pending.isEmpty()) {
-                windowStart = Instant.now(clock);
-            }
-            if (pending.stream().noneMatch(p -> p.id().equals(e.id()))) {
-                pending.add(e);
-            }
-            if (e.kind() == EventKind.HEALTH_RED) {
-                flush();
-            } else if (e.test() && Boolean.TRUE.equals(e.payload().get("flush"))) {
-                flushTests();  // the post-deploy check does not wait for the window (bin/homelab-voice-check)
+                group.add(e);
             }
         }
     }
 
     /** Called on a timer: delivers the group when its window has passed. */
     public void tick() {
-        synchronized (lock) {
-            if (!pending.isEmpty() && !Instant.now(clock).isBefore(windowStart.plusSeconds(windowSeconds))) {
-                flush();
-            }
-        }
-    }
-
-    /** Delivers the pending test events now and leaves the real ones waiting for their window. */
-    private void flushTests() {
-        List<BoxEvent> test = pending.stream().filter(BoxEvent::test).toList();
-        pending.removeAll(test);
-        if (!test.isEmpty()) {
-            try {
-                deliver(test);
-            } catch (RuntimeException ex) {
-                LOG.error("announcer: could not deliver {} test events: {}", test.size(), ex.toString());
-            }
-        }
-    }
-
-    private void flush() {
-        List<BoxEvent> all = new ArrayList<>(pending);
-        pending.clear();
-        List<BoxEvent> real = all.stream().filter(e -> !e.test()).toList();
-        List<BoxEvent> test = all.stream().filter(BoxEvent::test).toList();
-        for (List<BoxEvent> group : List.of(real, test)) {
-            if (!group.isEmpty()) {
-                try {
-                    deliver(group);
-                } catch (RuntimeException e) {
-                    LOG.error("announcer: could not deliver a group of {}: {}", group.size(), e.toString());
-                }
-            }
-        }
+        group.tick();
     }
 
     // ---- one group out ----
 
-    private void deliver(List<BoxEvent> group) {
+    private void deliver(List<BoxEvent> waiting) {
         String now = events.now();
         if (!settings.speaksUp()) {
-            group.forEach(e -> store.claim(e.id(), "off", now));
+            waiting.forEach(e -> store.claim(e.id(), "off", now));
             return;
         }
-        boolean test = group.get(0).test();
+        boolean test = waiting.get(0).test();
         String target = test || presence.count() > 0 ? "kitt" : "discord";
-        List<BoxEvent> fresh = group.stream().filter(e -> store.claim(e.id(), target, now)).toList();
+        List<BoxEvent> fresh = waiting.stream().filter(e -> store.claim(e.id(), target, now)).toList();
         if (fresh.isEmpty()) {
             return;
         }
@@ -200,132 +141,39 @@ public class Announcer {
         boolean needsNow = fresh.stream().anyMatch(e -> e.kind() == EventKind.HEALTH_RED);
         boolean spoken = !test && target.equals("kitt") && voice.enabled()
                 && (needsNow || (!settings.quiet() && store.countSpoken(settings.day(), CAP)));
-        String id = "a" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
-        Map<String, Object> a = new LinkedHashMap<>();
-        a.put("id", id);
-        a.put("at", now);
-        a.put("test", test);
-        a.put("language", lang);
+        Map<String, Object> a = deliveries.make("a", now, new Message(c.text(), lang, target, spoken, test), Map.of());
         a.put("kinds", c.counts());
         a.put("events", fresh.stream().map(BoxEvent::id).toList());
-        a.put("text", c.text());
         a.put("remark", c.remark());
         a.put("needs_now", needsNow);
-        a.put("spoken", spoken);
-        a.put("target", target);
         a.put("offers", c.offers().stream().map(Offer::toMap).toList());
-        a.put("link", kittUrl + "/?announcement=" + id);
-        store.save(a);
+        deliveries.save(a);
         List<BoxEvent> plain = test ? List.of() : fresh.stream().filter(e -> !resultPosted.test(e.id())).toList();
-        if (!plain.isEmpty()) {
-            // the conversation is where it appears on screen; the ref says where it was delivered, which is what the
-            // Discord bot filters on: only ":discord" is posted. A result already has its own line there.
+        if (!plain.isEmpty()) {  // a result already has its own line in the conversation
             String entry = plain.size() == fresh.size() ? c.text() : AnnounceTexts.compose(plain, lang).text();
-            conversation.append("box", "announcer", "notification", entry, a.get("link").toString(),
-                    "announce:" + id + ":" + target);
+            deliveries.note(a, entry, "announce:" + a.get("id") + ":" + target);
         }
         store.prune(Instant.now(clock).minus(Duration.ofDays(AnnounceStore.KEEP_DAYS)).toString());
-        if (target.equals("kitt")) {
-            Delivery d = new Delivery(a, spoken ? presence.speaker() : null);
-            listeners.forEach(l -> l.accept(d));
-        }
+        deliveries.stream(a);
     }
 
     // ---- presence and the greeting ----
 
-    /** A stream opened: returns its token. The first stream of a visit remembers when kitt was last open. */
+    /** A stream opened: returns its token. */
     public String streamOpened() {
-        synchronized (visitLock) {
-            boolean first = presence.count() == 0;
-            String token = presence.opened();
-            if (first) {
-                store.put("visit_previous", store.get("last_seen").orElse(""));
-                store.put("last_seen", events.now());
-            }
-            return token;
-        }
+        return visits.streamOpened();
     }
 
     public void streamClosed(String token) {
-        synchronized (visitLock) {
-            if (presence.closed(token)) {
-                store.put("last_seen", events.now());
-            }
-        }
+        visits.streamClosed(token);
     }
 
-    /**
-     * What kitt says when it opens: nothing ({@code greet: false}) within the same visit, within 30 minutes of the last one
-     * on the same day, or while "Kitt speaks up" is off; otherwise what changed since the last visit grouped by kind,
-     * without what was announced while kitt was open (or in an earlier greeting). Spoken with voice on; the greeting is
-     * not counted in the cap and is not held back by quiet hours, since Chris just opened kitt. It may carry the
-     * morning briefing that went to Discord (see {@link Briefings}).
-     */
+    /** What kitt says when it opens, or {@code greet: false} ({@link Visits#greeting}). */
     public Map<String, Object> greeting(String hint) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        if (!settings.speaksUp()) {
-            out.put("greet", false);
-            out.put("reason", "Kitt speaks up is off");
-            return out;
-        }
-        synchronized (visitLock) {
-            String prev = presence.count() > 0 ? store.get("visit_previous").orElse("") : store.get("last_seen").orElse("");
-            String today = settings.day();
-            Instant now = Instant.now(clock);
-            Instant since = prev.isEmpty() ? null : Instant.parse(prev);
-            boolean away = since == null || Duration.between(since, now).toMinutes() >= GREETING_AWAY_MINUTES;
-            boolean firstToday = !today.equals(store.get("greeted_day").orElse(""));
-            String key = prev.isEmpty() ? "none" : prev;
-            if (!(away || firstToday) || key.equals(store.get("greeted_for").orElse(""))) {
-                out.put("greet", false);
-                return out;
-            }
-            Instant floor = now.minus(Duration.ofHours(48));
-            Instant from = since == null || since.isBefore(floor) ? floor : since;
-            List<BoxEvent> changed = new ArrayList<>();
-            String stamp = events.now();
-            for (BoxEvent e : events.recent(500)) {
-                if (e.test() || !Instant.from(OffsetDateTime.parse(e.at())).isAfter(from)) {
-                    continue;
-                }
-                Optional<String> claim = store.claimOf(e.id());
-                if (claim.isPresent() && (claim.get().equals("kitt") || claim.get().equals("greeting"))) {
-                    continue;
-                }
-                store.claim(e.id(), "greeting", stamp);  // no-op for one claimed before (Discord, off)
-                changed.add(e);
-            }
-            changed.sort(Comparator.comparing(BoxEvent::at));
-            String lang = settings.effectiveLanguage(hint);
-            Composed c = AnnounceTexts.greeting(changed, lang);
-            String text = c.text();
-            Briefings b = briefings;
-            LocalDate day = LocalDate.parse(today);
-            Optional<String> brief = b == null ? Optional.empty() : b.unplayed(day);
-            if (brief.isPresent()) {
-                text = text + " " + brief.get();
-                b.played(day);
-            }
-            store.put("greeted_day", today);
-            store.put("greeted_for", key);
-            out.put("greet", true);
-            out.put("text", text);
-            out.put("language", lang);
-            out.put("spoken", voice.enabled());
-            out.put("changed", changed.size());
-            out.put("kinds", c.counts());
-            out.put("briefing", brief.isPresent());
-            out.put("away_minutes", since == null ? null : Duration.between(since, now).toMinutes());
-            try {
-                conversation.append("box", "announcer", "notification", text, null, "greeting:" + today + ":kitt");
-            } catch (RuntimeException e) {
-                LOG.warn("announcer: the greeting is not in the conversation: {}", e.toString());
-            }
-            return out;
-        }
+        return visits.greeting(hint);
     }
 
-    // ---- the morning briefing ----
+    // ---- what kitt says at a set time or when Chris asked for it ----
 
     /**
      * Delivers the morning briefing like an announcement, but outside the cap and the quiet hours (Chris chose its time):
@@ -335,28 +183,11 @@ public class Announcer {
      */
     public String deliverBriefing(String day, String text, String lang) {
         String target = presence.count() > 0 ? "kitt" : "discord";
-        String id = "b" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
-        Map<String, Object> a = new LinkedHashMap<>();
-        a.put("id", id);
-        a.put("at", events.now());
-        a.put("test", false);
-        a.put("briefing", true);
-        a.put("language", lang);
-        a.put("kinds", Map.of());
-        a.put("events", List.of());
-        a.put("text", text);
-        a.put("remark", null);
-        a.put("needs_now", false);
-        a.put("spoken", target.equals("kitt") && voice.enabled());
-        a.put("target", target);
-        a.put("offers", List.of());
-        a.put("link", kittUrl + "/?announcement=" + id);
-        store.save(a);
-        conversation.append("box", "announcer", "notification", text, a.get("link").toString(), "briefing:" + day + ":" + target);
-        if (target.equals("kitt")) {
-            Delivery d = new Delivery(a, (boolean) a.get("spoken") ? presence.speaker() : null);
-            listeners.forEach(l -> l.accept(d));
-        }
+        Map<String, Object> a = deliveries.make("b", events.now(),
+                new Message(text, lang, target, target.equals("kitt") && voice.enabled(), false), Map.of("briefing", true));
+        deliveries.save(a);
+        deliveries.note(a, text, "briefing:" + day + ":" + target);
+        deliveries.stream(a);
         return target;
     }
 
@@ -370,26 +201,10 @@ public class Announcer {
         if (presence.count() == 0 || !voice.enabled() || settings.quiet()) {
             return false;
         }
-        String id = "i" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
-        Map<String, Object> a = new LinkedHashMap<>();
-        a.put("id", id);
-        a.put("at", events.now());
-        a.put("test", false);
-        a.put("idea_run", runId);
-        a.put("cut_short", cutShort);
-        a.put("language", lang);
-        a.put("kinds", Map.of());
-        a.put("events", List.of());
-        a.put("text", shortText);
-        a.put("remark", null);
-        a.put("needs_now", false);
-        a.put("spoken", true);
-        a.put("target", "kitt");
-        a.put("offers", List.of());
-        a.put("link", kittUrl + "/?announcement=" + id);
-        store.save(a);
-        Delivery d = new Delivery(a, presence.speaker());
-        listeners.forEach(l -> l.accept(d));
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("idea_run", runId);
+        extra.put("cut_short", cutShort);
+        speak("i", shortText, lang, extra);
         return true;
     }
 
@@ -403,26 +218,15 @@ public class Announcer {
             return false;
         }
         String lang = settings.effectiveLanguage(null);
-        String id = "m" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
-        Map<String, Object> a = new LinkedHashMap<>();
-        a.put("id", id);
-        a.put("at", events.now());
-        a.put("test", false);
-        a.put("meal_plan", true);
-        a.put("language", lang);
-        a.put("kinds", Map.of());
-        a.put("events", List.of());
-        a.put("text", lang.equals("nl") ? nl : en);
-        a.put("remark", null);
-        a.put("needs_now", false);
-        a.put("spoken", true);
-        a.put("target", "kitt");
-        a.put("offers", List.of());
-        a.put("link", kittUrl + "/?announcement=" + id);
-        store.save(a);
-        Delivery d = new Delivery(a, presence.speaker());
-        listeners.forEach(l -> l.accept(d));
+        speak("m", lang.equals("nl") ? nl : en, lang, Map.of("meal_plan", true));
         return true;
+    }
+
+    /** Spoken down the stream; what it is about is in the conversation already. */
+    private void speak(String prefix, String text, String lang, Map<String, Object> extra) {
+        Map<String, Object> a = deliveries.make(prefix, events.now(), new Message(text, lang, "kitt", true, false), extra);
+        deliveries.save(a);
+        deliveries.stream(a);
     }
 
     // ---- kitt's own actions (H-036) ----
@@ -454,33 +258,18 @@ public class Announcer {
         String target = test || channel.equals("kitt") ? "kitt" : "discord";
         boolean spoken = !test && wantSpoken && target.equals("kitt") && voice.enabled() && !settings.quiet()
                 && store.countSpoken(settings.day(), CAP);
-        String id = "o" + Instant.now(clock).toEpochMilli() + "-" + seq.incrementAndGet();
-        Map<String, Object> a = new LinkedHashMap<>();
-        a.put("id", id);
-        a.put("at", events.now());
-        a.put("test", test);
-        a.put("own", true);
-        a.put("entry", entry);
-        a.put("language", lang);
-        a.put("kinds", Map.of());
-        a.put("events", List.of());
-        a.put("text", body);
-        a.put("remark", null);
-        a.put("needs_now", false);
-        a.put("spoken", spoken);
-        a.put("target", target);
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("own", true);
+        extra.put("entry", entry);
+        Map<String, Object> a = deliveries.make("o", events.now(), new Message(body, lang, target, spoken, test), extra);
         a.put("offers", offers);
-        a.put("link", kittUrl + "/?announcement=" + id);
-        store.save(a);
+        deliveries.save(a);
         if (!test) {
-            conversation.append("box", "announcer", "notification", body, a.get("link").toString(), "own:" + id + ":" + target);
+            deliveries.note(a, body, "own:" + a.get("id") + ":" + target);
         }
-        if (target.equals("kitt")) {
-            Delivery d = new Delivery(a, spoken ? presence.speaker() : null);
-            listeners.forEach(l -> l.accept(d));
-        }
+        deliveries.stream(a);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("id", id);
+        out.put("id", a.get("id"));
         out.put("target", target);
         out.put("spoken", spoken);
         return out;
@@ -523,72 +312,8 @@ public class Announcer {
         }
     }
 
-    /**
-     * Runs one offer of an announcement. It runs only after an explicit confirm: {@code tap}, or {@code voice} when
-     * "Approve by voice" is on and {@code answer} is a spoken yes (H-033's rules; the read-back and the 30 s are the app's).
-     * Nothing runs without it. An offer is taken once. "open it" starts nothing: it names the brief to open in the
-     * existing approval, which has its own confirm.
-     */
+    /** Runs one offer of an announcement after an explicit confirm ({@link Offers#run}). */
     public Outcome offer(String announcementId, String offerId, String confirm, String answer, OfferPorts ports) {
-        if (confirm == null || confirm.isBlank()) {
-            return Outcome.error(400, "an offer needs an explicit confirm: a tap, or a spoken yes");
-        }
-        if (confirm.equals("voice")) {
-            if (!voice.approveByVoice()) {
-                return Outcome.error(403, "approving by voice is off, so an offer takes a tap");
-            }
-            if (answer == null || !VoiceTurns.isYes(answer)) {
-                return Outcome.error(403, "only a spoken yes confirms an offer");
-            }
-        } else if (!confirm.equals("tap")) {
-            return Outcome.error(400, "confirm is tap or voice");
-        }
-        Map<String, Object> a = announcementId == null ? null : store.find(announcementId).orElse(null);
-        Map<?, ?> offer = null;
-        if (a != null && a.get("offers") instanceof List<?> l) {
-            for (Object o : l) {
-                if (o instanceof Map<?, ?> m && offerId != null && offerId.equals(m.get("id"))) {
-                    offer = m;
-                }
-            }
-        }
-        if (offer == null) {
-            return Outcome.error(404, "no such offer");
-        }
-        BoxEvent e = events.find(String.valueOf(offer.get("event"))).orElse(null);
-        if (e == null) {
-            return Outcome.error(404, "the event of this offer is gone");
-        }
-        String action = String.valueOf(offer.get("action"));
-        String once = announcementId + ":" + offerId;
-        if (!store.once(once)) {
-            return Outcome.error(409, "this offer was already taken");
-        }
-        Outcome r;
-        try {
-            r = switch (action) {
-                case "retry" -> e.payload().get("task") instanceof Number n ? ports.retry(n.longValue())
-                        : Outcome.error(400, "the event names no task");
-                case "open_it" -> new Outcome(200, Map.of("action", "open_it", "brief", String.valueOf(e.payload().get("brief")),
-                        "approvals", "/api/approvals"));
-                case "revert_pr" -> ports.startTask(revertText(e));
-                default -> Outcome.error(400, "unknown offer");
-            };
-        } catch (RuntimeException ex) {
-            store.forget(once);
-            throw ex;
-        }
-        if (!r.ok()) {
-            store.forget(once);  // nothing ran: it may be offered again
-        }
-        return r;
-    }
-
-    private static String revertText(BoxEvent e) {
-        Map<String, Object> m = e.payload();
-        String repo = String.valueOf(m.get("repo"));
-        return "The deploy of " + repo + " failed at commit " + m.get("sha") + " (" + m.get("message") + "). Prepare a revert "
-                + "PR for the change that broke it, on a branch of " + (m.get("slug") == null ? repo : m.get("slug"))
-                + ". Open the PR and do not merge it.";
+        return offers.run(announcementId, offerId, confirm, answer, ports);
     }
 }

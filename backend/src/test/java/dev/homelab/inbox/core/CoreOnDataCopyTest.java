@@ -78,7 +78,8 @@ class CoreOnDataCopyTest {
         engine.tick();
         engine.releaseHeld();
         Briefs briefs = new Briefs(store, fx, fx, fx, fx, fx, Briefs.Settings.defaults(), clock);
-        new BriefRounds(store, briefs, fx, fx, fx, fx, fx, fx, fx, fx, fx, cancellations, "http://h").settle();
+        new BriefRounds(store, briefs, new BriefRounds.Outside(fx, fx, fx, fx, fx, fx),
+                new Telling(fx, fx, fx, "http://h"), cancellations).settle();
 
         assertThat(fx.calls()).as("no real task, merge or notification: no effect of the core is called at all").isEmpty();
         assertThat(dump(db, "tasks")).isEqualTo(tasksBefore);

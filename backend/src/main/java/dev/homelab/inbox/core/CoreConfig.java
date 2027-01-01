@@ -102,6 +102,11 @@ class CoreConfig {
     }
 
     @Bean
+    Telling telling(Notifier notifier, ConversationNotes notes, TaskLog log, Settings conf) {
+        return new Telling(notifier, notes, log, pageBase(conf));
+    }
+
+    @Bean
     Cancellations cancellations() {
         return new Cancellations();
     }
@@ -236,10 +241,9 @@ class CoreConfig {
     @Bean
     BriefRounds briefRounds(TaskStore store, Briefs briefs, Repos repos, Effects.RepoProfiles profiles,
                             Effects.BriefClaude claude, Effects.Diffs diffs, Effects.BriefGitHub github,
-                            PullRequests pullRequests, Notifier notifier, ConversationNotes notes, TaskLog log,
-                            Cancellations cancellations, Settings conf) {
-        return new BriefRounds(store, briefs, repos, profiles, claude, diffs, github, pullRequests, notifier, notes, log,
-                cancellations, pageBase(conf));
+                            PullRequests pullRequests, Telling telling, Cancellations cancellations) {
+        return new BriefRounds(store, briefs,
+                new BriefRounds.Outside(repos, profiles, claude, diffs, github, pullRequests), telling, cancellations);
     }
 
     @Bean

@@ -798,7 +798,7 @@ The briefs of `bin/homelab_inbox/briefs.py` exist in Java with the same behaviou
 |---|---|---|
 | `BriefParsing` | `split_frontmatter`, `load_briefs` (one file), `task_limit`, `parse_plan`, `parse_review`, `REVIEW_SKIP`, the status edits of `set_brief_status` and `handoff` | Pure text and JSON handling, no I/O |
 | `Briefs` | `load_briefs`, `builds`, `build_left_nothing`, `live_build`, `set_brief_status`, `start_build`, `add_new_repo`, `merge_setup_pr`, `helpers.merges_itself` | Brief intake and the builds |
-| `BriefRounds` | `plan_task`, `review_pr`, `review_diff`, `handoff`, `settle_briefs` | Planning into tasks or a question back to the user, the PR review with one rework round, the handoff PR |
+| `BriefRounds` (`BriefPlanner`, `BriefReviewer`, `BriefHandoff`) | `plan_task`, `review_pr`, `review_diff`, `handoff`, `settle_briefs` | Planning into tasks or a question back to the user, the PR review with one rework round, the handoff PR |
 | `BriefPages` | `overview.briefs_data`, `brief_data`, `brief_view`, `build_view` | The data of the Briefs page; no route uses it |
 
 Everything outside the task store goes through new interfaces in `Effects` (`ProductRepo`, `BriefGitHub`, `BriefClaude`,

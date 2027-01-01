@@ -1535,6 +1535,7 @@ paths:
         "404": {description: "no such task / no runnable job / unknown confirm token", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "409": {description: "task not waiting / brief not a draft / already building / approval failed", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "410": {description: "confirmation expired or already used", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "429": {description: "daily limit", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "500": {description: "the action failed", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "the action failed; see the inbox journal"}}}}
     get:
@@ -1637,6 +1638,7 @@ paths:
               schema: {$ref: "#/components/schemas/KittSent"}
         "400": {description: "send a question or a task with a text (or bad request: ...)", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "send a question or a task with a text"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "429": {description: Daily task limit, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "502": {description: Task started but not in the thread, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "the task started but is not in the thread"}}}}
   /api/logs:
@@ -1763,6 +1765,7 @@ paths:
         "400": {description: Unknown decision, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "409": {description: Not a brief, not a draft, already building, or approval failed, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "429": {description: Daily task limit, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/jobs:
     get:
@@ -1813,6 +1816,7 @@ paths:
         "403": {$ref: "#/components/responses/KittRefused"}
         "400": {description: The job file cannot be changed, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "404": {description: No usable job, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "no usable job 'x'"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "502": {description: The jobs branch is not available, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/health:
     get:
@@ -1880,6 +1884,7 @@ paths:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/KittNewConversation"}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/conversations/{id}:
     get:
       tags: [kitt door]
@@ -1948,6 +1953,7 @@ paths:
         "400": {description: "send a question or a task with a text", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/work/interrupt:
     post:
       tags: [kitt door]
@@ -1965,6 +1971,7 @@ paths:
           content:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/WorkInterrupted"}}
         "409": {description: "nothing is running to interrupt", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "503": {description: "working sessions are not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
@@ -1993,6 +2000,7 @@ paths:
           content:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/WorkResumed"}}
         "409": {description: "not paused, or the limit still holds; the text says which", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "503": {description: "working sessions are not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
@@ -2035,6 +2043,7 @@ paths:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MergeDecision"}}
         "404": {description: "no such merge confirmation", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "409": {description: "this merge was already confirmed, cancelled or failed", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "502": {description: "GitHub refused the merge", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "503": {description: "merge confirmation is not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
@@ -2074,6 +2083,7 @@ paths:
           description: OK
           content:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/IdeaStopped"}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "503": {description: "idea runs are not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
@@ -2113,6 +2123,7 @@ paths:
         "400": {description: "no prompt, or one that is too long", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "404": {description: "no such session", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "409": {description: "not running, still running, or nothing to resume", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "500": {description: "the session could not be stopped or resumed", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
   /api/sessions/{id}/transcript:
@@ -2198,6 +2209,7 @@ paths:
         "400": {description: "no name, or an unknown mark", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/meals/plan:
     get:
       tags: [kitt door]
@@ -2237,6 +2249,7 @@ paths:
           description: OK
           content:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanStarted"}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "503": {description: "the dinner planner is not running", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
@@ -2257,6 +2270,7 @@ paths:
           content:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanState"}}
         "409": {description: "there is no plan, or it is not in the state this needs", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "503": {description: "no new dinner could be made just now", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
@@ -2287,6 +2301,7 @@ paths:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanState"}}
         "400": {description: "not a weekday, or a day without a dinner", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "409": {description: "there is no plan, or it is not in the state this needs", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "503": {description: "no new dinner could be made just now; the plan stays as it is", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
@@ -2320,6 +2335,7 @@ paths:
         "409": {description: "there is no plan, or it is not in the state this needs", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/announcements:
     get:
       tags: [kitt door]
@@ -2396,6 +2412,7 @@ paths:
         "400": {description: "no text, or an unknown channel", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/announcements/settings:
     post:
       tags: [kitt door]
@@ -2428,6 +2445,7 @@ paths:
         "400": {description: "a value that is not allowed; the text says which", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/greeting:
     get:
       tags: [kitt door]
@@ -2481,6 +2499,7 @@ paths:
         "400": {description: "no confirm, or an offer that cannot run", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "404": {description: "no such offer, or its event is gone", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "409": {description: "this offer was already taken, or the task is not failed", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "429": {description: "daily task limit", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
   /api/own:
@@ -2537,6 +2556,7 @@ paths:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/UsageLimit"}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/own/setup:
     post:
       tags: [kitt door]
@@ -2568,6 +2588,7 @@ paths:
         "400": {description: "a value that is not allowed; the text says which", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/kitt/acts-on-its-own:
     get:
       tags: [kitt door]
@@ -2672,6 +2693,7 @@ paths:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/HomePicked"}}
         "400": {description: "no item, or a kind that cannot be picked", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "404": {description: "Home Assistant does not know this item", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "502": {description: "Home Assistant is not reachable", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
   /api/home/action:
@@ -2704,6 +2726,7 @@ paths:
           content:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/HomeDone"}}
         "400": {description: "unknown client", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "502": {description: "Home Assistant is not reachable", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
@@ -2760,6 +2783,7 @@ paths:
           content:
             application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/VoiceSpeech"}}
         "400": {description: "no text, or an unknown language", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
         "502": {description: "the voice service could not make that speech", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
@@ -3048,6 +3072,10 @@ components:
       description: "`{\"error\": \"Not found.\"}`."
       content:
         application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}
+    DoorBodyTooLarge:
+      description: "The body of a door's call is over 64 KB. Answered after the check of who calls; nothing is done."
+      content:
+        application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "the body is over 64 KB"}}
     PageNotFound:
       description: "HTML page 'not found' ('Not found.')."
       content:
@@ -3989,7 +4017,7 @@ components:
         id: {type: string, description: "a brief id, or `question:<task id>`"}
         kind: {type: string, enum: [brief, question]}
         title: {type: string}
-        at: {type: string}
+        at: {type: string, description: "when the brief became a draft on main of the product repo; of a question, when its task stopped to ask"}
     KittTabStatus:
       type: object
       description: |

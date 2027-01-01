@@ -14,6 +14,7 @@ import dev.homelab.inbox.proxy.Upstream;
 import dev.homelab.inbox.read.Jobs;
 import dev.homelab.inbox.read.Jobs.Job;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,11 +41,12 @@ public class LivePorts implements Briefs, JobsPort, Search {
         Upstream.Reply post(ObjectNode body);
     }
 
+    /** The job files, their runs, and what starts and writes them. */
+    record JobParts(Jobs files, JobRuns runs, JobEngine engine, JobsWriter writer) {}
+
     private final dev.homelab.inbox.core.Briefs briefs;
-    private final Jobs jobs;
-    private final JobRuns runs;
-    private final JobEngine engine;
-    private final JobsWriter writer;
+    private final DraftDates drafts;
+    private final JobParts jobs;
     /** {@code GET <searchUrl>/v1/search?q=...}: status and parsed body. */
     public interface FindCall {
         Upstream.Reply get(String query);
@@ -58,20 +60,13 @@ public class LivePorts implements Briefs, JobsPort, Search {
     private final FindCall find;
     private final JsonMapper json;
 
-    public LivePorts(dev.homelab.inbox.core.Briefs briefs, Jobs jobs, JobRuns runs, JobEngine engine, JobsWriter writer,
-                     AskCall ask, JsonMapper json) {
-        this(briefs, jobs, runs, engine, writer, ask, null, json);
-    }
-
-    public LivePorts(dev.homelab.inbox.core.Briefs briefs, Jobs jobs, JobRuns runs, JobEngine engine, JobsWriter writer,
-                     AskCall ask, FindCall find, JsonMapper json) {
-        this.find = find;
+    LivePorts(dev.homelab.inbox.core.Briefs briefs, DraftDates drafts, JobParts jobs, AskCall ask, FindCall find,
+              JsonMapper json) {
         this.briefs = briefs;
+        this.drafts = drafts;
         this.jobs = jobs;
-        this.runs = runs;
-        this.engine = engine;
-        this.writer = writer;
         this.ask = ask;
+        this.find = find;
         this.json = json;
     }
 
@@ -99,6 +94,11 @@ public class LivePorts implements Briefs, JobsPort, Search {
     }
 
     @Override
+    public Instant draftSince(String id) {
+        return briefs.load().stream().filter(b -> b.id().equals(id)).findFirst().map(drafts::since).orElse(null);
+    }
+
+    @Override
     public boolean liveBuild(String id) {
         return briefs.liveBuild(id).isPresent();
     }
@@ -121,34 +121,34 @@ public class LivePorts implements Briefs, JobsPort, Search {
     @Override
     public Map<String, JobInfo> jobs() {
         Map<String, JobInfo> out = new TreeMap<>();
-        jobs.load().forEach((name, j) -> out.put(name, new JobInfo(j.name(), j.error(), j.kind(), j.when(), j.schedule(),
+        jobs.files().load().forEach((name, j) -> out.put(name, new JobInfo(j.name(), j.error(), j.kind(), j.when(), j.schedule(),
                 j.model(), j.deliver(), j.paused(), j.cron())));
         return out;
     }
 
     @Override
     public List<RunInfo> runs(String name, int limit) {
-        return runs.runs(name, limit).stream().map(LivePorts::run).toList();
+        return jobs.runs().runs(name, limit).stream().map(LivePorts::run).toList();
     }
 
     @Override
     public Optional<RunInfo> run(long id) {
-        return runs.run(id).map(LivePorts::run);
+        return jobs.runs().run(id).map(LivePorts::run);
     }
 
     @Override
     public long dispatch(String name) {
-        Job job = jobs.load().get(name);
+        Job job = jobs.files().load().get(name);
         if (job == null || !job.ok()) {
             throw new IllegalStateException("no runnable job '" + name + "'");
         }
-        return engine.dispatch(job, engine.now(), true);
+        return jobs.engine().dispatch(job, jobs.engine().now(), true);
     }
 
     @Override
     public void pause(String name, boolean paused, String message) {
         try {
-            writer.pause(name, paused, message);
+            jobs.writer().pause(name, paused, message);
         } catch (JobsWriter.Refused e) {
             throw new IllegalArgumentException(e.getMessage(), e);
         } catch (RuntimeException e) {
@@ -158,7 +158,7 @@ public class LivePorts implements Briefs, JobsPort, Search {
 
     @Override
     public Result research(String question, String mode, String source) {
-        JobEngine.Asked a = engine.askResearch(question, mode, source);
+        JobEngine.Asked a = jobs.engine().askResearch(question, mode, source);
         return new Result(a.code(), new LinkedHashMap<>(a.body()));
     }
 

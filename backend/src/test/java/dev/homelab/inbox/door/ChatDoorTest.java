@@ -92,6 +92,14 @@ class ChatDoorTest {
     }
 
     @Test
+    void aBodyThatIsTooLargeIsRefusedAndNothingStarts() throws Exception {
+        String large = "{\"action\":\"task\",\"repo\":\"auto\",\"text\":\"" + "a".repeat(Req.MAX_BODY) + "\"}";
+        assertThat(call("tok-discord", large).status()).isEqualTo(413);
+        assertThat(f.count("SELECT COUNT(*) FROM tasks")).isZero();
+        assertThat(call("nope", large).status()).isEqualTo(401); // the token is checked first
+    }
+
+    @Test
     void theDoorOnlyAnswersLoopbackAndOnlyItsOwnPath() {
         Req remote = new Req("POST", "/api/chat/action", Map.of(), Map.of("Authorization", "Bearer tok-discord"),
                 "{\"action\":\"state\"}".getBytes(), "100.1.2.3", 5555, 8105);

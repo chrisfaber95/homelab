@@ -1,5 +1,6 @@
 package dev.homelab.inbox.door;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,6 +24,11 @@ public final class Ports {
 
         /** All briefs on main. */
         List<Brief> all();
+
+        /** Since when this brief is a draft on main; null when that is not known. */
+        default Instant draftSince(String id) {
+            return null;
+        }
 
         /** Whether a build of this brief still counts ({@code live_build}). */
         boolean liveBuild(String id);

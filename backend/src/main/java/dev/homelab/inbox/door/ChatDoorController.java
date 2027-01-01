@@ -21,8 +21,6 @@ import tools.jackson.databind.json.JsonMapper;
 @RestController
 class ChatDoorController {
 
-    private static final int MAX_BODY = 64 * 1024;
-
     private final ChatDoor door;
     private final JsonMapper json;
 
@@ -37,7 +35,7 @@ class ChatDoorController {
         for (String name : Collections.list(in.getHeaderNames())) {
             headers.put(name, in.getHeader(name));
         }
-        byte[] body = in.getInputStream().readNBytes(MAX_BODY);
+        byte[] body = Req.read(in.getInputStream());
         Req req = new Req(in.getMethod(), in.getRequestURI(), Map.of(), headers, body, in.getRemoteAddr(),
                 in.getRemotePort(), in.getLocalPort());
         Result result = door.handle(req).orElseGet(() -> Result.error(403, "not a call this door answers"));

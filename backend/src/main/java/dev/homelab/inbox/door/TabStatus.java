@@ -88,7 +88,10 @@ final class TabStatus {
         }
     }
 
-    /** Without what differs on every read: the count of open streams, and the time of a brief, which is "now". */
+    /**
+     * Without what is no news: the count of open streams, and the time of an item, which is "now" on every read for a brief
+     * whose draft date is unknown.
+     */
     private static Object comparable(Object value) {
         if (value instanceof List<?> items) {
             return items.stream().map(TabStatus::comparable).toList();

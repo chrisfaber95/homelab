@@ -25,10 +25,11 @@ Installer: `scripts/27-backend.sh` (root, idempotent,
 | Jar | root checks the build output (plain file, valid zip, contains the backend's classes) and copies it to `/usr/local/lib/homelab/inbox-backend/inbox-backend.jar` (root-owned, 644); root never runs it |
 | Unit | `systemd/homelab-inbox-backend.service` → `/etc/systemd/system/`, enabled and started; restarted when the jar or the unit changed |
 | Account | `inbox-runner` (the account of the old inbox): the PostgreSQL role `inbox_app` trusts that name through peer authentication, a `DynamicUser` would be refused |
-| Network | binds `127.0.0.1:8130` (`BACKEND_HOST`, `BACKEND_PORT`; the port is also in `config/inbox.conf`). Listens on loopback only; since M5 outgoing traffic is not limited (git push to GitHub, see "Memory writes (M5)"). No ufw rule, nothing on the tailnet |
+| Settings | all in the unit: the front door, live effects, the scheduler and the kitt gate are on. Until January 2027 they were only in two drop-ins that `changes/0011-inbox-java-cutover` had written, which a rebuilt box would not have had; `scripts/27-backend.sh` removes those files |
+| Network | `127.0.0.1:8105` for the doors, and only on the tailnet address the page (8105) and the kitt gate (8121). Inside the ufw rule `8100:8199` on `tailscale0`; the script opens nothing. The port is `INBOX_PORT` in `config/inbox.conf`. Outgoing traffic is not limited (git push to GitHub) |
 | Database | `SPRING_DATASOURCE_URL=jdbc:postgresql://localhost/inbox?socketFactory=org.newsclub.net.unix.AFUNIXSocketFactory$FactoryArg&socketFactoryArg=/var/run/postgresql/.s.PGSQL.5432`, user `inbox_app`, no password. pgjdbc reaches the socket through junixsocket (`junixsocket-core` 2.11.1, pinned in `backend/pom.xml`). The datasource and Flyway stay switched off in `application.properties` until B4 adds the schema, so for now the service does not open a connection |
-| Heap | `-Xms64m -Xmx256m`, `-XX:MaxMetaspaceSize=128m`, `-XX:MaxDirectMemorySize=64m`, serial GC (one small service, few threads), `-XX:+ExitOnOutOfMemoryError`; the unit has `MemoryMax=640M` as a ceiling for everything else (metaspace, code cache, thread stacks, junixsocket's native library) |
-| Hardening | `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernel*`, `ProtectControlGroups`, `ProtectClock`, `RestrictNamespaces`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, empty capability set. No `MemoryDenyWriteExecute`: the JVM's JIT needs it |
+| Heap | `-Xms64m -Xmx256m`, `-XX:MaxMetaspaceSize=128m`, `-XX:MaxDirectMemorySize=64m`, serial GC (one small service, few threads), `-XX:+ExitOnOutOfMemoryError`; the unit has no `MemoryMax`: tasks run in its cgroup and a ceiling would kill them |
+| Hardening | `ProtectKernel*`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `RestrictRealtime`, `RestrictAddressFamilies`, and only the capabilities `sudo -u inbox` needs. Not `NoNewPrivileges`, `ProtectSystem` or `PrivateTmp`: it starts the runners through `sudo` and writes their files. No `MemoryDenyWriteExecute`: the JVM's JIT needs it |
 
 ## The facade: forwarding from the Python server (B6)
 
@@ -108,15 +109,14 @@ handlers answer again at once.
 
 1. B2 is in place: account `inbox-runner`, PostgreSQL running, database `inbox` exists.
 2. JDK 21 at `/usr/lib/jvm/java-21-openjdk-amd64`; the Maven build succeeds and leaves exactly one jar.
-3. `GET http://127.0.0.1:8130/api/backend/health` answers `"status":"ok"` (45 tries, 2 s apart).
-4. The main process runs as `inbox-runner`; every TCP listener of that process is on loopback, and `127.0.0.1:8130`
-   is one of them.
+3. `GET http://127.0.0.1:8105/api/backend/health` answers `"status":"ok"` (45 tries, 2 s apart).
+4. The main process runs as `inbox-runner` and listens on exactly three addresses: `127.0.0.1:8105`, and 8105 and 8121 on
+   the tailnet address.
 5. PostgreSQL still has an empty `listen_addresses`.
-6. The facade secret file exists (0600, `inbox-runner`); a request without it gets 403, with it not 403.
+6. The secret of the internal routes exists (0600, `inbox-runner`).
 
-`bin/homelab-exposure` checks the same from the repo side (the unit sets `BACKEND_HOST=127.0.0.1`, the port agrees with
-`config/inbox.conf`, `ReadWritePaths` is only the memory clone, `server.address` defaults to loopback, the script touches no ufw) and, on the
-box, that port 8130 listens on `127.0.0.1` only. The `exposure-checker` agent knows about it through that script.
+`bin/homelab-exposure` checks the same from the repo side (loopback as the main address, `tailscale0` for the page, one
+port, no ufw in the script) and, on the box, who listens on 8105.
 
 ## Measuring the heap on the box
 
@@ -857,7 +857,7 @@ the Python gate still listens on 8121.
 |---|---|---|
 | `ChatActions` | `chat.py` | start task (daily cap from local midnight), answer, state, jobs, run job, research, drafts, two-step approval (token in `approvals`, one use, expires) |
 | `ChatDoor` | `server.py chat_door/chat_action` | `POST /api/chat/action`: loopback only, bearer token from `chat-<name>-token`, switches, forbidden actions. `entries` and `state` stay the conversation controller's. Over HTTP since H-028 W4a: `ChatDoorController` (`POST` and `GET /api/chat/action`); `FrontDoorFilter` and `FacadeSecretFilter` (front door on) let this one path through, because its checks are the door's own (peer address must be loopback, bearer token per client) and not the owner and CSRF checks. Tests: `ChatDoorHttpTest` |
-| `KittDoor` | `kitt.py`, `server.py kitt_door` | the peer check (`identify`: client header, socket owner = kitt's account, owner login from the gate) and all kitt routes. Over HTTP since H-028 W4b (front door on): `KittDoorFilter`, a servlet filter before `FrontDoorFilter`, answers every GET and POST that has an `X-Homelab-Client` header (a filter and not a controller, because `/api/jobs*` and `/api/log*` are also page routes); a call without the header goes on to the normal checks. Tests: `KittDoorHttpTest` (real `ProcPeers` on the kernel's table, another account, wrong owner, non-loopback addresses refused) |
+| `KittDoor` | `kitt.py`, `server.py kitt_door` | the peer check (`identify`: client header, socket owner = kitt's account, owner login from the gate) and all kitt routes, one class per area (`*Routes`). Over HTTP since H-028 W4b (front door on): `KittDoorFilter`, a servlet filter before `FrontDoorFilter`, answers every GET and POST that has an `X-Homelab-Client` header (a filter and not a controller, because `/api/jobs*` and `/api/log*` are also page routes); a call without the header goes on to the normal checks. Tests: `KittDoorHttpTest` (real `ProcPeers` on the kernel's table, another account, wrong owner, non-loopback addresses refused) |
 | `ProcPeers` | `peer_uid`, `account_uid` | owner of the loopback socket from `/proc/net/tcp(6)`, account from passwd; a non-loopback address has no peer uid, so the kitt door refuses it (403) |
 | `KittGate` | `gate.py` | owner check, identity headers set, forged ones dropped, 502 when kitt is down. `listen` refuses a wildcard host, and unless exposed (W5c) every non-loopback host; exposed, only loopback or `100.64.0.0/10` |
 | `TailscaleOwner` | `access.py Access` | `tailscale status/whois`, cached 5 min; no allow-all switch |
@@ -1038,7 +1038,7 @@ and puts `frontend/dist` in the jar under `ui/dist/`; the stylesheet and fonts a
 (`/usr/local/lib/homelab/`, where `scripts/21-inbox.sh` installs them) when they have a build, else the copy inside the
 jar (unpacked once to a temp directory; the unit has `PrivateTmp`).
 
-**Cut-over (X1b):** the unit gets a drop-in with `BACKEND_PORT=8105` on loopback and `INBOX_PUBLIC_PORT=8105` on the tailnet address; the public port may equal the main port only when `server.address` is a loopback address, and `PublicPortGuard` then tells the connectors apart by the address the request came in on (`docs/inbox.md`, "Cut-over to the Java inbox").
+**Two listeners on 8105:** `BACKEND_PORT` on loopback and `INBOX_PUBLIC_PORT` on the tailnet address. They may be equal only when `server.address` is a loopback address; `PublicPortGuard` then tells the connectors apart by the address the request came in on.
 
 **Host and port** come from `BACKEND_HOST` (default `127.0.0.1`) and `BACKEND_PORT` (default `8130`), as before.
 The second tailnet connector is described below (W5b); the kitt gate is described under "Kitt gate connector (W5c)".

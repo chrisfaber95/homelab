@@ -121,6 +121,50 @@ test.describe("overview live list", () => {
   });
 });
 
+test.describe("forge card", () => {
+  const status = (page: Page) => page.locator("#forge-status");
+  const withForge = (forge: object | null, ...items: ReturnType<typeof liveItem>[]) => ({ items, queued: 0, activity: "busy", forge });
+  const running = { ...liveItem(1, "Edit: a.py"), key: "f1", title: "Forge", cancel: null };
+
+  test("follows the overview's stream and never asks for forge itself", async ({ page }) => {
+    const asked: string[] = [];
+    page.on("request", (r) => { if (new URL(r.url()).pathname.startsWith("/api/forge")) asked.push(r.url()); });
+    await page.clock.install();
+    mock.setLive(withForge({ running: false }));
+    await page.goto(`${mock.url}/`);
+    await expect(status(page)).toHaveText("Stopped");
+    mock.setLive(withForge({ running: true, step: "build", project: "ashfall" }));
+    await expect(status(page)).toHaveText("Running: build (ashfall)", { timeout: 2000 });
+    await page.clock.runFor(35_000); // three rounds of the timer the card used to have
+    expect(asked).toEqual([]);
+  });
+
+  test("says when forge needs Chris, and when it can't be reached", async ({ page }) => {
+    mock.setLive(withForge({ running: true, step: "push", fault: "no gitleaks" }));
+    await page.goto(`${mock.url}/`);
+    await expect(status(page)).toHaveText("Needs you: no gitleaks");
+    await expect(status(page)).toHaveClass(/error/);
+    mock.setLive(withForge(null));
+    await expect(status(page)).toHaveText("Forge is not reachable.", { timeout: 2000 });
+    mock.setLive(withForge({ running: false, fault: null }));
+    await expect(status(page)).toHaveText("Stopped", { timeout: 2000 });
+    await expect(status(page)).not.toHaveClass(/error/);
+  });
+
+  test("its log is pushed line by line, and the card is right again when the log is closed", async ({ page }) => {
+    mock.setLive(withForge({ running: true, step: "build" }, running));
+    mock.appendLog("f1", "started");
+    await page.goto(`${mock.url}/`);
+    await page.getByRole("button", { name: "Show log" }).click();
+    await expect(log(page)).toContainText("started");
+    mock.appendLog("f1", "Bash: ls");
+    await expect(rows(page)).toHaveCount(2, { timeout: 1000 });
+    mock.setLive(withForge({ running: true, step: "review" }, running));
+    await page.getByRole("button", { name: "Hide log" }).click();
+    await expect(status(page)).toHaveText("Running: review", { timeout: 2000 });
+  });
+});
+
 test.describe("home card", () => {
   const card = (page: Page) => page.locator("#home");
   const homeWith = (lightsOn: number, name: string) => ({

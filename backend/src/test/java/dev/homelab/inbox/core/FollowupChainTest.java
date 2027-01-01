@@ -240,7 +240,7 @@ class FollowupChainTest {
     }
 
     private TaskActions actions() {
-        return new TaskActions(store, CoreSettings.shadowDefaults(), new Cancellations(), fakes, fakes, fakes, fakes,
-                chain(false), Runnable::run, new CoreFixture.MutableClock("2026-11-18T10:00:00Z"), "http://homelab:8105");
+        return new TaskActions(store, fakes, fakes, chain(false), CoreFixture.telling(fakes), new Cancellations(),
+                Runnable::run);
     }
 }

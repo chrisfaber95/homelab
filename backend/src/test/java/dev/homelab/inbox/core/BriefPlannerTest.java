@@ -58,13 +58,13 @@ class BriefPlannerTest extends BriefsFixture {
                 new BriefParsing.PlannedTask("a", "homelab", "Move the styles", "Move the styles. Then more detail.", List.of("c1"), null),
                 new BriefParsing.PlannedTask("b", "homelab", "Remove the old route", "Remove the old route.\nSecond line.", List.of("c2"), "a"),
                 new BriefParsing.PlannedTask("c", "other", "Update the docs", "Update the docs. " + "x".repeat(300), List.of("c3"), "b"));
-        String forB = BriefRounds.siblings(three, three.get(1));
+        String forB = BriefPlanner.siblings(three, three.get(1));
         assertThat(forB).startsWith("Do only this task:").contains("Don't do their work")
                 .contains("- (homelab) Move the styles\n- (other) Update the docs\n\n")
                 .doesNotContain("Remove the old route", "more detail", "xxx");
-        assertThat(BriefRounds.siblings(three, three.get(0))).contains("- (homelab) Remove the old route\n")
+        assertThat(BriefPlanner.siblings(three, three.get(0))).contains("- (homelab) Remove the old route\n")
                 .doesNotContain("Move the styles");
-        assertThat(BriefRounds.siblings(List.of(three.get(0)), three.get(0))).isEmpty();
+        assertThat(BriefPlanner.siblings(List.of(three.get(0)), three.get(0))).isEmpty();
     }
 
     /** new (H-030): every text began with the same reference to the brief; the titles keep the names apart */

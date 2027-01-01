@@ -24,7 +24,7 @@ class SchedulerLoop {
     private static final Logger log = LoggerFactory.getLogger(SchedulerLoop.class);
     private final Scheduler scheduler;
     private final Recovery recovery;
-    private final TaskActions actions;
+    private final CappedSweep sweep;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private long lastSweep;
 
@@ -33,7 +33,7 @@ class SchedulerLoop {
         return "live".equals(effects) && schedulerEnabled;
     }
 
-    SchedulerLoop(Scheduler scheduler, Recovery recovery, TaskActions actions, Effects.RoundRunner runner,
+    SchedulerLoop(Scheduler scheduler, Recovery recovery, CappedSweep sweep, Effects.RoundRunner runner,
                   @Value("${core.effects:shadow}") String effects,
                   @Value("${core.scheduler.enabled:false}") boolean enabled) {
         if (!mayStart(effects, enabled) || runner.getClass() == ShadowEffects.class) {
@@ -42,7 +42,7 @@ class SchedulerLoop {
         }
         this.scheduler = scheduler;
         this.recovery = recovery;
-        this.actions = actions;
+        this.sweep = sweep;
     }
 
     @PostConstruct
@@ -55,7 +55,7 @@ class SchedulerLoop {
         try {
             if (System.nanoTime() - lastSweep > TimeUnit.HOURS.toNanos(1) || lastSweep == 0) {
                 lastSweep = System.nanoTime();
-                actions.sweepCapped();
+                sweep.sweepCapped();
             }
             scheduler.tick();
         } catch (RuntimeException e) {

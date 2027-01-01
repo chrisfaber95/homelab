@@ -1,23 +1,14 @@
 package dev.homelab.inbox.core;
 
-import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.Effects.Followups;
 import dev.homelab.inbox.core.Effects.RoundRunner;
-import dev.homelab.inbox.core.Effects.TaskLog;
 import dev.homelab.inbox.core.Effects.WorkingCopies;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.Executor;
 
 /**
- * What the user (or a chat client) does to a task: answer, cancel, retry or continue; plus the sweep of old working
- * copies. Ports {@code answer_task}, {@code cancel_task}, {@code retry_task} and {@code sweep_capped} of
- * {@code queue.py}. The side effects go through {@link Effects}.
+ * What the user (or a chat client) does to a task: answer, cancel, retry or continue. Ports {@code answer_task},
+ * {@code cancel_task} and {@code retry_task} of {@code queue.py}. The side effects go through {@link Effects}.
  */
 public class TaskActions {
 
@@ -31,40 +22,26 @@ public class TaskActions {
     private static final int TEXT_LIMIT = 8000;
 
     private final TaskStore store;
-    private final CoreSettings settings;
-    private final Cancellations cancellations;
     private final RoundRunner runner;
     private final WorkingCopies copies;
-    private final TaskLog taskLog;
-    private final ConversationNotes notes;
     private final Followups followups;
+    private final Telling telling;
+    private final Cancellations cancellations;
     private final Executor background;
-    private final Clock clock;
-    private final String pageBase;
-    private final Set<Long> swept = new HashSet<>();
 
-    public TaskActions(TaskStore store, CoreSettings settings, Cancellations cancellations, RoundRunner runner,
-                       WorkingCopies copies, TaskLog taskLog, ConversationNotes notes, Followups followups,
-                       Executor background, Clock clock, String pageBase) {
+    public TaskActions(TaskStore store, RoundRunner runner, WorkingCopies copies, Followups followups, Telling telling,
+                       Cancellations cancellations, Executor background) {
         this.store = store;
-        this.settings = settings;
-        this.cancellations = cancellations;
         this.runner = runner;
         this.copies = copies;
-        this.taskLog = taskLog;
-        this.notes = notes;
         this.followups = followups;
+        this.telling = telling;
+        this.cancellations = cancellations;
         this.background = background;
-        this.clock = clock;
-        this.pageBase = pageBase;
     }
 
     static String label(Task t) {
         return t.has("job") ? "Job " + t.str("job") : "Inbox " + t.id();
-    }
-
-    private String pageUrl(long id) {
-        return pageBase + "/task/" + id;
     }
 
     /** Continue a task with the user's reply: an answer to a question (waiting) or a reaction to an answer (answered). */
@@ -75,19 +52,19 @@ public class TaskActions {
             return false;
         }
         String reply = text.length() > TEXT_LIMIT ? text.substring(0, TEXT_LIMIT) : text;
-        notes.note("chris", source == null ? "page" : source, "message", text, pageUrl(t.id()), "task:" + t.id());
+        telling.notes().note("chris", source == null ? "page" : source, "message", text, telling.taskUrl(t.id()), "task:" + t.id());
         if (t.status().equals("waiting")) {
             store.update(t.id(), TaskStore.fields("status", "queued", "answer", null, "pending_input",
                     "The user's answer to your question:\n\n" + reply + "\n\nGo on with the task. Don't ask another "
                             + "question; where needed, make a reasonable assumption and name it. " + LEARN_HINT,
-                    "mem_source", "your answer in " + label(t).toLowerCase(), "mem_link", pageUrl(t.id())));
+                    "mem_source", "your answer in " + label(t).toLowerCase(), "mem_link", telling.taskUrl(t.id())));
         } else {
             // A follow-up on an answer: same session, new working copy.
             store.update(t.id(), TaskStore.fields("status", "queued", "question", t.str("answer"), "answer", null,
                     "ended", null, "reprepare", 1, "pending_input",
                     "The user's reply to your answer:\n\n" + reply + "\n\nGo on with the task. Where needed, make a "
                             + "reasonable assumption and name it. " + LEARN_HINT,
-                    "mem_source", "your reply in " + label(t).toLowerCase(), "mem_link", pageUrl(t.id())));
+                    "mem_source", "your reply in " + label(t).toLowerCase(), "mem_link", telling.taskUrl(t.id())));
         }
         return true;
     }
@@ -139,34 +116,7 @@ public class TaskActions {
             store.update(t.id(), TaskStore.fields("status", "queued", "ended", null, "note", null, "accepted", 0,
                     "text", t.str("text") + extra));
         }
-        taskLog.line("t" + t.id(), "info", "retried on the page: back in the queue");
+        telling.log().line("t" + t.id(), "info", "retried on the page: back in the queue");
         followups.revive(t);
-    }
-
-    /**
-     * Remove the working copy of a task that stopped at the limit and wasn't continued for {@code cappedKeepDays}. Its
-     * commits are on inbox/id, so a later Continue rebuilds the copy from those; only uncommitted work is gone. Once per
-     * task per process. With the scheduler off nothing is touched.
-     */
-    public synchronized void sweepCapped() {
-        if (!settings.schedulerEnabled()) {
-            return;
-        }
-        Instant limit = clock.instant().minus(Duration.ofDays(settings.cappedKeepDays()));
-        for (Task t : store.tasks(200)) {
-            if (!t.status().equals("capped") || t.has("pr_number") || swept.contains(t.id()) || !t.has("ended")
-                    || OffsetDateTime.parse(t.str("ended")).toInstant().isAfter(limit)) {
-                continue;
-            }
-            swept.add(t.id());
-            if (!copies.has(t.id())) {
-                continue;
-            }
-            copies.cleanup(t.id());
-            taskLog.line("t" + t.id(), "info", "working copy removed: not continued since it stopped at the limit");
-            if (store.get(t.id()).map(Task::status).orElse("").equals("queued")) { // continued in the same moment
-                store.update(t.id(), TaskStore.fields("reprepare", 1));
-            }
-        }
     }
 }

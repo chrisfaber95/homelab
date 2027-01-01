@@ -141,10 +141,10 @@ class JobEngineTest {
     }
 
     private Task finish(Task t, String kind, String body, String text) {
-        // the end of a research task is K2's RoundFinisher; JobResearch answers its questions from the job tables
-        JobEngine e = engine();
-        new RoundFinisher(store, fx, fx, fx, fx, fx, new JobResearch(e, () -> jobs), fx, fx, Runnable::run, clock,
-                "http://h:8105").finishResearch(t, new JobResearch(e, () -> jobs).runOf(t).orElseThrow(), kind, body, text, null);
+        // the end of a research task is K2's ResearchFinish; JobResearch answers its questions from the job tables
+        JobResearch research = new JobResearch(engine(), () -> jobs);
+        new ResearchFinish(store, fx, research, new Telling(fx, fx, fx, "http://h:8105"), clock)
+                .finish(t, research.runOf(t).orElseThrow(), kind, body, text, null);
         return store.get(t.id()).orElseThrow();
     }
 

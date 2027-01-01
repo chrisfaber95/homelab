@@ -1,7 +1,5 @@
 package dev.homelab.inbox.core;
 
-import dev.homelab.inbox.core.Effects.ConversationNotes;
-import dev.homelab.inbox.core.Effects.TaskLog;
 import dev.homelab.inbox.frontdoor.ErrorPage;
 import dev.homelab.inbox.frontdoor.FrontDoorFilter;
 import dev.homelab.inbox.read.Jobs;
@@ -28,35 +26,27 @@ import tools.jackson.databind.json.JsonMapper;
  * attended|retry)}. Same paths, status codes, bodies and Dutch texts as Python. Every mutating route is behind the
  * front door ({@code frontdoor.FrontDoorFilter}: tailnet owner, Origin and CSRF token) or, while Python still faces the
  * tailnet, behind the same checks of its facade; this class does neither itself. What a route changes goes through
- * {@link TaskActions}, {@link FollowupChain} and the {@link Effects}, so in shadow nothing is started.
+ * {@link TaskPageActions} and the {@link Effects}, so in shadow nothing is started.
  */
 @RestController
 public class TaskController {
 
     private static final String JSON_UTF8 = "application/json; charset=utf-8";
     private static final String HTML_UTF8 = "text/html; charset=utf-8";
-    private static final Set<String> RETRYABLE = Set.of("failed", "cancelled", "capped", "refused");
     private static final Set<String> ACTIONS = Set.of("accept", "answer", "cancel", "attended", "retry");
 
     private final TaskStore store;
     private final TaskPages pages;
-    private final TaskActions actions;
-    private final FollowupChain chain;
+    private final TaskPageActions actions;
     private final Jobs jobs;
-    private final ConversationNotes notes;
-    private final TaskLog taskLog;
     private final Settings conf;
     private final JsonMapper json;
 
-    public TaskController(TaskStore store, TaskPages pages, TaskActions actions, FollowupChain chain, Jobs jobs,
-                          ConversationNotes notes, TaskLog taskLog, Settings conf, JsonMapper json) {
+    public TaskController(TaskStore store, TaskPages pages, TaskPageActions actions, Jobs jobs, Settings conf, JsonMapper json) {
         this.store = store;
         this.pages = pages;
         this.actions = actions;
-        this.chain = chain;
         this.jobs = jobs;
-        this.notes = notes;
-        this.taskLog = taskLog;
         this.conf = conf;
         this.json = json;
     }
@@ -88,10 +78,6 @@ public class TaskController {
         } catch (NumberFormatException e) {
             return Optional.empty();
         }
-    }
-
-    private String pageUrl(long id) {
-        return "http://" + conf.conf("TAILNET_NAME", "homelab") + ":" + conf.conf("INBOX_PORT", "8105") + "/task/" + id;
     }
 
     // ---- reads
@@ -141,9 +127,7 @@ public class TaskController {
         if ((!jobs.repoNames().contains(repo) && !repo.equals(CoreSettings.AUTO)) || text.isEmpty()) {
             return html(400, ErrorPage.html("error", "<p>Choose a repo from the list and describe the task.</p>"));
         }
-        long id = store.newTask(repo, text, null);
-        notes.note("chris", "page", "message", "[" + repo + "] " + text, pageUrl(id), "task:" + id);
-        return redirect("/task/" + id);
+        return redirect("/task/" + actions.create(repo, text));
     }
 
     /**
@@ -158,39 +142,13 @@ public class TaskController {
         }
         Task t = found.get();
         switch (action) {
-            case "answer" -> actions.answer(t, param(request, "answer"), null);
-            case "cancel" -> cancel(t);
-            case "retry" -> {
-                if (RETRYABLE.contains(t.status()) && !t.repo().equals(CoreSettings.AUTO) && !t.repo().equals(CoreSettings.BRIEF)
-                        && chain.blockedBy(t).isEmpty()) {
-                    actions.retry(t, param(request, "note"));
-                }
-            }
-            case "accept" -> chain.acceptTask(t);
-            default -> { // attended
-                if (t.repo().equals(CoreSettings.BRIEF) && t.num("unattended") != 0) {
-                    store.update(t.id(), TaskStore.fields("unattended", 0));
-                    taskLog.line("t" + t.id(), "info", "build without me stopped by " + who(request) + ": you merge the rest");
-                }
-            }
+            case "answer" -> actions.answer(t, param(request, "answer"));
+            case "cancel" -> actions.cancel(t);
+            case "retry" -> actions.retry(t, param(request, "note"));
+            case "accept" -> actions.accept(t);
+            default -> actions.attended(t, who(request));
         }
         return redirect("/task/" + t.id());
-    }
-
-    private void cancel(Task t) {
-        boolean live = Scheduler.ACTIVE.contains(t.status()) || t.status().equals("waiting");
-        if (live || (t.status().equals("routed") && !t.has("ended"))) {
-            if (t.status().equals("routed")) { // the whole message: every child that is not done yet
-                for (Task k : store.children(t.id())) {
-                    if (Scheduler.ACTIVE.contains(k.status()) || k.status().equals("waiting")) {
-                        actions.cancel(k);
-                    }
-                }
-                store.update(t.id(), TaskStore.fields("status", "cancelled", "ended", store.now()));
-            } else {
-                actions.cancel(t);
-            }
-        }
     }
 
     /** The first value of a form field; a blank or missing one is the empty string ({@code parse_qs}). */

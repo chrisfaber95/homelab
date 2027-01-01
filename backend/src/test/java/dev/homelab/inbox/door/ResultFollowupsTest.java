@@ -13,8 +13,6 @@ import dev.homelab.inbox.events.EventKind;
 import dev.homelab.inbox.events.FakeEventFeed;
 import dev.homelab.inbox.push.ChangeBus;
 import dev.homelab.inbox.results.ResultFollowups;
-import dev.homelab.inbox.results.StartedWork;
-import dev.homelab.inbox.results.WatchedGitHub;
 import dev.homelab.inbox.voice.VoiceSettings;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -85,8 +83,9 @@ class ResultFollowupsTest {
     }
 
     ResultFollowups followups() {
-        return new ResultFollowups(f.db, events, f.store, new StartedWork(f.tasks::get, gate::conversationOfTask), () -> "en",
-                new WatchedGitHub(dir.resolve("repos.conf"),
+        return new ResultFollowups(f.db, events, f.store,
+                new ResultFollowups.KittWork(f.tasks::get, gate::conversationOfTask), () -> "en",
+                new ResultFollowups.GitHub(dir.resolve("repos.conf"),
                         path -> github.getOrDefault(path, DoorFixture.JSON.createObjectNode())), f.clock);
     }
 

@@ -125,7 +125,7 @@ abstract class RoundFixture {
         clock = new CoreFixture.MutableClock("2026-11-18T10:00:00Z");
         store = new TaskStore(db, clock);
         fx = new Script();
-        finisher = new RoundFinisher(store, fx, fx, fx, fx, fx, fx, fx, fx, Runnable::run, clock, "http://homelab:8105");
+        finisher = CoreFixture.finisher(store, fx, clock);
         catchUp = new CatchUp(fx, fx);
         Effects.MemorySteps memory = new Effects.MemorySteps() {
             @Override
@@ -141,7 +141,7 @@ abstract class RoundFixture {
                 afterRounds.add(id + ":" + blocks);
             }
         };
-        flow = new RoundFlow(store, fx, memory, fx, fx, fx, catchUp, finisher, fx, fx, "http://homelab:8105");
+        flow = new RoundFlow(store, new RoundFlow.Outside(fx, fx, fx, fx, memory), catchUp, finisher, CoreFixture.telling(fx));
     }
 
     void running(long id, String... columns) throws Exception {

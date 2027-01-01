@@ -5,11 +5,11 @@ import dev.homelab.inbox.conversation.ConversationDb;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Cancellations;
 import dev.homelab.inbox.core.ConnectionSource;
-import dev.homelab.inbox.core.CoreSettings;
 import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.core.ShadowEffects;
 import dev.homelab.inbox.core.TaskActions;
 import dev.homelab.inbox.core.TaskStore;
+import dev.homelab.inbox.core.Telling;
 import dev.homelab.inbox.db.ThrowawayPostgres;
 import dev.homelab.inbox.door.Ports.Brief;
 import dev.homelab.inbox.door.Ports.Briefs;
@@ -298,8 +298,8 @@ final class DoorFixture {
         store = new ConversationStore(conversationDb, clients);
         tasks = new TaskStore(db, clock);
         notes = new StoreNotes(store);
-        taskActions = new TaskActions(tasks, CoreSettings.shadowDefaults(), new Cancellations(), shadow, shadow, shadow,
-                notes, shadow, Runnable::run, clock, "http://homelab:8105");
+        taskActions = new TaskActions(tasks, shadow, shadow, shadow,
+                new Telling(shadow, notes, shadow, "http://homelab:8105"), new Cancellations(), Runnable::run);
         briefs = new FakeBriefs(tasks);
         door = new DoorSettings(300, 10, "http://homelab:8105", "homelab-app-kitt", tokens, ZoneId.of("UTC"),
                 new DoorSettings.Gate("http://127.0.0.1:8122", "", 8121, "", ""));

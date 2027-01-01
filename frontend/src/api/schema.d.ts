@@ -819,8 +819,9 @@ export interface paths {
          *     new line as it is written, then `done`. After a dropped connection the client sets `Last-Event-ID` to the `id` of
          *     the last event it got (a browser's `EventSource` does this by itself; `?from=<n>` does the same for a client
          *     that cannot set the header) and receives exactly the lines after it: none twice, none missing. A task that
-         *     already finished sends its lines (after the resume position) and `done` at once. Only `t<digits>` and
-         *     `r<digits>` keys exist; forge's log (`f1`) is not pushed (404).
+         *     already finished sends its lines (after the resume position) and `done` at once. Keys are `t<digits>`, `r<digits>` and
+         *     `f1`: forge's log, whose line numbers are forge's own. `done` then means that forge has stopped (`detail` is null),
+         *     and a forge that can't be reached when the stream opens gives `error`.
          */
         get: {
             parameters: {
@@ -877,7 +878,8 @@ export interface paths {
          *
          *     A `state` event also carries `usage_limit`: what the box knows of the Claude usage limit, as `{"state": "reached" |
          *     "not_reached" | "unknown", "reached": true | false | null, "known": bool, "resets_at", "since", "source"}` (HL-7). It is
-         *     pushed when that changes too.
+         *     pushed when that changes too. And `forge`: the body of `GET /api/forge` (`ForgeState`), or null while forge can't be
+         *     reached, pushed as soon as forge says that something changed.
          *
          *     The same stream carries the Home card's state as its own `home` event, with the body of
          *     `GET /api/home/state?client=homelab` (status and error body included: when client `homelab` may not use home the
@@ -1206,7 +1208,7 @@ export interface paths {
          * Start or stop forge (the page's Start and Stop buttons)
          * @description Needs the page POST checks (Origin and the `X-CSRF-Token` header, see components). The body fields are otherwise ignored.
          *     The inbox calls `POST FORGE_URL/api/<action>` with `{}`, prints `forge <action> by <device>` to the journal,
-         *     drops its 2-second cache and answers with the new state (same as `GET /api/forge`). The route regex only
+         *     and answers with the new state (same as `GET /api/forge`). The route regex only
          *     matches `start` and `stop`, so the 400 `Unknown action.` of `forge.control` is unreachable through HTTP.
          */
         post: {

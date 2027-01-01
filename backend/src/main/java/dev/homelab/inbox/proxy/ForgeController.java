@@ -94,7 +94,7 @@ public class ForgeController {
             return Upstream.respond(502, Upstream.error("Forge refused " + action + " (HTTP " + reply.status() + "): " + message));
         }
         LOG.info("forge {} by {}", action, who);
-        forge.forget();
+        forge.retryNow();
         return reply.status() == 200 ? state(5) : Upstream.respond(reply.status(), reply.body());
     }
 }

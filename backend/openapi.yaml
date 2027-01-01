@@ -1,11 +1,12 @@
 openapi: 3.0.3
 info:
-  title: homelab-inbox (current Python server)
+  title: homelab-inbox
   version: "0.1.0-contract"
   description: |
-    The contract of the inbox as it is TODAY (bin/homelab_inbox/server.py and kitt.py), written down before the
-    migration to a TypeScript frontend and a Spring Boot backend (docs/architecture/inbox-split.md, slice C1).
-    Nothing here is a wish: status codes, field names and error bodies were copied from the handlers.
+    The contract of the inbox (the Spring Boot backend in `backend/`). It was written down from the old Python server, so
+    some descriptions still name its functions. Nothing here is a wish: status codes, field names and error bodies are
+    what the code answers. `DoorContractTest` fails when a route of the chat door or kitt's door is missing here, or is
+    here and not in the code; `CheckedKittDoor` checks the answers in the door's tests against the schemas.
 
     Every operation has `x-access`:
 
@@ -16,7 +17,7 @@ info:
     - `chat door`: `/api/chat/*`, loopback only, `Authorization: Bearer <token>` per client
       (`/etc/homelab/chat-<name>-token`), permissions from `config/clients.json`. Used by the Discord bot.
     - `kitt door`: loopback only, selected by the header `X-Homelab-Client` (any value), then identified as kitt
-      (`kitt.identify`). Used by kitt's adapter. Handled before the chat door and before the page check.
+      (`KittDoor.identify`). Used by kitt's adapter. Handled before the chat door and before the page check.
 
     Dispatch order for GET and POST: kitt door, chat door, page check. Other methods (PUT, DELETE, HEAD, OPTIONS,
     PATCH) are not implemented: the Python server answers 501 (`BaseHTTPRequestHandler`).
@@ -38,8 +39,7 @@ info:
       `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`. JSON from `send_upstream` is
       `application/json; charset=utf-8`; `/api/live` and `/api/log/<t|r>N` are plain `application/json`.
     - Text of errors and pages is partly Dutch (existing text stays as it is).
-    - `x-code` lines list the literal route strings of the Python source for each path; the test
-      `tests/test_inbox_openapi.py` fails when a route of server.py or kitt.py is missing here.
+    - `x-code` lines are the route strings of the old Python source.
   license:
     name: private
 servers:
@@ -1237,7 +1237,6 @@ paths:
         "403": {$ref: "#/components/responses/PageForbiddenCsrf"}
   # ------------------------------------------------------------------------------------------------ chat door
   /api/chat/entries:
-    x-code: ["/api/chat/entries"]
     get:
       tags: [chat door]
       summary: Read the conversation from a cursor
@@ -1316,14 +1315,16 @@ paths:
                 loopback: {value: {error: "loopback only"}}
                 kind: {value: {error: "refused: discord may not write 'notification'"}}
   /api/chat/stream:
-    x-code: ["/api/chat/stream"]
     get:
-      tags: [chat door]
-      summary: Push stream of conversation entries for a chat client (the Discord bot)
-      x-access: chat door
+      tags: [chat door, kitt door]
+      summary: Push stream of conversation entries, for a chat client (the Discord bot) and for kitt
+      x-access: chat door, kitt door
       x-machine: true
-      security: [{chatBearer: []}]
+      security: [{chatBearer: []}, {}]
       description: |
+        A call with the header `X-Homelab-Client` is kitt's and gets kitt's stream (the last part below); any other is a
+        chat client's.
+
         Server-sent events that replace polling `GET /api/chat/entries`. Checks, in order: peer is loopback, else 403
         `loopback only`; bearer token names a client, else 401; the client's switch is on, else 403 `refused: ...`; the
         permission `read`, else 403. Nothing is streamed on a refusal.
@@ -1341,16 +1342,21 @@ paths:
         history is sent. While the client's switch is off an already open stream delivers no entry (it gets a `state` event with
         `delivering: false`); the entries stay in the store and follow in order from the stream's cursor once the switch is on.
         A `:keep-alive` comment goes down the stream every 10 s, so a client that sees nothing for longer knows the connection is dead.
+
+        Kitt's stream (H-032) needs `read` and the identity of every kitt call (`GET /api/clients/kitt`); it reads `tab`, not
+        the cursor. `snapshot` comes first, also after a reconnect: `{entries, cursor}` as `GET /api/conversation` with the
+        last 200 entries, and `working` (schema `Working`). Then `update` with one `KittEntry` (its id is the event id) or with
+        `{"working": Working}`, and `voice` with a `VoiceEvent`. An event for one tab only goes to the stream opened with that `tab`.
       parameters:
         - {name: Last-Event-ID, in: header, required: false, schema: {type: integer}, description: "id of the last entry relayed"}
         - {name: after, in: query, required: false, schema: {type: integer}, description: "same as Last-Event-ID; the header wins"}
+        - {name: tab, in: query, required: false, schema: {type: string}, description: "kitt only: the id of the tab that opens it"}
       responses:
         "200": {$ref: "#/components/responses/SseStream"}
         "400": {description: "The cursor is not a number.", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/ChatUnauthorized"}
         "403": {description: "Not loopback, the client's switch is off, or no permission `read`.", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/chat/state:
-    x-code: ["/api/chat/state"]
     get:
       tags: [chat door]
       summary: The switches clients may know
@@ -1379,7 +1385,6 @@ paths:
         "401": {$ref: "#/components/responses/ChatUnauthorized"}
         "403": {description: "Not loopback", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "loopback only"}}}}
   /api/chat/action:
-    x-code: ["/api/chat/action"]
     post:
       tags: [chat door]
       summary: An explicit action of chat.py
@@ -1406,6 +1411,16 @@ paths:
         | `drafts` | `read` | | `{"briefs": [{id, title}]}` |
         | `approve` | `approve` | `brief`, `mode` (`build` or `without-me`) | `{"confirm": token, "brief", "mode", "title", "expires_in"}` |
         | `confirm` | `approve` | `confirm` (token) | `{"task": id, "url", "brief", "mode"}` |
+        | `message` | `ask` | `text` | `{"handled", "reply", "home_off"}`: whether a home command was read in it |
+        | `ask` | `ask` | `text` | `{"answered"}` and, when Claude answered, `answer`, or `handed` and `queued` |
+        | `new_conversation` | `write` | | `{"conversation": KittConversationInfo}` |
+        | `sessions` | `read` | | `{"sessions": [BoxSession]}` |
+        | `stop_session` | `control_sessions` | `session`, `caller` | as `POST /api/sessions/{id}/stop` |
+        | `resume_session` | `control_sessions` | `session`, `prompt` | as `POST /api/sessions/{id}/resume` |
+        | `idea_stop` | `write` | | as `POST /api/idea/stop` |
+        | `plan_now` | `run_job` | | as `POST /api/meals/plan/now` (202 when it starts) |
+        | `merge` | `merge` | `repo`, `pr` | `{"merged", "waiting", "repo", "pr"}`; homelab and the data repo wait for a tap |
+        | `link_pr` | `write` | `repo`, `pr` | `{"linked": true, "conversation"}` |
 
         Error bodies per action (status: message): `task` 400 `give a repo from the list (or 'auto') and a task text`,
         429 `daily limit reached: <n> task(s) per day may start from <Client>; nothing was started`;
@@ -1428,7 +1443,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: {type: string, enum: [task, answer, state, jobs, run_job, research, drafts, approve, confirm, ssh_key, memory_edit, merge_homelab]}
+                action: {type: string, enum: [task, answer, state, jobs, run_job, research, drafts, approve, confirm, message, ask, new_conversation, sessions, stop_session, resume_session, idea_stop, plan_now, merge, link_pr, ssh_key, memory_edit, merge_homelab]}
                 repo: {type: string}
                 text: {type: string}
                 task: {type: integer}
@@ -1437,6 +1452,10 @@ paths:
                 mode: {type: string}
                 brief: {type: string}
                 confirm: {type: string}
+                session: {type: string}
+                caller: {type: string, description: "the session that asks: a lookup run cannot stop itself"}
+                prompt: {type: string}
+                pr: {type: string}
               additionalProperties: true
       responses:
         "200":
@@ -1465,7 +1484,6 @@ paths:
         "403": {$ref: "#/components/responses/ChatForbidden"}
   # ------------------------------------------------------------------------------------------------ kitt door
   /api/clients/kitt:
-    x-code: ["/api/clients/kitt"]
     get:
       tags: [kitt door]
       summary: kitt's switch and capabilities
@@ -1473,7 +1491,7 @@ paths:
       x-machine: true
       description: |
         Every kitt-door call: header `X-Homelab-Client` present (any value) enters the door. Then
-        `kitt.identify` must return None: header equals `kitt` (else 403 `refused: not the kitt client`), the TCP peer
+        `KittDoor.identify` must find nothing wrong: header equals `kitt` (else 403 `refused: not the kitt client`), the TCP peer
         is loopback and owned by kitt's service account `KITT_ACCOUNT` (default `homelab-app-kitt`, read from
         `/proc/net/tcp*`; else 403 `refused: not from kitt's service account`), and `Tailscale-User-Login` equals the
         tailnet owner (else 403 `refused: not Chris at the app`). A refusal is logged and answered
@@ -1493,36 +1511,25 @@ paths:
             application/json; charset=utf-8:
               schema:
                 type: object
-                required: [enabled, permissions, voice]
+                required: [enabled, permissions]
                 properties:
                   enabled: {type: boolean}
-                  voice:
-                    type: object
-                    required: [enabled, voice, voices]
-                    description: "Read on every call (H-033). kitt hides its mic button while `enabled` is false."
-                    properties:
-                      enabled: {type: boolean, description: "the kitt switch and kitt's voice switch are both on"}
-                      voice: {type: string, description: "the English voice id (Alan unless another was chosen)"}
-                      voices:
-                        type: object
-                        required: [en, nl]
-                        description: "the voice id kitt uses per language, the same every time (H-035)"
-                        properties:
-                          en: {type: string}
-                          nl: {type: string}
+                  streams: {type: integer, description: "open event streams of kitt"}
+                  conversation: {$ref: "#/components/schemas/KittConversationInfo"}
+                  voice: {$ref: "#/components/schemas/KittVoice"}
                   permissions:
                     type: object
-                    required: [chat, jobs, approvals, usage, logs]
+                    required: [chat, jobs, approvals, usage, logs, sessions]
                     properties:
                       chat: {type: boolean, description: "read, write, ask"}
                       jobs: {type: boolean, description: "read, run_job"}
                       approvals: {type: boolean, description: "approve"}
                       usage: {type: boolean, description: "read"}
                       logs: {type: boolean, description: "read"}
+                      sessions: {type: boolean, description: "read, control_sessions"}
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {$ref: "#/components/responses/KittUnknown"}
   /api/conversation:
-    x-code: ["/api/conversation"]
     get:
       tags: [kitt door]
       summary: Read the thread from a cursor (after)
@@ -1572,21 +1579,18 @@ paths:
               properties:
                 kind: {type: string, enum: [question, task]}
                 text: {type: string}
+                tab: {type: string, description: "the kitt tab it was typed in; the answer is spoken there only (H-037)"}
       responses:
         "200":
           description: The new entry.
           content:
             application/json; charset=utf-8:
-              schema:
-                type: object
-                required: [entry]
-                properties: {entry: {$ref: "#/components/schemas/KittEntry"}}
+              schema: {$ref: "#/components/schemas/KittSent"}
         "400": {description: "send a question or a task with a text (or bad request: ...)", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "send a question or a task with a text"}}}}
         "403": {$ref: "#/components/responses/KittRefused"}
         "429": {description: Daily task limit, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "502": {description: Task started but not in the thread, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "the task started but is not in the thread"}}}}
   /api/logs:
-    x-code: ["/api/logs"]
     get:
       tags: [kitt door]
       summary: Recent logs (tasks and runs without a task)
@@ -1618,7 +1622,6 @@ paths:
                         startedAt: {type: string}
         "403": {$ref: "#/components/responses/KittRefused"}
   /api/logs/{key}:
-    x-code: ["/api/logs/([^/]+)"]
     get:
       tags: [kitt door]
       summary: A chunk of one log
@@ -1648,7 +1651,6 @@ paths:
         "403": {$ref: "#/components/responses/KittRefused"}
         "404": {description: no such log, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "no such log"}}}}
   /api/approvals:
-    x-code: ["/api/approvals"]
     get:
       tags: [kitt door]
       summary: "The bell: draft briefs and tasks waiting for an answer"
@@ -1679,7 +1681,6 @@ paths:
                         at: {type: string}
         "403": {$ref: "#/components/responses/KittRefused"}
   /api/approvals/{item}:
-    x-code: ["/api/approvals/([^/]+)"]
     post:
       tags: [kitt door]
       summary: Approve a draft brief
@@ -1722,7 +1723,6 @@ paths:
         "409": {description: Not a brief, not a draft, already building, or approval failed, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "429": {description: Daily task limit, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/jobs:
-    x-code: ["/api/jobs"]
     get:
       tags: [kitt door]
       summary: Job cards
@@ -1744,7 +1744,6 @@ paths:
                   jobs: {type: array, items: {$ref: "#/components/schemas/JobCard"}}
         "403": {$ref: "#/components/responses/KittRefused"}
   /api/jobs/{name}/{action}:
-    x-code: ["/api/jobs/([a-z0-9-]+)/(run|pause|resume)"]
     post:
       tags: [kitt door]
       summary: Run now, pause or resume a job
@@ -1770,9 +1769,10 @@ paths:
                   - {type: object, required: [run, job], properties: {run: {type: integer}, job: {type: string}}}
                   - {type: object, required: [job, paused], properties: {job: {type: string}, paused: {type: boolean}}}
         "403": {$ref: "#/components/responses/KittRefused"}
+        "400": {description: The job file cannot be changed, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
         "404": {description: No usable job, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "no usable job 'x'"}}}}
+        "502": {description: The jobs branch is not available, content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/health:
-    x-code: ["/api/health"]
     get:
       tags: [kitt door]
       summary: Health checks of the box
@@ -1801,6 +1801,1108 @@ paths:
                         status: {type: string, enum: [ok, warn, fail]}
                         text: {type: string}
         "403": {$ref: "#/components/responses/KittRefused"}
+  /api/conversations:
+    get:
+      tags: [kitt door]
+      summary: The conversations kitt lists (H-037)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. The current one, the ended ones newest first, and the idle period after which the next message
+        starts a new one.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/KittConversations"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/conversations/new:
+    post:
+      tags: [kitt door]
+      summary: Start a new conversation
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. Ends the current conversation; the next message has no earlier context. The body is not read.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/KittNewConversation"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/conversations/{id}:
+    get:
+      tags: [kitt door]
+      summary: The messages of one conversation, current or ended
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. Only what was said: messages, questions and answers, oldest first.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: id, in: path, required: true, schema: {type: string, pattern: "^[0-9]{1,18}$"}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/KittConversation"}}
+        "404": {description: "no such conversation", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/work:
+    get:
+      tags: [kitt door]
+      summary: The state of the current conversation's working session (H-041)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. The same state is pushed as `working` on `GET /api/chat/stream`; no client has to ask for it
+        again.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/WorkState"}}
+        "503": {description: "working sessions are not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/work/message:
+    post:
+      tags: [kitt door]
+      summary: Send a message to the working session
+      x-access: kitt door
+      x-machine: true
+      description: |
+        As `POST /api/conversation` with kind `question`: needs `ask`, the text is stored and answered in the thread.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string}
+                tab: {type: string, description: "the kitt tab it came from (the `tab` of its chat stream); the answer is spoken there only"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/KittSent"}}
+        "400": {description: "send a question or a task with a text", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/work/interrupt:
+    post:
+      tags: [kitt door]
+      summary: Stop the step that runs now, like Esc
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `ask`. The session stays. The body is not read.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/WorkInterrupted"}}
+        "409": {description: "nothing is running to interrupt", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {description: "working sessions are not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/work/resume:
+    post:
+      tags: [kitt door]
+      summary: Go on after the usage limit
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `ask`. Only this call, or a typed "go on", takes a paused session on.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tab: {type: string, description: "the kitt tab it came from (the `tab` of its chat stream); the answer is spoken there only"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/WorkResumed"}}
+        "409": {description: "not paused, or the limit still holds; the text says which", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {description: "working sessions are not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/merges:
+    get:
+      tags: [kitt door]
+      summary: Merges that wait for Chris's tap (H-041)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. Merges on homelab and the data repo that a session asked for, oldest first.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/PendingMerges"}}
+        "503": {description: "merge confirmation is not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/merges/{id}/{decision}:
+    post:
+      tags: [kitt door]
+      summary: Confirm or cancel a waiting merge
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `approve`. `confirm` merges the PR once; on `cancel` nothing merges. The body is not read.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: id, in: path, required: true, schema: {type: string, pattern: "^[0-9]{1,18}$"}}
+        - {name: decision, in: path, required: true, schema: {type: string, enum: [confirm, cancel]}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MergeDecision"}}
+        "404": {description: "no such merge confirmation", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "409": {description: "this merge was already confirmed, cancelled or failed", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "502": {description: "GitHub refused the merge", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {description: "merge confirmation is not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/idea:
+    get:
+      tags: [kitt door]
+      summary: The idea run that runs now, or the last one (H-038)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. `idea` is null when there has been none since the inbox started.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/IdeaState"}}
+        "503": {description: "idea runs are not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/idea/stop:
+    post:
+      tags: [kitt door]
+      summary: Stop the running idea run
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. A stopped run delivers no result. Also 200 when nothing ran, with `stopped: false`. The body is
+        not read.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/IdeaStopped"}}
+        "503": {description: "idea runs are not wired", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/sessions/{id}/{action}:
+    post:
+      tags: [kitt door]
+      summary: Stop or resume a Claude session on the box (H-040)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `control_sessions`. Only sessions of user `claude`. `stop` ends the whole process tree; its body is not
+        read. `resume` continues a finished session with `prompt`; only a kitt run that was stopped or ran out of time
+        may go without one. A kitt run goes on as a new kitt run: 202, with `as: kitt run`. A refused call is logged,
+        also one that fails the identity check.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: action, in: path, required: true, schema: {type: string, enum: [stop, resume]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                prompt: {type: string, description: "resume only"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/SessionControlled"}}
+        "202":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/SessionControlled"}}
+        "400": {description: "no prompt, or one that is too long", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "404": {description: "no such session", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "409": {description: "not running, still running, or nothing to resume", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "500": {description: "the session could not be stopped or resumed", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/sessions/{id}/transcript:
+    get:
+      tags: [kitt door]
+      summary: The transcript of a session
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. The last 1000 entries, scrubbed of secrets.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/SessionTranscript"}}
+        "404": {description: "no transcript for that session", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/stock:
+    get:
+      tags: [kitt door]
+      summary: What is at home (H-039)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/StockList"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/meals/marks:
+    get:
+      tags: [kitt door]
+      summary: The favourite and never dishes
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/DishMarks"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+    post:
+      tags: [kitt door]
+      summary: Mark a dish, or take its mark away
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. Answers as `GET`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, mark]
+              properties:
+                name: {type: string, maxLength: 80}
+                mark: {type: string, enum: [favourite, never, none]}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/DishMarks"}}
+        "400": {description: "no name, or an unknown mark", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/meals/plan:
+    get:
+      tags: [kitt door]
+      summary: The dinner plan and its shopping list (H-039)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanState"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/meals/plan/now:
+    post:
+      tags: [kitt door]
+      summary: Make the coming week's plan now
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `run_job`. 202 when it starts; the plan follows as a card in the conversation. 200 with `started: false`
+        when that week has a plan. The body is not read.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanStarted"}}
+        "202":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanStarted"}}
+        "503": {description: "the dinner planner is not running", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/meals/plan/approve:
+    post:
+      tags: [kitt door]
+      summary: Approve the plan
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. Makes the shopping list. Answers as `GET /api/meals/plan`. The body is not read.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanState"}}
+        "409": {description: "there is no plan, or it is not in the state this needs", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {description: "no new dinner could be made just now", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/meals/plan/swap:
+    post:
+      tags: [kitt door]
+      summary: Another dinner for one day
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. Answers as `GET /api/meals/plan`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [day]
+              properties:
+                day: {type: string, description: "a weekday name such as Tuesday"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanState"}}
+        "400": {description: "not a weekday, or a day without a dinner", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "409": {description: "there is no plan, or it is not in the state this needs", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {description: "no new dinner could be made just now; the plan stays as it is", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/meals/shopping/tick:
+    post:
+      tags: [kitt door]
+      summary: Tick or untick an item on the shopping list
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. A ticked item goes to the stock list. Answers as `GET /api/meals/plan`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item, ticked]
+              properties:
+                item: {type: string, description: "the `id` of the item"}
+                ticked: {type: boolean}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/MealPlanState"}}
+        "400": {description: "item or ticked is missing, or the item is unknown", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "409": {description: "there is no plan, or it is not in the state this needs", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/announcements:
+    get:
+      tags: [kitt door]
+      summary: The newest announcements and the settings (H-035)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. The snapshot of `GET /api/announcements/stream`: the 20 newest, none of them to be spoken again.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Announcements"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/announcements/state:
+    get:
+      tags: [kitt door]
+      summary: The speaking rules as they stand now
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. For kitt, to decide how to tell Chris about something it did on its own (H-036).
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/AnnouncementRules"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/announcements/own:
+    post:
+      tags: [kitt door]
+      summary: Post a message about something kitt did on its own (H-036)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. `kitt` puts it on the stream, `discord` in the conversation for the bot. It is spoken only when
+        `spoken` is true and voice, quiet hours and the daily cap allow it. With `test` it goes to the stream only and
+        is never spoken or counted.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, channel]
+              properties:
+                text: {type: object, additionalProperties: {type: string}, description: "the text per language: en, nl"}
+                channel: {type: string, enum: [kitt, discord]}
+                spoken: {type: boolean, default: false}
+                entry: {type: string, nullable: true, description: "the action log entry it is about"}
+                test: {type: boolean, default: false}
+                offers:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, label]
+                    properties: {id: {type: string}, label: {type: string}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/AnnouncementPosted"}}
+        "400": {description: "no text, or an unknown channel", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/announcements/settings:
+    post:
+      tags: [kitt door]
+      summary: Change the quiet, briefing and language settings
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. Only the fields that are given change; they are applied in the order below until one is refused.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quiet: {type: string, enum: [1h, tomorrow, "off"]}
+                quiet_start: {type: string, description: "HH:mm, together with quiet_end"}
+                quiet_end: {type: string, description: "HH:mm"}
+                briefing_time: {type: string, description: "HH:mm"}
+                language: {type: string, enum: [auto, en, nl]}
+                heard: {type: string, description: "the language kitt last heard"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/AnnouncementSettings"}}
+        "400": {description: "a value that is not allowed; the text says which", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/greeting:
+    get:
+      tags: [kitt door]
+      summary: What kitt says when it opens
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. `greet: false`, with at most a `reason`, when nothing is to be said. A greeting is given once per
+        visit, so this GET changes state.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: language, in: query, required: false, schema: {type: string}, description: "the language to use while the setting is auto"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Greeting"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/offers:
+    post:
+      tags: [kitt door]
+      summary: Take an offer of an announcement
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`, and what the offer does needs its own permission: `start_task` for `retry` and `revert_pr`,
+        `approve` for `open_it`. An offer runs once, after an explicit `confirm`: a `tap`, or `voice` with a spoken yes
+        in `answer` while approving by voice is on. `open_it` starts nothing; it names the brief to open.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [announcement, offer, confirm]
+              properties:
+                announcement: {type: string}
+                offer: {type: string}
+                confirm: {type: string, enum: [tap, voice]}
+                answer: {type: string, description: "what was said, with confirm voice"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/OfferTaken"}}
+        "400": {description: "no confirm, or an offer that cannot run", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "404": {description: "no such offer, or its event is gone", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "409": {description: "this offer was already taken, or the task is not failed", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "429": {description: "daily task limit", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/own:
+    get:
+      tags: [kitt door]
+      summary: "Kitt's own actions: switch, setup and usage limit (H-036)"
+      x-access: kitt door, page
+      x-machine: true
+      description: |
+        Needs `read`. The homelab page has the same route behind its own check.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/OwnState"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/own/limit:
+    get:
+      tags: [kitt door]
+      summary: Chris's usage limit as the box knows it
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/UsageLimit"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/own/limit/check:
+    post:
+      tags: [kitt door]
+      summary: The usage limit, asked anew when it is not known
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `write`. May spend one tiny Claude call. The body is not read.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/UsageLimit"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/own/setup:
+    post:
+      tags: [kitt door]
+      summary: Save who is home and what "after dark" means
+      x-access: kitt door, page
+      x-machine: true
+      description: |
+        Needs `write`. Only the keys that are given change; nothing is stored when one is refused. The switch itself is
+        set on the homelab page only: a body with `enabled` or `switch` is a 403. The homelab page has the same route
+        behind its own check.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                presence_entities: {type: array, minItems: 1, maxItems: 10, items: {type: string}}
+                dark_mode: {type: string, enum: [sunset, time]}
+                dark_time: {type: string, description: "HH:mm; needed with dark_mode time unless one was saved before"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/OwnState"}}
+        "400": {description: "a value that is not allowed; the text says which", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/kitt/acts-on-its-own:
+    get:
+      tags: [kitt door]
+      summary: Whether kitt may act on its own
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. Read live: it is the switch on the homelab page.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/ActsOnItsOwn"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/kitt/own-setup:
+    get:
+      tags: [kitt door]
+      summary: The setup kitt's orders and habits use
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. `after_dark` is null until the setup was done. It is saved with `POST /api/own/setup`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/KittOwnSetup"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/home/state:
+    get:
+      tags: [kitt door]
+      summary: The picked home items and their state (H-019)
+      x-access: kitt door, page
+      x-machine: true
+      description: |
+        Any call from kitt. 200 with `reachable: false` and no items while Home Assistant is down. The homelab page has
+        the same route behind its own check.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/HomeState"}}
+        "400": {description: "unknown client", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/home/items:
+    get:
+      tags: [kitt door]
+      summary: Everything that can be picked, by area
+      x-access: kitt door, page
+      x-machine: true
+      description: |
+        For edit mode. The homelab page has the same route behind its own check.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/HomeItems"}}
+        "400": {description: "unknown client", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/home/pick:
+    post:
+      tags: [kitt door]
+      summary: Show or hide an item
+      x-access: kitt door, page
+      x-machine: true
+      description: |
+        The choice is shared with the homelab page, which has the same route behind its own check.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item]
+              properties:
+                item: {type: string, description: "an entity id"}
+                shown: {type: boolean, default: false}
+                card: {type: boolean, default: false, description: "on the home card; true also shows it"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/HomePicked"}}
+        "400": {description: "no item, or a kind that cannot be picked", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "404": {description: "Home Assistant does not know this item", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "502": {description: "Home Assistant is not reachable", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/home/action:
+    post:
+      tags: [kitt door]
+      summary: Carry out one action on a picked item
+      x-access: kitt door, page
+      x-machine: true
+      description: |
+        Refused (403, logged) while home control is off for kitt, for an item that is not picked and for an action that
+        does not fit the item. The homelab page has the same route behind its own check.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item, action]
+              properties:
+                item: {type: string}
+                action: {type: string, enum: ["on", "off", brightness, colour, start, run]}
+                value: {type: integer, minimum: 0, maximum: 100, description: "brightness"}
+                rgb: {type: array, minItems: 3, maxItems: 3, items: {type: integer, minimum: 0, maximum: 255}, description: "colour"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/HomeDone"}}
+        "400": {description: "unknown client", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "502": {description: "Home Assistant is not reachable", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/voice/turn:
+    post:
+      tags: [kitt door]
+      summary: One spoken turn (H-033)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `ask` and kitt's voice switch. The body is one recording of at most 8 MB. The answer is only the number of
+        the turn; its progress comes as `voice` events on `GET /api/chat/stream` (schema `VoiceEvent`).
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: language, in: query, required: false, schema: {type: string, enum: [auto, en, nl]}}
+      requestBody:
+        required: true
+        content:
+          "audio/*": {schema: {type: string, format: binary}}
+      responses:
+        "202":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/VoiceTurnStarted"}}
+        "400": {description: "no recording, or an unknown language", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "413": {description: "the recording is over 8 MB", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/voice/speak:
+    post:
+      tags: [kitt door]
+      summary: Speech outside a turn (H-035)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `ask` and kitt's voice switch.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string}
+                language: {type: string, enum: [en, nl], description: "default: the language of the text"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/VoiceSpeech"}}
+        "400": {description: "no text, or an unknown language", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "502": {description: "the voice service could not make that speech", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/voice/state:
+    get:
+      tags: [kitt door]
+      summary: The voice settings kitt needs
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. The same object is `voice` in `GET /api/clients/kitt`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/KittVoice"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/voice/voices:
+    get:
+      tags: [kitt door]
+      summary: The voices, as the homelab page gets them
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. The body of `GET /api/voice`. Kitt cannot choose a voice; the homelab page does.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/VoiceState"}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/voice/voices/{id}/sample:
+    get:
+      tags: [kitt door]
+      summary: A sample of one voice
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: id, in: path, required: true, schema: {type: string, pattern: "^[A-Za-z0-9_-]{1,60}$"}}
+      responses:
+        "200":
+          description: The voice saying a fixed line.
+          content:
+            audio/wav: {schema: {type: string, format: binary}}
+        "404": {description: "unknown voice", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "502": {description: "the voice service is not reachable", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/voice/audio/{turn}/{n}:
+    get:
+      tags: [kitt door]
+      summary: One spoken sentence
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `ask`. Kept in memory for five minutes.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: turn, in: path, required: true, schema: {type: string, pattern: "^[0-9]+$"}}
+        - {name: n, in: path, required: true, schema: {type: string, pattern: "^[0-9]+$"}}
+      responses:
+        "200":
+          description: The sentence.
+          content:
+            audio/wav: {schema: {type: string, format: binary}}
+        "404": {description: "no such audio (it is kept for five minutes)", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/home/stream:
+    get:
+      tags: [kitt door]
+      summary: The home state, pushed (H-032)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        `snapshot` is a `HomeState`, sent again when an item is added or removed or something other than one item
+        changes; `update` is one `HomeItem`. The first event is `snapshot` with the full state, also after a reconnect;
+        then `update` events with one item each. `error` carries `{"error"}` and ends the stream. A comment line comes
+        at least every 20 s.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: The stream stays open.
+          content:
+            text/event-stream: {schema: {type: string}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/logs/stream:
+    get:
+      tags: [kitt door]
+      summary: One log, pushed (H-032)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. `snapshot` is `{log, lines, next, state}` with the last 200 lines; `update` is `{log, line}`.
+        Without `log` the newest one; `log` is null in the snapshot when there is none. The first event is `snapshot`
+        with the full state, also after a reconnect; then `update` events with one item each. `error` carries
+        `{"error"}` and ends the stream. A comment line comes at least every 20 s.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+        - {name: log, in: query, required: false, schema: {type: string, pattern: "^[tr][0-9]+$"}}
+      responses:
+        "200":
+          description: The stream stays open.
+          content:
+            text/event-stream: {schema: {type: string}}
+        "404": {description: "no such log", content: {application/json; charset=utf-8: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+  /api/announcements/stream:
+    get:
+      tags: [kitt door]
+      summary: Announcements, pushed (H-035)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. `snapshot` is an `Announcements`, `update` one `Announcement` with its id as the event id.
+        `spoken` is true on one stream only. An open stream is also what tells the box that kitt is open. The first
+        event is `snapshot` with the full state, also after a reconnect; then `update` events with one item each.
+        `error` carries `{"error"}` and ends the stream. A comment line comes at least every 20 s.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: The stream stays open.
+          content:
+            text/event-stream: {schema: {type: string}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/sessions/stream:
+    get:
+      tags: [kitt door]
+      summary: The Claude sessions on the box, pushed (H-040)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. `snapshot` is `{"sessions": [BoxSession]}`, sent again when one is added or removed; `update` is
+        one `BoxSession`. The first event is `snapshot` with the full state, also after a reconnect; then `update`
+        events with one item each. `error` carries `{"error"}` and ends the stream. A comment line comes at least every
+        20 s.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: The stream stays open.
+          content:
+            text/event-stream: {schema: {type: string}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
+  /api/jobs/stream:
+    get:
+      tags: [kitt door]
+      summary: The jobs, pushed (H-040)
+      x-access: kitt door
+      x-machine: true
+      description: |
+        Needs `read`. `snapshot` is `{"jobs": [JobCard]}` as `GET /api/jobs`, sent again when one is added or removed;
+        `update` is one `JobCard`. The first event is `snapshot` with the full state, also after a reconnect; then
+        `update` events with one item each. `error` carries `{"error"}` and ends the stream. A comment line comes at
+        least every 20 s.
+      parameters:
+        - {$ref: "#/components/parameters/KittClient"}
+        - {$ref: "#/components/parameters/TailscaleUser"}
+      responses:
+        "200":
+          description: The stream stays open.
+          content:
+            text/event-stream: {schema: {type: string}}
+        "403": {$ref: "#/components/responses/KittRefused"}
+        "404": {$ref: "#/components/responses/KittUnknown"}
 components:
   securitySchemes:
     chatBearer:
@@ -2126,6 +3228,9 @@ components:
         client: {type: string, enum: [discord, kitt, page, box]}
         kind: {type: string, enum: [question, task, answer, notification, approval_request, approval]}
         text: {type: string}
+        merge: {nullable: true, allOf: [{$ref: "#/components/schemas/MergeConfirmation"}], description: "the merge this entry asks about (H-041)"}
+        spoken: {type: boolean, description: "true on the transcript of a voice turn (H-033)"}
+        progress: {type: boolean, description: "true on a progress line of a working session (H-041): not the answer"}
     JobCard:
       type: object
       required: [name, schedule, model, deliver, paused, running, lastResult, nextRun, error]
@@ -2514,3 +3619,509 @@ components:
         paused: {type: boolean}
         pause_reason: {type: string, nullable: true}
         paused_until: {type: string, nullable: true}
+    MergeConfirmation:
+      type: object
+      required: [id, repo, pr, conversation, status]
+      properties:
+        id: {type: integer}
+        repo: {type: string, description: "owner/repo"}
+        pr: {type: integer}
+        conversation: {type: integer}
+        status: {type: string, enum: [pending, confirmed, cancelled, failed]}
+    PendingMerges:
+      type: object
+      required: [pending]
+      properties:
+        pending: {type: array, items: {$ref: "#/components/schemas/MergeConfirmation"}}
+    MergeDecision:
+      type: object
+      required: [status, repo, pr]
+      properties:
+        status: {type: string, enum: [confirmed, cancelled]}
+        repo: {type: string}
+        pr: {type: integer}
+    KittSent:
+      type: object
+      required: [entry]
+      properties: {entry: {$ref: "#/components/schemas/KittEntry"}}
+    KittConversationInfo:
+      type: object
+      required: [id, started, messages, current]
+      properties:
+        id: {type: integer}
+        started: {type: string}
+        last: {type: string, description: "time of the last message; the current conversation only"}
+        ended: {type: string, description: "ended conversations only"}
+        reason: {type: string, description: "why it ended, for example idle or manual; ended conversations only"}
+        messages: {type: integer}
+        current: {type: boolean}
+    KittConversations:
+      type: object
+      required: [current, past, idle_minutes]
+      properties:
+        current: {$ref: "#/components/schemas/KittConversationInfo"}
+        past: {type: array, items: {$ref: "#/components/schemas/KittConversationInfo"}}
+        idle_minutes: {type: integer}
+    KittNewConversation:
+      type: object
+      required: [current]
+      properties: {current: {$ref: "#/components/schemas/KittConversationInfo"}}
+    KittConversation:
+      type: object
+      required: [id, started, messages, current, entries]
+      description: "A KittConversationInfo with its entries."
+      properties:
+        id: {type: integer}
+        started: {type: string}
+        last: {type: string}
+        ended: {type: string}
+        reason: {type: string}
+        messages: {type: integer}
+        current: {type: boolean}
+        entries: {type: array, items: {$ref: "#/components/schemas/ConversationEntry"}}
+    WorkState:
+      type: object
+      required: [state, conversation, pid, session, resets_at]
+      properties:
+        state: {type: string, enum: [none, idle, busy, paused]}
+        conversation: {type: integer}
+        pid: {type: integer, nullable: true}
+        session: {type: string, nullable: true}
+        resets_at: {type: string, nullable: true, description: "clock time at which the usage limit lifts; paused only"}
+    WorkInterrupted:
+      type: object
+      required: [interrupted]
+      properties: {interrupted: {type: boolean}}
+    WorkResumed:
+      type: object
+      required: [resumed]
+      properties: {resumed: {type: boolean}}
+    Working:
+      type: object
+      required: [state, busy, paused, resets_at]
+      description: "The working session on kitt's chat stream: in the snapshot and, when it changes, as `update` `{\"working\": ...}`."
+      properties:
+        state: {type: string, enum: [none, idle, busy, paused]}
+        busy: {type: boolean}
+        paused: {type: boolean}
+        resets_at: {type: string, nullable: true}
+    IdeaRun:
+      type: object
+      required: [id, state, question, project, budget_seconds, started_at, ended_at, result, cut_short, why]
+      properties:
+        id: {type: integer}
+        state: {type: string, enum: [running, stopped, done, cut_short, failed]}
+        question: {type: string}
+        project: {type: string, nullable: true}
+        budget_seconds: {type: integer}
+        started_at: {type: string}
+        ended_at: {type: string, nullable: true}
+        result: {type: string, nullable: true, description: "the text of a run that is done or cut short"}
+        cut_short: {type: boolean}
+        why: {type: string, nullable: true, description: "why it failed"}
+    IdeaState:
+      type: object
+      required: [running, idea]
+      properties:
+        running: {type: boolean}
+        idea: {nullable: true, allOf: [{$ref: "#/components/schemas/IdeaRun"}]}
+    IdeaStopped:
+      type: object
+      required: [stopped, say, idea]
+      properties:
+        stopped: {type: boolean}
+        say: {type: string}
+        idea: {nullable: true, allOf: [{$ref: "#/components/schemas/IdeaRun"}]}
+    BoxSession:
+      type: object
+      required: [id, source, user, kind, mode, conversation, folder, started_at, ended_at, limit_seconds, live, status, summary, prs, transcript, can_stop, can_resume]
+      properties:
+        id: {type: string}
+        source: {type: string, enum: [kitt, claude, inbox]}
+        user: {type: string, enum: [claude, inbox]}
+        kind: {type: string, nullable: true}
+        mode: {type: string, nullable: true}
+        conversation: {type: string, nullable: true}
+        folder: {type: string, nullable: true}
+        started_at: {type: string, nullable: true}
+        ended_at: {type: string, nullable: true}
+        limit_seconds: {type: integer, nullable: true}
+        live: {type: boolean}
+        status: {type: string, description: "running, busy, finished, ... (docs/kitt-sessions.md)"}
+        summary: {type: string, nullable: true}
+        prs: {type: array, items: {type: string}}
+        transcript: {type: boolean}
+        can_stop: {type: boolean}
+        can_resume: {type: boolean}
+    SessionControlled:
+      type: object
+      required: [session]
+      properties:
+        session: {type: string}
+        stopped: {type: boolean}
+        resumed: {type: boolean}
+        as: {type: string, description: "`kitt run` when it goes on as a new kitt run"}
+    SessionTranscript:
+      type: object
+      required: [session, entries]
+      properties:
+        session: {type: string}
+        entries:
+          type: array
+          items:
+            type: object
+            required: [role, time, text]
+            properties:
+              role: {type: string, description: "user, assistant or tool"}
+              time: {type: string, nullable: true}
+              text: {type: string}
+    StockList:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, amount, unit, text]
+            properties:
+              name: {type: string}
+              amount: {type: number, nullable: true}
+              unit: {type: string, nullable: true}
+              text: {type: string}
+        count: {type: integer}
+    DishMarks:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, mark]
+            properties:
+              name: {type: string}
+              mark: {type: string, enum: [favourite, never]}
+        count: {type: integer}
+    Dinner:
+      type: object
+      required: [name, ingredients, steps]
+      properties:
+        name: {type: string}
+        ingredients:
+          type: array
+          items:
+            type: object
+            required: [name, amount, unit, text, status]
+            properties:
+              name: {type: string}
+              amount: {type: number}
+              unit: {type: string, nullable: true}
+              text: {type: string}
+              status: {type: string, enum: [at home, to buy]}
+        steps: {type: array, items: {type: string}}
+    MealPlan:
+      type: object
+      required: [week_start, days, big_shop, big_shop_text, items_to_buy]
+      properties:
+        week_start: {type: string, description: "the Monday, yyyy-mm-dd"}
+        days:
+          type: array
+          items:
+            type: object
+            required: [day, date, kind]
+            properties:
+              day: {type: string, description: "Monday to Sunday"}
+              date: {type: string}
+              kind: {type: string, enum: [dinner, takeaway, free]}
+              label: {type: string, description: "takeaway only"}
+              dinner: {$ref: "#/components/schemas/Dinner"}
+              state: {type: string, nullable: true, enum: [cooked, skipped, null], description: "dinner only: the answer to the evening question, null while there is none"}
+        big_shop: {type: boolean}
+        big_shop_text: {type: string, nullable: true}
+        items_to_buy: {type: integer}
+    ShoppingList:
+      type: object
+      required: [items, count, ticked_count]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, name, amount, unit, text, ticked]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              amount: {type: number, nullable: true}
+              unit: {type: string, nullable: true}
+              text: {type: string}
+              ticked: {type: boolean}
+        count: {type: integer}
+        ticked_count: {type: integer}
+    MealPlanState:
+      type: object
+      required: [status, version, plan, shopping]
+      properties:
+        status: {type: string, enum: [none, proposed, approved]}
+        version: {type: integer}
+        plan: {nullable: true, allOf: [{$ref: "#/components/schemas/MealPlan"}]}
+        shopping: {nullable: true, allOf: [{$ref: "#/components/schemas/ShoppingList"}]}
+    MealPlanStarted:
+      type: object
+      required: [started, monday, reply]
+      properties:
+        started: {type: boolean}
+        monday: {type: string}
+        reply: {type: string}
+    AnnouncementOffer:
+      type: object
+      required: [id, label]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        action: {type: string, enum: [retry, open_it, revert_pr], description: "the box's own offers; kitt's own messages have none"}
+        event: {type: string}
+    Announcement:
+      type: object
+      required: [id, at, test, language, kinds, events, text, remark, needs_now, spoken, target, offers, link]
+      properties:
+        id: {type: string}
+        at: {type: string}
+        test: {type: boolean}
+        language: {type: string, enum: [en, nl]}
+        kinds: {type: object, additionalProperties: {type: integer}, description: "how many events of each kind"}
+        events: {type: array, items: {type: string}}
+        text: {type: string}
+        remark: {type: string, nullable: true}
+        needs_now: {type: boolean}
+        spoken: {type: boolean}
+        target: {type: string, enum: [kitt, discord]}
+        offers: {type: array, items: {$ref: "#/components/schemas/AnnouncementOffer"}}
+        link: {type: string}
+        replayed: {type: boolean, description: "true in a snapshot"}
+        briefing: {type: boolean, description: "the morning briefing"}
+        meal_plan: {type: boolean, description: "a new dinner plan"}
+        idea_run: {type: integer, description: "the idea run whose result this is"}
+        cut_short: {type: boolean, description: "with idea_run"}
+        own: {type: boolean, description: "kitt's own message"}
+        entry: {type: string, nullable: true, description: "with own: the action log entry"}
+    AnnouncementSettings:
+      type: object
+      required: [speaks_up, quiet_start, quiet_end, quiet_until, quiet_now, briefing_time, language, spoken_today, cap]
+      properties:
+        speaks_up: {type: boolean}
+        quiet_start: {type: string}
+        quiet_end: {type: string}
+        quiet_until: {type: string, nullable: true}
+        quiet_now: {type: boolean}
+        briefing_time: {type: string}
+        language: {type: string, enum: [auto, en, nl]}
+        spoken_today: {type: integer}
+        cap: {type: integer}
+    Announcements:
+      type: object
+      required: [announcements, settings]
+      properties:
+        announcements: {type: array, items: {$ref: "#/components/schemas/Announcement"}}
+        settings: {$ref: "#/components/schemas/AnnouncementSettings"}
+    AnnouncementRules:
+      type: object
+      required: [speaks_up, quiet_active, in_quiet_hours, spoken_today, daily_cap]
+      properties:
+        speaks_up: {type: boolean}
+        quiet_active: {type: boolean, description: "the quiet control is on now"}
+        in_quiet_hours: {type: boolean}
+        spoken_today: {type: integer}
+        daily_cap: {type: integer}
+    AnnouncementPosted:
+      type: object
+      required: [id, target, spoken]
+      properties:
+        id: {type: string}
+        target: {type: string, enum: [kitt, discord]}
+        spoken: {type: boolean}
+    Greeting:
+      type: object
+      required: [greet]
+      description: "With `greet: true` every field but `reason` is there."
+      properties:
+        greet: {type: boolean}
+        reason: {type: string}
+        text: {type: string}
+        language: {type: string, enum: [en, nl]}
+        spoken: {type: boolean}
+        changed: {type: integer}
+        kinds: {type: object, additionalProperties: {type: integer}}
+        briefing: {type: boolean}
+        away_minutes: {type: integer, nullable: true}
+    OfferTaken:
+      type: object
+      description: "`retry` and `revert_pr` give the task, `open_it` the brief."
+      properties:
+        task: {type: integer}
+        url: {type: string}
+        action: {type: string, enum: [open_it]}
+        brief: {type: string}
+        approvals: {type: string}
+    UsageLimit:
+      type: object
+      required: [state, reached, known, resets_at, since, source]
+      properties:
+        state: {type: string, enum: [reached, not_reached, unknown]}
+        reached: {type: boolean, nullable: true, description: "null while it is unknown"}
+        known: {type: boolean}
+        resets_at: {type: string, nullable: true}
+        since: {type: string, nullable: true}
+        source: {type: string, nullable: true}
+    OwnDark:
+      type: object
+      required: [mode, time]
+      properties:
+        mode: {type: string, enum: [sunset, time]}
+        time: {type: string, description: "HH:mm"}
+    OwnState:
+      type: object
+      required: [enabled, switch, presence_entities, dark, setup_done, usage_limit, may_start_tasks]
+      properties:
+        enabled: {type: boolean}
+        switch: {type: boolean}
+        presence_entities: {type: array, items: {type: string}}
+        dark: {$ref: "#/components/schemas/OwnDark"}
+        setup_done: {type: boolean}
+        usage_limit: {$ref: "#/components/schemas/UsageLimit"}
+        may_start_tasks: {type: boolean}
+    ActsOnItsOwn:
+      type: object
+      required: [enabled]
+      properties: {enabled: {type: boolean}}
+    KittOwnSetup:
+      type: object
+      required: [presence_entities, after_dark]
+      properties:
+        presence_entities: {type: array, items: {type: string}}
+        after_dark: {nullable: true, allOf: [{$ref: "#/components/schemas/OwnDark"}]}
+    HomeItem:
+      type: object
+      required: [id, name, kind, area, card, state, available]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        kind: {type: string, enum: [light, switch, scene, automation, sensor]}
+        area: {type: string}
+        card: {type: boolean}
+        state: {type: string}
+        available: {type: boolean}
+        "on": {type: boolean, description: "light, switch and automation"}
+        supports_brightness: {type: boolean, description: "light"}
+        supports_colour: {type: boolean, description: "light"}
+        brightness: {type: integer, nullable: true, description: "light, 0 to 100"}
+        rgb: {type: array, nullable: true, items: {type: integer}, description: "light"}
+        unit: {type: string, description: "sensor"}
+    HomeState:
+      type: object
+      required: [reachable, lights_on, unavailable, items, home_control]
+      properties:
+        reachable: {type: boolean}
+        lights_on: {type: integer}
+        unavailable: {type: array, items: {type: string}}
+        items: {type: array, items: {$ref: "#/components/schemas/HomeItem"}}
+        home_control: {type: boolean}
+        home_control_message: {type: string, description: "only while home control is off"}
+    HomePick:
+      type: object
+      required: [id, kind, shown, card]
+      properties:
+        id: {type: string}
+        name: {type: string, description: "not for a missing item"}
+        kind: {type: string}
+        shown: {type: boolean}
+        card: {type: boolean}
+        missing: {type: boolean}
+    HomeItems:
+      type: object
+      required: [reachable, areas, missing, clients]
+      properties:
+        reachable: {type: boolean}
+        areas:
+          type: array
+          items:
+            type: object
+            required: [area, items]
+            properties:
+              area: {type: string}
+              items: {type: array, items: {$ref: "#/components/schemas/HomePick"}}
+        missing: {type: array, items: {$ref: "#/components/schemas/HomePick"}, description: "picked items Home Assistant no longer knows"}
+        home_control: {type: boolean, description: "absent while Home Assistant is not reachable"}
+        clients:
+          type: object
+          additionalProperties:
+            type: object
+            required: [switch, home_control]
+            properties: {switch: {type: boolean}, home_control: {type: boolean}}
+    HomePicked:
+      type: object
+      required: [id, shown, card]
+      properties:
+        id: {type: string}
+        shown: {type: boolean}
+        card: {type: boolean}
+    HomeDone:
+      type: object
+      required: [ok, item, action]
+      properties:
+        ok: {type: boolean}
+        item: {type: string}
+        action: {type: string}
+    KittVoice:
+      type: object
+      required: [enabled, voice, voices]
+      description: "Read on every call (H-033). kitt hides its mic button while `enabled` is false."
+      properties:
+        enabled: {type: boolean, description: "the kitt switch and kitt's voice switch are both on"}
+        voice: {type: string, description: "the English voice id (Alan unless another was chosen)"}
+        voices:
+          type: object
+          required: [en, nl]
+          description: "the voice id kitt uses per language, the same every time (H-035)"
+          properties:
+            en: {type: string}
+            nl: {type: string}
+    VoiceTurnStarted:
+      type: object
+      required: [turn]
+      properties: {turn: {type: integer}}
+    VoiceSpeech:
+      type: object
+      required: [speech, language, voice, clips]
+      properties:
+        speech: {type: integer}
+        language: {type: string, enum: [en, nl]}
+        voice: {type: string}
+        clips:
+          type: array
+          items:
+            type: object
+            required: [index, text, url, last]
+            properties:
+              index: {type: integer}
+              text: {type: string}
+              url: {type: string}
+              last: {type: boolean}
+    VoiceEvent:
+      type: object
+      required: [turn, stage]
+      description: "One `voice` event on kitt's chat stream. The other fields depend on the stage (docs/voice.md)."
+      properties:
+        turn: {type: integer}
+        stage: {type: string, enum: [transcribing, not_understood, heard, thinking, working, confirming, answering, audio, speech_failed, cancelled, failed, done]}
+        text: {type: string}
+        message: {type: string}
+        reason: {type: string}
+        outcome: {type: string}
+        brief: {type: string}
+        title: {type: string}
+        expires_in: {type: integer}
+        index: {type: integer}
+        url: {type: string}
+        last: {type: boolean}
+        typed: {type: boolean, description: "the spoken answer to a typed question"}

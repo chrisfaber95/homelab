@@ -62,8 +62,7 @@ class RoundFinishTest extends RoundFixture {
         assertThat(task(74).str("note")).isEqualTo("stopped at 80 turns");
         assertThat(fx.calls()).doesNotContain("cleanup 74");
         assertThat(fx.notifications).containsExactly("Inbox 74: stopped at 80 turns|no commits|true");
-        new TaskActions(store, CoreSettings.shadowDefaults(), new Cancellations(), fx, fx, fx, fx, fx, Runnable::run,
-                clock, "http://homelab:8105").retry(task(74), "");
+        new TaskActions(store, fx, fx, fx, CoreFixture.telling(fx), new Cancellations(), Runnable::run).retry(task(74), "");
         assertThat(task(74).num("reprepare")).isZero();
         assertThat(task(74).str("pending_input")).contains("asked to continue it. Your working copy is as you left it");
     }

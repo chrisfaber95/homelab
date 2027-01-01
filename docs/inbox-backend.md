@@ -599,7 +599,7 @@ queue; no route calls this code; the running service never opens a task connecti
   was cut off is reviewed again.
 - `RoundLimits`: the turn limit (`MAX_TURNS`, counted on top of the task's turns, every 5th turn stored), the time limit
   (`MAX_MINUTES`) and cancel of one round, with the reason strings of Python (`N beurten`, `N minuten`, `geannuleerd`).
-- `TaskActions`: `answer`, `cancel`, `retry` (Continue for a capped task) and `sweepCapped` of `queue.py`.
+- `TaskActions`: `answer`, `cancel` and `retry` (Continue for a capped task) of `queue.py`; `CappedSweep`: its `sweepCapped`.
 - `Effects`: everything with a side effect is an interface (`RoundRunner`, `WorkingCopies`, `Notifier`, `GitHubWrites`,
   `TaskLog`, `ConversationNotes`, `Followups`). In shadow they are all `ShadowEffects`, which only records the call.
 

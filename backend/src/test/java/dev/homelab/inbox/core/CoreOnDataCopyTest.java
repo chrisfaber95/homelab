@@ -67,7 +67,7 @@ class CoreOnDataCopyTest {
 
         assertThat(new Scheduler(store, off, fx, fx, Runnable::run, () -> false).tick()).isEmpty();
         new Recovery(store, off, fx, fx).recover();
-        new TaskActions(store, off, cancellations, fx, fx, fx, fx, fx, Runnable::run, clock, "http://h").sweepCapped();
+        new CappedSweep(store, off, fx, fx, clock).sweepCapped();
         chain.settleRouted();
         new GitHubPoller(store, off, "chris", new GitHubPoller.Outside(fx, fx, fx, fx), chain,
                 new MainConflicts(store, fx, fx, fx, telling, 2),

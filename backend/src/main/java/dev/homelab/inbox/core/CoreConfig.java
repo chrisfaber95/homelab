@@ -138,11 +138,15 @@ class CoreConfig {
     }
 
     @Bean
-    TaskActions taskActions(TaskStore store, CoreSettings settings, Cancellations cancellations, RoundRunner runner,
-                            WorkingCopies copies, TaskLog log, ConversationNotes notes, FollowupChain followups,
-                            java.util.concurrent.ExecutorService coreExecutor, Clock clock, Settings conf) {
-        return new TaskActions(store, settings, cancellations, runner, copies, log, notes, followups, coreExecutor,
-                clock, pageBase(conf));
+    TaskActions taskActions(TaskStore store, RoundRunner runner, WorkingCopies copies, FollowupChain followups,
+                            Telling telling, Cancellations cancellations,
+                            java.util.concurrent.ExecutorService coreExecutor) {
+        return new TaskActions(store, runner, copies, followups, telling, cancellations, coreExecutor);
+    }
+
+    @Bean
+    CappedSweep cappedSweep(TaskStore store, CoreSettings settings, WorkingCopies copies, TaskLog log, Clock clock) {
+        return new CappedSweep(store, settings, copies, log, clock);
     }
 
     /** The follow-up chain and the router (K3). */

@@ -214,7 +214,7 @@ public class RoundFinisher {
     }
 
     /**
-     * The working copy stays: Continue on the page carries on in it, uncommitted work included. {@code sweepCapped} removes
+     * The working copy stays: Continue on the page carries on in it, uncommitted work included. {@link CappedSweep} removes
      * it when nobody continued the task for {@code CAPPED_KEEP_DAYS}.
      */
     private void cappedWork(Ending e, List<String> commits) {

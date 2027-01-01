@@ -53,17 +53,15 @@ check_service() {  # name port script server-file
   else
     report FAIL "exposure:$name:ufw" "scripts/$script has no 'ufw allow in on tailscale0 to any port' rule for it"
   fi
-  # Its own list of networks, or the shared one.
-  if grep -q '100\.64\.0\.0/10' "$REPO/$server" \
-     || { grep -q 'client_allowed(self.client_address' "$REPO/$server" \
-          && grep -q '^from homelab_shared.tailnet import .*client_allowed' "$REPO/$server" \
-          && grep -q '100\.64\.0\.0/10' "$REPO/python/homelab_shared/tailnet.py"; }; then
+  if grep -q 'client_allowed(self.client_address' "$REPO/$server" \
+     && grep -q '^from homelab_shared.tailnet import .*client_allowed' "$REPO/$server" \
+     && grep -q '100\.64\.0\.0/10' "$REPO/python/homelab_shared/tailnet.py"; then
     report OK "exposure:$name:filter" "$server refuses clients outside loopback and 100.64.0.0/10"
   else
     report FAIL "exposure:$name:filter" "$server has no tailnet-only client filter"
   fi
 }
-check_service router "$router_port" 17-llm.sh llm/netutil.py
+check_service router "$router_port" 17-llm.sh llm/router.py
 check_service search "$search_port" 24-search.sh search/server.py
 for key in SEARCH_URL ROUTER_URL; do
   url=$(sed -n "s/^$key=//p" "$REPO/config/inbox.conf" | tr -d '"')

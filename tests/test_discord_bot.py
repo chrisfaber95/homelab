@@ -4,9 +4,9 @@ import os
 import re
 import unittest
 
-from discord_box import FAKE_TOKEN, OWNER, ROOT, BotTest, FakeCtx, core
+from discord_box import FAKE_TOKEN, ROOT, BotTest, FakeCtx, core
 
-from bot_scrub import REMOVED, SECRET_RE
+from bot_scrub import REMOVED
 
 
 class OwnerOnly(BotTest):

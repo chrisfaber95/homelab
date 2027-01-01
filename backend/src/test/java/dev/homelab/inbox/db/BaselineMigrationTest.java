@@ -15,10 +15,10 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-/** Runs the Flyway migrations on a throwaway cluster (Q5) and checks the nine tables of today's inbox.db. */
+/** Runs the Flyway migrations on a throwaway cluster (Q5) and checks the nine tables of the baseline. */
 class BaselineMigrationTest {
 
-    // Table -> column names in the order of the SQLite database (bin/homelab_inbox/{storage,conversation,chat}.py).
+    // Table -> column names in the order of V1.
     private static final Map<String, List<String>> EXPECTED = new LinkedHashMap<>();
 
     static {
@@ -99,7 +99,7 @@ class BaselineMigrationTest {
     }
 
     @Test
-    void keysAndTypesMatchTheSqliteSchema() throws Exception {
+    void keysAndTypesAreThoseOfTheBaseline() throws Exception {
         try (Connection c = connect()) {
             Map<String, String> primaryKeys = Map.of("tasks", "id", "job_runs", "id", "job_state", "name",
                     "drafts", "id", "skill_prs", "id", "kv", "key", "conversation", "id",
@@ -113,7 +113,7 @@ class BaselineMigrationTest {
             }
             assertThat(column(c, "SELECT data_type FROM information_schema.columns WHERE table_name = 'approvals' "
                     + "AND column_name = 'expires'")).containsExactly("double precision");
-            // NOT NULL columns of the SQLite schema.
+            // NOT NULL columns.
             assertThat(column(c, "SELECT column_name FROM information_schema.columns WHERE table_name = 'tasks' "
                     + "AND is_nullable = 'NO' ORDER BY ordinal_position"))
                     .containsExactly("id", "repo", "text", "status", "created", "session");

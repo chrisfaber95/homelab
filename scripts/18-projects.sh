@@ -144,6 +144,9 @@ as_deploy cargo --version >/dev/null
 echo "== Account and database for ashfall-world (H-015): before its unit starts"
 bash "$REPO/scripts/27-ashfall.sh"
 
+echo "== Account and database for sdlc-studio (H-013): before its unit starts"
+bash "$REPO/scripts/34-sdlc-studio.sh"
+
 echo "== Gate secret for kitt: before its unit starts (LoadCredential needs the file)"
 # The kitt gate in the inbox sends it to kitt's adapter, which refuses requests without it (docs/kitt.md, "The gate
 # secret"). Written once and never replaced; never printed. 27-backend.sh gives the group inbox-runner read access.
@@ -208,13 +211,13 @@ if id -nG claude | grep -qw docker; then echo "claude zit in de groep docker." >
 ufw status | grep -E '^8100:8199/tcp on tailscale0 +ALLOW'
 for _ in $(seq 60); do [[ -d "$DEPLOY_ROOT/repos/homelab/.git" ]] && break; sleep 2; done
 [[ -d "$DEPLOY_ROOT/repos/homelab/.git" ]] || { echo "De homelab-repo is niet gekloond: journalctl -u homelab-deploy" >&2; exit 1; }
-# Het token mag niet kunnen pushen: GitHub moet de push-handshake weigeren.
+# The token should not be able to push. Chris leaves it as it is for now (1 January 2027), so this only warns.
 if out=$(cd "$DEPLOY_ROOT/repos/homelab" && sudo -u deploy git -c credential.helper= -c "credential.helper=$helper" \
          push --dry-run "https://github.com/$HOMELAB_REPO.git" HEAD:refs/heads/homelab-push-test 2>&1); then
-  echo "Het token kan pushen; maak een token met Contents = Read-only." >&2
-  exit 1
+  echo "WARNING: the deploy token can push; a token with Contents = Read-only is enough (docs/projects.md)." >&2
+else
+  echo "Push refused, as it should be: $(tail -n1 <<<"$out")"
 fi
-echo "Push geweigerd, zoals het hoort: $(tail -n1 <<<"$out")"
 sleep 5
 sudo -u "${SUDO_USER:-nobody}" -- homelab-deploy status || true
 echo "Klaar. Volgende stap voor Claude: bash /home/claude/homelab/scripts/18-claude.sh (als claude, zonder sudo)."

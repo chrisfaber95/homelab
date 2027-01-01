@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "jsPlugins": ["./lint/a11y.js"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // It calls the copy of a list that changes during the loop useless.
+    "unicorn/no-useless-spread": "off",
+    "no-unused-vars": "error",
+    "no-unreachable": "error",
+    "no-useless-return": "error",
+    "no-else-return": "error",
+    "no-console": ["error", { "allow": ["warn", "error"] }],
+    "eqeqeq": "error",
+    "prefer-const": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "page-a11y/control-label": "error",
+    "page-a11y/element-name": "error",
+    "page-a11y/valid-aria": "error"
+  },
+  "overrides": [{ "files": ["e2e/serve.mjs"], "rules": { "no-console": "off" } }],
+  "ignorePatterns": ["dist", "node_modules", "src/api/schema.d.ts", "lint/fixtures"]
+}

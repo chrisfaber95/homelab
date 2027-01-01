@@ -23,7 +23,6 @@ import call_log  # noqa: E402
 import helper  # noqa: E402
 import jobs  # noqa: E402
 import log_db  # noqa: E402
-import netutil  # noqa: E402
 import psycopg2.extras  # noqa: E402
 import request_log  # noqa: E402
 import router  # noqa: E402
@@ -449,7 +448,7 @@ class Http(RouterCase):
     def test_only_loopback_and_tailnet_clients(self):
         for ip, ok in [("127.0.0.1", True), ("100.85.70.34", True), ("::ffff:100.64.1.1", True),
                        ("192.168.1.20", False), ("8.8.8.8", False)]:
-            self.assertEqual(netutil.client_allowed(ip), ok, ip)
+            self.assertEqual(router.client_allowed(ip), ok, ip)
 
 
 class Shim(unittest.TestCase):

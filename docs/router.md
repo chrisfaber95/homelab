@@ -149,9 +149,9 @@ Bad requests (no caller, unknown tier, ...) are rejected with 400 before routing
 `"log": {"ok": false, "lost": <rows since the start>, "error": "..."}`, the usage view gives 503 `log_unavailable`, and
 `homelab-health` shows `WARN llm`.
 
-**The old SQLite files.** The first run of `scripts/17-llm.sh` after HL-18 copied `router.db` and `usage.db` to PostgreSQL
-(`llm/import_sqlite.py`: one transaction, nothing is imported when a count differs) and moved them to
-`/var/lib/homelab/llm-sqlite`. systemd-tmpfiles removes them there after 30 days.
+**The old SQLite files.** On 2026-12-31 `router.db` and `usage.db` were copied to PostgreSQL, with equal row counts, and moved
+to `/var/lib/homelab/llm-sqlite`. systemd-tmpfiles removes them there after 30 days. The importer is gone (HL-20); commit
+`a7ff5c8` still has it (`llm/import_sqlite.py`). A backup made since then has these logs in its `.llm.dump`.
 
 ## Usage view and thumbs-down
 

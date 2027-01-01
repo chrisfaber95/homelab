@@ -15,7 +15,6 @@ Voor tests overschrijfbaar met BACKUP_DIR, BACKUP_STATUS, BACKUP_LIST, RESTORE_R
 import argparse
 import glob
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys

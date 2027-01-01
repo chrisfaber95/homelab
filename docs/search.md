@@ -157,8 +157,8 @@ the system account decides which role it may use.
   first eight results in the same order as the SQLite index (two scores differ by 0.0001). The database part took 40 ms
   (median of 150; the slowest 60 ms). Ranking in Python took about 1.5 s, including embedding the question.
 - The index is **not in the backup**: it can be built again from the sources at any time (`config/backup.list`).
-- `24-search.sh` copied the old SQLite index once (`search/import_old_index.py`: one transaction, and it stops when the
-  numbers of files or chunks differ). The old file stays in `/var/lib/homelab/search-sqlite` for 30 days.
+- The old SQLite index was copied on 2026-12-31 and its importer is gone (HL-20). The old file stays in
+  `/var/lib/homelab/search-sqlite` for 30 days. Nothing needs it: an empty database is filled from the sources.
 
 ## Query and answer (H-012, query side)
 

@@ -1,7 +1,5 @@
 package dev.homelab.inbox;
 
-import dev.homelab.inbox.db.ConversationCommand;
-import dev.homelab.inbox.db.ImportSqliteCommand;
 import dev.homelab.inbox.db.JobsCommand;
 import dev.homelab.inbox.db.MemoryCommand;
 import org.springframework.boot.SpringApplication;
@@ -21,15 +19,7 @@ public class InboxBackendApplication {
         if (System.getProperty(RESTRICTED_HEADERS) == null) {
             System.setProperty(RESTRICTED_HEADERS, "host");
         }
-        if (args.length > 0 && ImportSqliteCommand.NAME.equals(args[0])) {
-            // One-off command run by hand: no Spring context and no web server.
-            System.exit(ImportSqliteCommand.run(java.util.Arrays.copyOfRange(args, 1, args.length), System.out,
-                    System.err));
-        }
-        if (args.length > 0 && (ConversationCommand.IMPORT.equals(args[0]) || ConversationCommand.EXPORT.equals(args[0]))) {
-            System.exit(ConversationCommand.run(args[0], java.util.Arrays.copyOfRange(args, 1, args.length), System.out,
-                    System.err));
-        }
+        // One-off commands run by hand: no Spring context and no web server.
         if (args.length > 0 && (MemoryCommand.IMPORT.equals(args[0]) || MemoryCommand.EXPORT.equals(args[0]))) {
             System.exit(MemoryCommand.run(args[0], java.util.Arrays.copyOfRange(args, 1, args.length), System.out,
                     System.err));

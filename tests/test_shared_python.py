@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "python"))
 from homelab_shared.json_file import read_json, write_json  # noqa: E402
 from homelab_shared.ntfy import Notifier  # noqa: E402
 from homelab_shared.settings import read_settings  # noqa: E402
-from homelab_shared.tailnet import client_allowed  # noqa: E402
+from homelab_shared.tailnet import client_allowed, on_tailnet  # noqa: E402
 
 
 class Folder(unittest.TestCase):
@@ -95,6 +95,10 @@ class Tailnet(unittest.TestCase):
             self.assertTrue(client_allowed(ip), ip)
         for ip in ("192.168.1.20", "8.8.8.8", "::ffff:10.0.0.5", "100.128.0.1", "fd00::1"):
             self.assertFalse(client_allowed(ip), ip)
+
+    def test_the_box_itself_is_not_another_device(self):
+        for ip in ("127.0.0.1", "127.0.0.2", "::ffff:127.0.0.1", "::1"):
+            self.assertFalse(on_tailnet(ip), ip)
 
 
 if __name__ == "__main__":

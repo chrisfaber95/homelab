@@ -41,8 +41,8 @@ function form(action: string, error: HTMLElement, button: string, cls: string | 
   return f;
 }
 
-const textarea = (name: string, value: string, attrs: Record<string, string> = {}): HTMLElement =>
-  el("textarea", { name, required: "", ...attrs, text: value });
+const textarea = (name: string, label: string, value: string, attrs: Record<string, string> = {}): HTMLElement =>
+  el("textarea", { name, required: "", "aria-label": label, ...attrs, text: value });
 
 /** The facts of a job, as the job page and the draft page show them, with the instruction. */
 export function factsView(f: JobFacts): Child[] {
@@ -85,10 +85,10 @@ export async function renderJob(main: HTMLElement, name: string): Promise<void> 
       form(`${url}/${d.paused ? "resume" : "pause"}`, error, d.paused ? "Resume" : "Pause", d.paused ? undefined : "ghost"),
       el("h2", { text: "Change" }),
       form(`${url}/change`, error, "Draft a change", undefined,
-        [textarea("text", "", { placeholder: "For example: at 8:00 instead of 7:00" })]));
+        [textarea("text", "What to change", "", { placeholder: "For example: at 8:00 instead of 7:00" })]));
   }
   parts.push(el("h2", { text: "History" }), ...runs(d.runs),
-    el("h2", { text: "File" }), form(`${url}/save`, error, "Save", undefined, [textarea("text", d.text, { rows: "14" })]),
+    el("h2", { text: "File" }), form(`${url}/save`, error, "Save", undefined, [textarea("text", "Job file", d.text, { rows: "14" })]),
     form(`${url}/delete`, error, "Delete job", "ghost"));
   main.replaceChildren(...parts.filter((p): p is Node | string => Boolean(p)));
   reloadWhile(d.refresh);
@@ -108,7 +108,7 @@ export async function renderDraft(main: HTMLElement, id: string): Promise<void> 
     if (d.facts) parts.push(...factsView(d.facts));
     if (d.text_error) error.textContent = d.text_error;
     parts.push(error,
-      form(`/draft/${d.id}/confirm`, error, "Confirm", undefined, [el("h2", { text: "File" }), textarea("text", d.text, { rows: "14" })]),
+      form(`/draft/${d.id}/confirm`, error, "Confirm", undefined, [el("h2", { text: "File" }), textarea("text", "Job file", d.text, { rows: "14" })]),
       form(`/draft/${d.id}/cancel`, error, "Cancel", "ghost", [], "/jobs"));
   }
   main.replaceChildren(...parts.filter((p): p is Node | string => Boolean(p)));
@@ -145,7 +145,7 @@ export async function renderResearch(main: HTMLElement): Promise<void> {
       + "Read only: there is never a commit or PR."),
     error,
     form("/research/ask", error, "Start research", undefined, [
-      el("label", { for: "rq", text: "Question" }), textarea("question", "", { id: "rq" }),
+      el("label", { for: "rq", text: "Question" }), textarea("question", "Question", "", { id: "rq" }),
       el("label", { for: "rm", text: "Mode" }),
       el("select", { name: "mode", id: "rm" }, ...d.modes.map((m) => el("option", { value: m, text: m })))], "/research"),
     el("h2", { text: "Reports" }),

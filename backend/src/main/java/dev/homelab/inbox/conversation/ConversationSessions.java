@@ -1,12 +1,11 @@
 package dev.homelab.inbox.conversation;
 
+import dev.homelab.inbox.conversation.SavedSessions.Conv;
+import dev.homelab.inbox.conversation.SavedSessions.Past;
+import dev.homelab.inbox.conversation.SavedSessions.State;
 import dev.homelab.inbox.read.Settings;
 import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,7 +17,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The continued conversation (H-037): the box's one shared conversation (H-016) is cut into <em>conversations</em>, each
@@ -44,8 +42,6 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     public static final Set<String> TALK = Set.of("message", "question", "answer");
 
     private static final Logger LOG = LoggerFactory.getLogger(ConversationSessions.class);
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx");
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** What this class needs of the store: one text value per key, the newest entry id, and the entries. */
     public interface Backing {
@@ -69,34 +65,8 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     /** The Claude session of the lookup run for this message: its id, whether to resume it, and the entry id it has seen up to. */
     public record LookupSession(String session, boolean resume, long seen, long conversation) {}
 
-    public static final class Conv {
-        public long id;
-        public String started;
-        public long lastMs;
-        public long after;
-        public int messages;
-        public String claude;
-        public boolean claudeUsed;
-        public long seen;
-    }
-
-    public static final class Past {
-        public long id;
-        public String started;
-        public String ended;
-        public String reason;
-        public long after;
-        public long upto;
-        public int messages;
-    }
-
-    public static final class State {
-        public long nextId = 1;
-        public Conv current;
-        public List<Past> past = new ArrayList<>();
-    }
-
     private final Backing backing;
+    private final SavedSessions saved;
     private final Clock clock;
     private final IntSupplier fallbackIdle;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
@@ -139,6 +109,7 @@ public class ConversationSessions implements ConversationStore.MessageHook {
 
     public ConversationSessions(Backing backing, Clock clock, IntSupplier fallbackIdle) {
         this.backing = backing;
+        this.saved = new SavedSessions(backing);
         this.clock = clock;
         this.fallbackIdle = fallbackIdle;
     }
@@ -221,13 +192,13 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     public synchronized Map<String, Object> startNew() {
         state();
         rotate("manual");
-        return info(state.current, null);
+        return state.current.info();
     }
 
     /** The current conversation: id, start time, last message time, count of messages. */
     public synchronized Map<String, Object> current() {
         State s = state();
-        return info(s.current != null ? s.current : begin(), null);
+        return (s.current != null ? s.current : begin()).info();
     }
 
     /** Past conversations, newest first. */
@@ -235,8 +206,7 @@ public class ConversationSessions implements ConversationStore.MessageHook {
         List<Map<String, Object>> out = new ArrayList<>();
         List<Past> past = state().past;
         for (int i = past.size() - 1; i >= 0; i--) {
-            Past p = past.get(i);
-            out.add(info(null, p));
+            out.add(past.get(i).info());
         }
         return out;
     }
@@ -245,13 +215,13 @@ public class ConversationSessions implements ConversationStore.MessageHook {
     public synchronized Map<String, Object> conversation(long id) {
         State s = state();
         if (s.current != null && s.current.id == id) {
-            Map<String, Object> m = info(s.current, null);
+            Map<String, Object> m = s.current.info();
             m.put("entries", said(s.current.after, Long.MAX_VALUE, SAID));
             return m;
         }
         for (Past p : s.past) {
             if (p.id == id) {
-                Map<String, Object> m = info(null, p);
+                Map<String, Object> m = p.info();
                 m.put("entries", said(p.after, p.upto, SAID));
                 return m;
             }
@@ -312,36 +282,20 @@ public class ConversationSessions implements ConversationStore.MessageHook {
 
     private State state() {
         if (state == null) {
-            State loaded = null;
-            try {
-                String raw = backing.get(STATE_KEY);
-                if (raw != null && !raw.isBlank()) {
-                    loaded = JSON.readValue(raw, State.class);
-                }
-            } catch (RuntimeException e) {
-                if (e instanceof ConversationDb.Unavailable) {
-                    throw e;
-                }
-                LOG.warn("conversation: the saved conversations could not be read, starting fresh: {}", e.toString());
-            }
-            state = loaded != null ? loaded : new State();
+            state = saved.load();
         }
         return state;
     }
 
     private void save() {
-        backing.put(STATE_KEY, JSON.writeValueAsString(state));
-    }
-
-    private String iso(long ms) {
-        return Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).format(TIME);
+        saved.save(state);
     }
 
     private Conv begin() {
         Conv c = new Conv();
         c.id = state.nextId++;
         c.lastMs = clock.millis();
-        c.started = iso(c.lastMs);
+        c.started = SavedSessions.iso(c.lastMs);
         c.after = backing.lastId();
         c.claude = UUID.randomUUID().toString();
         state.current = c;
@@ -366,7 +320,7 @@ public class ConversationSessions implements ConversationStore.MessageHook {
             Past p = new Past();
             p.id = c.id;
             p.started = c.started;
-            p.ended = iso(clock.millis());
+            p.ended = SavedSessions.iso(clock.millis());
             p.reason = reason;
             p.after = c.after;
             p.upto = backing.lastId();
@@ -384,25 +338,6 @@ public class ConversationSessions implements ConversationStore.MessageHook {
                 }
             }
         }
-    }
-
-    private Map<String, Object> info(Conv c, Past p) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        if (c != null) {
-            m.put("id", c.id);
-            m.put("started", c.started);
-            m.put("last", iso(c.lastMs));
-            m.put("messages", c.messages);
-            m.put("current", true);
-        } else {
-            m.put("id", p.id);
-            m.put("started", p.started);
-            m.put("ended", p.ended);
-            m.put("reason", p.reason);
-            m.put("messages", p.messages);
-            m.put("current", false);
-        }
-        return m;
     }
 
     /** Entries of the kinds in {@code kinds} with {@code after < id <= upto}, oldest first, read in pages. */

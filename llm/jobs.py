@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from homelab_shared.settings import read_settings
+
 ROOT = Path(__file__).resolve().parent.parent
 JOBS = ("summarize", "extract")
 MAX_TIMEOUT = 600
@@ -33,12 +35,7 @@ EXTRACT_PROMPT = (
 
 
 def load_config():
-    conf = {}
-    for line in (ROOT / "config" / "llm.conf").read_text().splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            conf[key.strip()] = value.strip().strip('"')
+    conf = read_settings(ROOT / "config" / "llm.conf", env={})
     return {
         "model": conf["LLM_MODEL"],
         "num_ctx": int(conf["LLM_NUM_CTX"]),

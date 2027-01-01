@@ -164,4 +164,19 @@ class WorkRoutingTest {
         assertThat(procs).hasSize(1);
         assertThat(f.store.read(0, 100)).noneMatch(e -> "answer".equals(e.get("kind")));
     }
+
+    @Test
+    void kittReadsInterruptsAndResumesTheSessionThroughItsDoor() {
+        var none = DoorFixture.JSON.createObjectNode();
+        assertThat(f.kitt.route("GET", "/api/work", Map.of(), none).status()).as("not wired").isEqualTo(503);
+        f.kitt.attachWork(work);
+        assertThat(f.kitt.route("GET", "/api/work", Map.of(), none).get("state")).isEqualTo("none");
+        assertThat(f.kitt.route("POST", "/api/work/interrupt", Map.of(), none).status()).isEqualTo(409);
+        assertThat(f.kitt.route("POST", "/api/work/resume", Map.of(), none).status()).isEqualTo(409);
+        answerer.answer("do the long job", () -> { }, false);
+        assertThat(f.kitt.route("GET", "/api/work", Map.of(), none).get("state")).isEqualTo("busy");
+        assertThat(f.kitt.route("POST", "/api/work/interrupt", Map.of(), none).get("interrupted")).isEqualTo(true);
+        Result sent = f.kitt.route("POST", "/api/work/message", Map.of(), none.put("text", "and the logs"));
+        assertThat(sent.status()).isEqualTo(200);
+    }
 }

@@ -28,11 +28,12 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "python")]
 import call_log  # noqa: E402
 import log_db  # noqa: E402
+from homelab_shared.tailnet import TailnetServer, client_allowed  # noqa: E402
 from jobs import CONF, JOBS, MAX_TIMEOUT, JobError, gpu_pct, ollama  # noqa: E402
-from netutil import Server, client_allowed  # noqa: E402
 
 LEGACY_CALLER = "f017-legacy"
 LEGACY_TIER = "easy"
@@ -208,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    server = Server(("::", CONF["port"]), Handler)
+    server = TailnetServer(("::", CONF["port"]), Handler)
     sys.stderr.write(f"llm-helper op poort {CONF['port']}, model {CONF['model']}, Ollama {CONF['ollama']}\n")
     server.serve_forever()
 

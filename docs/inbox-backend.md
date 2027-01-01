@@ -3,7 +3,7 @@
 > **H-028 X2:** the Python inbox (`bin/homelab-inbox`, `bin/homelab_inbox/`, `web/`, the unit `homelab-inbox.service`, the Python
 > facade and the import scripts `conversation-import.sh`, `memory-import.sh`, `jobs-import.sh`) has been removed; the backend is the
 > inbox and owns 8105 and 8121. Paragraphs below that speak of "the Python inbox", its modules or those scripts describe how the
-> migration ran (H-023 to H-027) and are history. The stylesheet and fonts are built by the frontend (`frontend/src/styles/`, H-029).
+> migration ran (H-023 to H-027) and are history. So are the commands that read the old SQLite `inbox.db`: HL-20 removed them from the jar. The stylesheet and fonts are built by the frontend (`frontend/src/styles/`, H-029).
 
 The Spring Boot backend (`backend/`, task B1) runs on the box beside the old Python inbox, as the systemd service
 `homelab-inbox-backend`. It answers `GET /api/backend/health` and, since H-024 M1 and M2, the overview, live, log, skills and memory reads
@@ -177,18 +177,18 @@ sudo /var/lib/homelab/repo/bin/homelab-backend-heap --gc      # path of root's c
 ```
 
 **Shadow mode, against a copy of the data.** The backend is in shadow when `CORE_SCHEDULER_ENABLED` is unset or `false`
-(the default: no scheduler, no real task, merge or notification). To measure it against a copy and not the live data, do
-the import into a scratch database and start a second instance on another loopback port, then measure that one by pid:
+(the default: no scheduler, no real task, merge or notification). To measure it against a copy and not the live data, copy
+the data into a scratch database and start a second instance on another loopback port, then measure that one by pid:
 
 ```sh
 sudo -u postgres createdb -O inbox_app inbox_copy      # scratch copy; drop it afterwards: dropdb inbox_copy
+sudo -u postgres pg_dump inbox | sudo -u postgres psql -q inbox_copy
 sudo -u inbox-runner env BACKEND_PORT=8131 CORE_SCHEDULER_ENABLED=false \
   SPRING_DATASOURCE_URL='jdbc:postgresql://localhost/inbox_copy?socketFactory=org.newsclub.net.unix.AFUNIXSocketFactory$FactoryArg&socketFactoryArg=/var/run/postgresql/.s.PGSQL.5432' \
   SPRING_DATASOURCE_USERNAME=inbox_app BACKEND_SECRET_FILE=/var/lib/homelab-inbox/backend-secret \
   INBOX_CONFIG_DIR=/usr/local/lib/homelab/config \
   /usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=64m \
   -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -jar /usr/local/lib/homelab/inbox-backend/inbox-backend.jar &
-# import the data into inbox_copy as in "The import" of the sections above, then:
 sudo /var/lib/homelab/repo/bin/homelab-backend-heap --gc <pid of that java>
 ```
 
@@ -214,9 +214,8 @@ The JDK package and the database may stay. The old inbox is not touched by any o
 ## Parity runs (B7)
 
 `backend/parity/parity.py` sends the same GET requests to the Python inbox and to the Java backend and compares status,
-media type and normalized body. It never writes: it only sends GET. Run it after `import-sqlite` (B5), so both sides
-read the same data (Python on `inbox.db`, Java on PostgreSQL `inbox`); a parity run against a database that was not
-freshly imported compares stale data and means nothing.
+media type and normalized body. It never writes: it only sends GET. It was run right after an import of the old data, so that both sides
+read the same rows.
 
 - **Routes.** The GET operations of `backend/openapi.yaml` (the H-020 C1 contract; needs `python3-yaml`).
   `backend/parity/parity.json` adds what the spec cannot say: `examples` (a real id for each `{param}` path; without one
@@ -261,8 +260,7 @@ Other keys under `/api/log/` are 404 `{"error": "Not found."}`; a `from` that is
 (read half) and `jobs.parse_job`/`Cron`, with the same Dutch sentences.
 
 **Where it reads.** Tasks, job runs and skill proposals come from the PostgreSQL `inbox` database (`InboxDb`, over the datasource of the
-conversation store), where the Java inbox has written them since the cut-over. The old SQLite `inbox.db` is frozen and is not read any more
-(reading it left "Running now" empty); `LiveFromPostgresTest` fails if `/api/live` reads tasks from it. If the database is unreachable the
+conversation store), where the Java inbox has written them since the cut-over (`LiveFromPostgresTest`). If the database is unreachable the
 read routes answer with an error instead of an empty list. The files `logs/`, `jobs-repo/jobs/*.md`, `repos/homelab/skills/`,
 `new-repos.json`, the monitor and deploy state, `changes.jsonl` and `backup.json` are read from the same paths as Python,
 and forge (`FORGE_URL`) and the LLM helper (`LLM_URL`) are asked over HTTP with the same timeouts. Settings come from the installed
@@ -338,8 +336,7 @@ move are needed:** Java wrote nothing, and Python never stopped being the only w
 
 The store behind `/api/chat/*` moved to Java: PostgreSQL tables `conversation` and `conversation_refusals`, and the `switch:*`
 keys of `kv`. **From the merge on the Java backend is the only writer.** Code: `backend/src/main/java/dev/homelab/inbox/conversation/`
-(`ConversationStore`, `ConversationController`, `Clients`), the import in `.../db/ConversationImporter.java` and
-`ConversationCommand.java`. The Python side is a client: `bin/homelab_inbox/conversation.py` keeps its function names
+(`ConversationStore`, `ConversationController`, `Clients`). The Python side is a client: `bin/homelab_inbox/conversation.py` keeps its function names
 (`append`, `note`, `read`, `allowed`, `switch`, ...) and calls the backend on loopback with the facade secret, so the queue, the kitt
 door, notifications and the overview did not change.
 
@@ -367,50 +364,16 @@ Internal routes for the rest of the Python inbox (secret required, not reachable
 
 ### Failure behaviour (fail closed)
 
-The Java store answers 503 until the import has run (marker row `store:conversation` in `kv`) or while PostgreSQL is down. Python then:
+The Java store answers 503 while PostgreSQL is down. (Until HL-20 also until the import had run, which the row `store:conversation`
+in `kv` showed; a new box now starts with an empty conversation.) The Python inbox then:
 the chat door answers 503; `note()` (notifications, task rounds) logs and gives up; `allowed()` says no; `switch()` reads as on; `read()` and
 `append()` raise. Nothing is written to SQLite as a fallback: that would be a second writer.
 
 ### The import (the switch)
 
-`scripts/conversation-import.sh` does it, called by `scripts/21-inbox.sh` (after it installs the Python code) and by
-`scripts/27-backend.sh` (after it installs the jar). It **skips unless both are installed** (the Python code has `conversation.door`, the
-jar has `ConversationCommand`) and `inbox.db` exists, so whichever of the two scripts runs last does the import, in either order.
-It then stops `homelab-inbox` (no process of the old or the new code runs), runs, as `inbox-runner`:
-
-```sh
-sudo -u inbox-runner /usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar /usr/local/lib/homelab/inbox-backend/inbox-backend.jar \
-  import-conversation --sqlite /var/lib/homelab-inbox/inbox.db --if-not-imported
-```
-
-and starts `homelab-inbox` again. One PostgreSQL transaction: the old Java rows are replaced by the SQLite `conversation`,
-`conversation_refusals` and `kv switch:*` rows (ids kept, sequences reset, counts compared), and the marker is written last.
-`--if-not-imported` makes a re-run a no-op once Java owns the store, so it never overwrites what Java wrote after the switch. The other
-`kv` keys stay in SQLite. Without the flag a second import refuses (exit 2); `--replace` redoes it and is only for before the switch.
-
-**One writer at every moment.** Until the import the old Python code is the only writer. The import only runs when the Python code on
-disk is the M4 code, and it stops the service first, so the old code is no longer running when SQLite is read, and the M4 code never writes
-SQLite. From the marker on Java is the only writer. What can be lost is only availability, not data from the old store: while the new
-Python code runs but the import has not happened yet (a few minutes while the backend builds), the chat door answers 503 and
-notifications are not stored (logged); nothing is written anywhere else.
-
-### Rollback (revert the PR, then re-import into the Python store)
-
-Java must hand its data back to SQLite **with the jar of this PR, before the revert is installed** (the revert removes the command). With the
-Python inbox stopped, nothing writes either store:
-
-```sh
-sudo systemctl stop homelab-inbox
-sudo -u inbox-runner /usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar /usr/local/lib/homelab/inbox-backend/inbox-backend.jar \
-  export-conversation --sqlite /var/lib/homelab-inbox/inbox.db      # prints: export ok: conversation=N conversation_refusals=M switches=K (counts equal)
-# then merge the revert PR of this change; homelab-admin reruns 21-inbox.sh and 27-backend.sh (old Python code, old jar)
-sudo systemctl start homelab-inbox     # if the rerun did not already start it
-```
-
-`export-conversation` replaces `conversation`, `conversation_refusals` and the `switch:*` keys in `inbox.db` in one transaction (ids kept)
-and leaves every other table alone. Afterwards check `sqlite3 /var/lib/homelab-inbox/inbox.db 'select count(*), max(id) from conversation'`
-against the export line. The PostgreSQL copy stays as it is. If the revert was already installed, build this PR's jar from its merge commit
-and run the command above with it.
+Done in November 2026: the old `conversation`, `conversation_refusals` and `switch:*` rows were copied once, in one transaction,
+with the Python inbox stopped. From then on Java was the only writer. The import command, and the export that could hand the data
+back to the Python inbox, went with that inbox and its SQLite file (HL-20).
 
 ### After the merge: what to check
 
@@ -424,8 +387,8 @@ and run the command above with it.
 `python3 -m unittest tests.test_inbox_m4_parity` (needs the jar and PostgreSQL binaries): the reference inbox (old in-process store) and
 the inbox in front of Java get the same scripted requests with the tokens and permissions of `config/clients.json`, and must answer the same;
 then the same checks run against the Java base URL with the facade secret and `X-Inbox-Client` (per client of `clients.json`, plus the
-no-secret cases). Known difference: the wording of a JSON parse error (`bad request: ...`). Java: `ConversationStoreTest`,
-`ConversationImporterTest` (throwaway PostgreSQL). The other Python tests use `tests/conversation_fake.py`, an in-process stand-in for the store.
+no-secret cases). Known difference: the wording of a JSON parse error (`bad request: ...`). Java: `ConversationStoreTest`
+(throwaway PostgreSQL). The other Python tests use `tests/conversation_fake.py`, an in-process stand-in for the store.
 
 ## Memory writes (M5, H-024)
 

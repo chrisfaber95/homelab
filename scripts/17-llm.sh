@@ -5,9 +5,10 @@
 # Ook de LLM-router (H-012, docs/router.md): dienst `llm-router` op ROUTER_PORT, als ROUTER_USER (daar is de claude-CLI
 # ingelogd), en de client `llm-route`.
 # Opnieuw draaien na elke wijziging aan llm/, bin/llm, bin/llm-route, config/llm.conf of config/router.json.
+# The two services also use python/homelab_shared (settings, tailnet), installed next to llm/.
 # Draai als: sudo bash /home/claude/homelab/scripts/17-llm.sh
 # The logs of both are in the PostgreSQL database `llm` (HL-18): scripts/lib/llm-db.sh.
-# homelab-rerun: root bin/llm bin/llm-route llm config/llm.conf config/router.json scripts/lib/llm-db.sh scripts/lib/postgres.sh scripts/lib/old-files.sh
+# homelab-rerun: root bin/llm bin/llm-route llm python/homelab_shared/settings.py python/homelab_shared/tailnet.py config/llm.conf config/router.json scripts/lib/shared-python.sh scripts/lib/llm-db.sh scripts/lib/postgres.sh
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -21,10 +22,10 @@ fi
 source "$REPO/config/llm.conf"
 # shellcheck source=lib/postgres.sh
 source "$REPO/scripts/lib/postgres.sh"
-# shellcheck source=lib/old-files.sh
-source "$REPO/scripts/lib/old-files.sh"
 # shellcheck source=lib/llm-db.sh
 source "$REPO/scripts/lib/llm-db.sh"
+# shellcheck source=lib/shared-python.sh
+source "$REPO/scripts/lib/shared-python.sh"
 
 echo "== Ollama $OLLAMA_VERSION"
 if [[ "$(/usr/local/bin/ollama --version 2>/dev/null | grep -o '[0-9][0-9.]*$' || true)" == "$OLLAMA_VERSION" ]]; then
@@ -69,6 +70,8 @@ llm_log_database "$REPO" "$ROUTER_USER"
 echo "== LLM-helper installeren naar $DEST"
 install -d -m 755 "$DEST/bin" "$DEST/llm" "$DEST/config"
 install -m 755 "$REPO/bin/llm" "$DEST/bin/llm"
+install_shared_python "$REPO" "$DEST"
+rm -f "$DEST"/llm/*.py  # no module stays behind that the repo no longer has
 install -m 644 "$REPO"/llm/*.py "$DEST/llm/"
 install -m 644 "$REPO/config/llm.conf" "$DEST/config/llm.conf"
 install -m 644 "$REPO/config/router.json" "$DEST/config/router.json"
@@ -123,9 +126,6 @@ WantedBy=multi-user.target
 UNIT
 
 systemctl daemon-reload
-echo "== Old SQLite logs"
-import_failed=
-llm_import_old_logs "$REPO" || import_failed=1  # the services start again either way; the script fails at the end
 systemctl enable ollama llm-router llm-helper
 systemctl restart ollama llm-router llm-helper
 
@@ -155,5 +155,4 @@ echo "Zeg dit is een test." | sudo -u "${SUDO_USER:-nobody}" -- llm --caller ins
 # Een easy-verzoek via de router (alleen het lokale model; claude wordt hier niet aangeroepen).
 echo "Zeg dit is een test." | sudo -u "${SUDO_USER:-nobody}" -- llm-route --url "http://127.0.0.1:$ROUTER_PORT" ask --caller install --tier easy --job summarize
 /usr/local/bin/ollama ps
-[[ -z $import_failed ]] || { echo "The old SQLite logs are not imported, see above; they are still in place." >&2; exit 1; }
 echo "Klaar: llm, llm-helper en llm-router draaien. In de PROCESSOR-kolom hierboven hoort 100% GPU te staan."

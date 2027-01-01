@@ -47,11 +47,11 @@ class DoorConfig {
     @Bean
     @ConditionalOnProperty(name = "core.effects", havingValue = "live")
     @ConditionalOnMissingBean(Briefs.class)
-    LivePorts livePorts(dev.homelab.inbox.core.Briefs briefs, Jobs jobs, dev.homelab.inbox.core.JobRuns runs,
+    LivePorts livePorts(dev.homelab.inbox.core.Briefs briefs, dev.homelab.inbox.core.Effects.ProductRepo product, Jobs jobs, dev.homelab.inbox.core.JobRuns runs,
                         dev.homelab.inbox.core.JobEngine engine, dev.homelab.inbox.jobs.JobsWriter writer, Settings conf,
                         tools.jackson.databind.json.JsonMapper json) {
-        return new LivePorts(briefs, jobs, runs, engine, writer, LivePorts.http(conf.searchUrl()),
-                LivePorts.httpFind(conf.searchUrl()), json);
+        return new LivePorts(briefs, new DraftDates(product), new LivePorts.JobParts(jobs, runs, engine, writer),
+                LivePorts.http(conf.searchUrl()), LivePorts.httpFind(conf.searchUrl()), json);
     }
 
     @Bean

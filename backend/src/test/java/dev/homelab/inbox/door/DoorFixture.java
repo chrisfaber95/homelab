@@ -118,6 +118,7 @@ final class DoorFixture {
     /** A product repo with briefs: approving a draft is a commit that is only remembered, then a task row is queued. */
     static final class FakeBriefs implements Briefs {
         final Map<String, Brief> briefs = new LinkedHashMap<>();
+        final Map<String, Instant> draftSince = new LinkedHashMap<>();
         final List<String> commits = new ArrayList<>();
         private final TaskStore tasks;
 
@@ -133,6 +134,11 @@ final class DoorFixture {
         @Override
         public List<Brief> all() {
             return List.copyOf(briefs.values());
+        }
+
+        @Override
+        public Instant draftSince(String id) {
+            return draftSince.get(id);
         }
 
         @Override
@@ -324,6 +330,7 @@ final class DoorFixture {
         }
         env.put("CLIENTS_JSON", clientsJson);
         briefs.briefs.clear();
+        briefs.draftSince.clear();
         briefs.commits.clear();
         briefs.briefs.put(BID, new Brief(BID, "Chat", "draft"));
         jobs.jobs.clear();

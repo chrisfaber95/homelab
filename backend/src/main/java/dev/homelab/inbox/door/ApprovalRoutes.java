@@ -4,11 +4,16 @@ import dev.homelab.inbox.core.Task;
 import dev.homelab.inbox.core.TaskStore;
 import dev.homelab.inbox.door.Ports.Brief;
 import dev.homelab.inbox.door.Ports.Briefs;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
 /** What waits for Chris in kitt: draft briefs, which he can approve there, and questions of tasks. */
 class ApprovalRoutes implements DoorArea {
+
+    private static final DateTimeFormatter ISO_SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx");
 
     private final KittAccess access;
     private final ChatActions chat;
@@ -39,7 +44,7 @@ class ApprovalRoutes implements DoorArea {
         for (Brief b : briefs.all()) {
             if (b.status().equals("draft")) {
                 items.add(Result.of(0, "id", b.id(), "kind", "brief", "title", b.id() + ": " + b.title(), "at",
-                        tasks.now()).body());
+                        draftSince(b)).body());
             }
         }
         for (Task t : tasks.withStatus("waiting")) {
@@ -49,6 +54,12 @@ class ApprovalRoutes implements DoorArea {
                     Texts.cut(Texts.firstLine(text), 200), "at", at).body());
         }
         return Result.of(200, "items", items);
+    }
+
+    /** When the brief became a draft; now when the product repo does not say. */
+    private String draftSince(Brief b) {
+        Instant since = briefs.draftSince(b.id());
+        return since == null ? tasks.now() : since.atOffset(ZoneOffset.UTC).format(ISO_SECONDS);
     }
 
     /**

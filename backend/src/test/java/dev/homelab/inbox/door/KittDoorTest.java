@@ -10,6 +10,7 @@ import dev.homelab.inbox.door.Ports.RunInfo;
 import dev.homelab.inbox.read.Cron;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +66,29 @@ class KittDoorTest {
 
     Reply post(String path, String body) throws Exception {
         return call("POST", path, body, Map.of());
+    }
+
+    @Test
+    void theBellShowsSinceWhenABriefIsADraft() throws Exception {
+        f.briefs.draftSince.put(BID, Instant.parse("2026-11-16T09:30:05Z"));
+        assertThat(get("/api/approvals").body().path("items").get(0).path("at").asString()).isEqualTo("2026-11-16T09:30:05+00:00");
+        f.briefs.draftSince.clear(); // the product repo does not say: the moment of asking
+        assertThat(get("/api/approvals").body().path("items").get(0).path("at").asString()).isEqualTo("2026-11-18T10:00:00+00:00");
+    }
+
+    @Test
+    void aBodyThatIsTooLargeIsRefusedAndNothingIsStored() throws Exception {
+        String around = "{\"kind\":\"question\",\"text\":\"\"}";
+        String fits = around.replace("\"\"}", "\"" + "a".repeat(Req.MAX_BODY - around.length()) + "\"}");
+        assertThat(post("/api/conversation", fits).status()).isEqualTo(200);
+        int stored = f.store.read(0, 10).size();
+        Reply r = post("/api/conversation", fits + " ");
+        assertThat(r.status()).isEqualTo(413);
+        assertThat(r.body().path("error").asString()).isEqualTo("the body is over 64 KB");
+        assertThat(f.store.read(0, 10)).hasSize(stored);
+        // who calls is checked first
+        f.peers.peer = port -> OptionalLong.of(1000);
+        assertThat(post("/api/conversation", fits + " ").status()).isEqualTo(403);
     }
 
     // --- Door --------------------------------------------------------------------------------------------------------

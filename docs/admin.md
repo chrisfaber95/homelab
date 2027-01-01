@@ -120,7 +120,7 @@ script in `scripts/` names its account and inputs in a header line:
 | `24-search.sh` | root | `bin/homelab-search`, `bin/homelab-search-mcp`, `search/`, `python/homelab_shared/tailnet.py`, `scripts/lib/shared-python.sh`, `config/search.json`, its three units, `scripts/lib/postgres.sh` |
 | `27-backend.sh` | root | `backend/`, `systemd/homelab-inbox-backend.service`, `config/inbox.conf`; see `docs/inbox-backend.md` |
 | `28-inbox-db.sh` | root | the script itself, `scripts/lib/postgres.sh`; see `docs/inbox-db.md` |
-| `34-sdlc-studio.sh` | root | `scripts/lib/postgres.sh`, `scripts/lib/old-files.sh`; `18-projects.sh` calls it too |
+| `34-sdlc-studio.sh` | root | `scripts/lib/postgres.sh`; `18-projects.sh` calls it too |
 | `05-09-base.sh`, `19-admin.sh`, `22-claude-chris.sh` | manual | |
 
 Scripts run one at a time, in name order, never while a confirmation is open; the next change in `changes/` waits for it too. Prompts for a missing token or password

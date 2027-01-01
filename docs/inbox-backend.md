@@ -733,7 +733,7 @@ and (once the scheduler is on, which needs real effects) by K7/H-027.
   merges nothing and notifies nobody, and only records the call. `CoreConfig` wires `CatchUp`, `RoundFinisher` and `RoundFlow`
   on those shadow effects.
 
-| Java test (`RoundFinishTest`) | Python test it ports |
+| Java test (`RoundFinishTest`; main merged in and the round itself: `RoundRunTest`) | Python test it ports |
 |---|---|
 | `aQuestionIsKeptInFullInTheConversationAndNotNotifiedTwice` | `test_inbox_events.test_questions_of_a_task_are_stored_in_full` |
 | `aCappedRoundKeepsItsWorkingCopyAndContinueCarriesOn` | `test_inbox_followups.test_capped_round_keeps_its_working_copy_for_continue` |
@@ -814,7 +814,8 @@ Jackson (non-ASCII is not escaped, as `json.dumps` does by default).
 
 ### Which Python test each Java test covers
 
-All Java tests are in `BriefsTest`; "new" marks behaviour of `briefs.py` that no Python test covers.
+The Java tests are in `BriefBuildsTest`, `BriefListTest`, `BriefPlannerTest`, `BriefContractsTest`, `BriefPrReviewTest` and
+`BriefHandoffTest` (shared: `BriefsFixture`); "new" marks behaviour of `briefs.py` that no Python test covers.
 
 | Java test | Python test |
 |---|---|
@@ -985,7 +986,7 @@ called `research` takes the name, then it is the 404 page), `POST /research/ask`
 makes a ready draft and redirects to it; an unknown or broken agent is the 404 page "Onbekende of kapotte agent.") and
 `POST /discord/(discord|discord_approvals|kitt)/(on|off)` (`ConversationStore.setSwitch`, 303 to `/#discord` or `/#kitt`).
 A question starts Claude through `JobEngine`, so in shadow nothing runs. Origin and CSRF are the front door's. Tests:
-`JobControllerTest`.
+`ResearchRoutesTest`.
 
 ## Draft and run routes in Java (H-028 W2b)
 

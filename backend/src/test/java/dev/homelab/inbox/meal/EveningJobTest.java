@@ -41,8 +41,9 @@ class EveningJobTest {
                 return now.get();
             }
         };
-        job = new EveningJob(f.flow, f.stock, f.history, FlowFixture.mem(new AtomicReference<>()), time::get, ZoneOffset.UTC,
-                clock, (t, r) -> asked.add(t), (en, nl) -> spokenQ.add(en));
+        job = new EveningJob(f.flow, f.stock, f.history, FlowFixture.mem(new AtomicReference<>()),
+                new EveningTime(time::get, ZoneOffset.UTC, clock),
+                new EveningQuestion((t, r) -> asked.add(t), (en, nl) -> spokenQ.add(en)));
         f.flow.attachEvening(job);
         chat = new PlanChat(f.flow).withEvening(job);
         f.flow.generate(MONDAY);

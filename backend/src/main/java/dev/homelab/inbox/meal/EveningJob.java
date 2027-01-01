@@ -2,19 +2,14 @@ package dev.homelab.inbox.meal;
 
 import dev.homelab.inbox.meal.Plan.Dinner;
 import dev.homelab.inbox.stock.Stock;
-import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.BiConsumer;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -44,32 +39,18 @@ public class EveningJob {
     private final Stock stock;
     private final PlanHistory history;
     private final Stock.Persist state;
-    private final Supplier<String> timeConf;
-    private final ZoneId zone;
-    private final Clock clock;
-    private final BiConsumer<String, String> card;
-    private final BiConsumer<String, String> speak;
+    private final EveningTime when;
+    private final EveningQuestion question;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public EveningJob(PlanFlow flow, Stock stock, PlanHistory history, Stock.Persist state, Supplier<String> timeConf,
-                      ZoneId zone, Clock clock, BiConsumer<String, String> card, BiConsumer<String, String> speak) {
+    public EveningJob(PlanFlow flow, Stock stock, PlanHistory history, Stock.Persist state, EveningTime when,
+                      EveningQuestion question) {
         this.flow = flow;
         this.stock = stock;
         this.history = history;
         this.state = state;
-        this.timeConf = timeConf;
-        this.zone = zone;
-        this.clock = clock;
-        this.card = card;
-        this.speak = speak;
-    }
-
-    public LocalTime time() {
-        try {
-            return LocalTime.parse(timeConf.get().strip());
-        } catch (RuntimeException e) {
-            return LocalTime.parse(DEFAULT_TIME);
-        }
+        this.when = when;
+        this.question = question;
     }
 
     /** What is stored: the week, the outcome per day, the open question and the date it was asked. */
@@ -77,8 +58,8 @@ public class EveningJob {
 
     /** One pass of the timer: asks today's question once, from the set time on. */
     public synchronized void tick() {
-        ZonedDateTime now = ZonedDateTime.now(clock.withZone(zone));
-        if (now.toLocalTime().isBefore(time())) {
+        ZonedDateTime now = when.now();
+        if (now.toLocalTime().isBefore(when.time())) {
             return;
         }
         PlanFlow.State s = flow.current().orElse(null);
@@ -97,8 +78,8 @@ public class EveningJob {
         }
         write(new St(st.monday(), st.outcomes(), day, today));
         String ref = "meal:evening:" + today;
-        card.accept("Did you make the " + dinner.name() + "?", ref);
-        speak.accept("Did you make the " + dinner.name() + "?", "Heb je de " + dinner.name() + " gemaakt?");
+        question.card().accept("Did you make the " + dinner.name() + "?", ref);
+        question.speak().accept("Did you make the " + dinner.name() + "?", "Heb je de " + dinner.name() + " gemaakt?");
     }
 
     /** The reply when {@code message} answers the open question, empty when it does not (or nothing is asked). */

@@ -239,6 +239,8 @@ if [[ -e $STATE_DIR/forge.json && -n $forge_url ]]; then
   if ! forge=$(curl -fsS --max-time 5 "$forge_url/api/state" 2>/dev/null) ||
      ! paused=$(jq -er 'if .paused == true then "yes" else "no" end' <<<"$forge" 2>/dev/null); then
     report WARN forge "$forge_url/api/state gives no readable state"
+  elif fault=$(jq -er '.fault // empty' <<<"$forge"); then
+    report WARN forge "does nothing until this is solved: $fault"
   elif [[ $paused == no ]]; then
     report OK forge "not paused ($(jq -r '.status // "unknown"' <<<"$forge"))"
   else

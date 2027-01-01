@@ -3,12 +3,14 @@
 # directory, and /etc/forge/env from config/forge.env (once, never overwritten). The unit itself comes from
 # deploy/forge.service (scripts/18-projects.sh, which calls this script first so the account exists before the
 # service starts) and the code from the `forge` line in config/repos.conf. Forge starts stopped after every restart.
+# Also gitleaks (forge pushes nothing without it) and a folder for forge's GitHub login outside its home, where the
+# Claude sessions it starts can't read it.
 # Also what forge needs to build its own projects (Chris, 2026-11-14: the world is a Rust server with a TypeScript
 # client on PostgreSQL): a C toolchain, Rust (rustup from Ubuntu, the stable toolchain in forge's own home) and a
 # local PostgreSQL that listens on its unix socket only, with a role `forge` that may create its own databases.
 # Not done here, by hand once (needs a login): docs/projects.md, "forge".
 # Draai als: sudo bash <homelab-repo>/scripts/25-forge.sh
-# homelab-rerun: root scripts/25-forge.sh config/forge.env
+# homelab-rerun: root scripts/25-forge.sh config/forge.env config/forge.gitconfig config/claude.conf scripts/lib/gitleaks.sh scripts/lib/forge-login.sh
 set -euo pipefail
 
 REPO="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -25,9 +27,31 @@ echo "== /etc/forge/env"
 install -d -m 755 -o root -g root /etc/forge
 [[ -e /etc/forge/env ]] || install -m 644 -o root -g root "$REPO/config/forge.env" /etc/forge/env
 
-echo "== Build tools for forge's projects (C toolchain, Rust, PostgreSQL)"
 # As forge and from /, never from root's or the caller's directory (forge cannot read those).
 as_forge() { (cd / && runuser -u forge -- env HOME=/var/lib/forge "$@"); }
+
+echo "== gitleaks for forge"
+# shellcheck source=lib/gitleaks.sh
+source "$REPO/scripts/lib/gitleaks.sh"
+# In a subshell: the file also has settings of the account claude.
+# shellcheck source=../config/claude.conf
+(source "$REPO/config/claude.conf" && install_gitleaks /usr/local/bin "$GITLEAKS_VERSION" "$GITLEAKS_SHA256")
+
+echo "== Forge's GitHub login, outside its home"
+OLD_LOGIN=/var/lib/forge/.config/gh
+LOGIN=/var/lib/forge-github
+# shellcheck source=lib/forge-login.sh
+source "$REPO/scripts/lib/forge-login.sh"
+login_step() { as_forge bash -c "$(declare -f "$1")"'; "$@"' - "$1" "$OLD_LOGIN" "$LOGIN"; }
+install -d -m 700 -o forge -g forge "$LOGIN"
+install -m 644 -o root -g root "$REPO/config/forge.gitconfig" /etc/forge/gitconfig
+login_step forge_login_copy
+unit=homelab-app-forge.service
+if forge_uses_login "$LOGIN" "$(systemctl show -p MainPID --value "$unit")" "/etc/systemd/system/$unit"; then
+  login_step forge_login_drop_old
+fi
+
+echo "== Build tools for forge's projects (C toolchain, Rust, PostgreSQL)"
 as_postgres() { (cd / && runuser -u postgres -- "$@"); }
 pg_ready() {  # wait until the local cluster answers on its socket
   for _ in $(seq 1 15); do
@@ -116,6 +140,8 @@ as_forge psql -AtXq -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS forge_selfche
 as_forge psql -AtXq -v ON_ERROR_STOP=1 -c 'CREATE DATABASE forge_selfcheck' postgres
 as_forge psql -AtXq -v ON_ERROR_STOP=1 -c 'DROP DATABASE forge_selfcheck' postgres
 [[ $(stat -c %U:%a /var/lib/forge) == forge:700 ]]
+[[ $(stat -c %U:%a "$LOGIN") == forge:700 ]]
+as_forge gitleaks version >/dev/null || { echo "forge has no working gitleaks" >&2; exit 1; }
 [[ -s /etc/forge/env ]]
 # Forge must never be told to bind a wildcard address, and never gets a key.
 if grep -Eq '^(FORGE_BIND_HOST=(0\.0\.0\.0|::)|[A-Z_]*API_KEY=)' /etc/forge/env; then
@@ -127,4 +153,5 @@ if sudo -u forge -H bash -c 'command -v claude' >/dev/null 2>&1; then
 else
   echo "forge: claude CLI not installed for the forge account yet (docs/projects.md, 'forge')."
 fi
+as_forge test -s "$LOGIN/hosts.yml" || echo "forge: no GitHub login yet (docs/projects.md, 'forge')."
 echo "forge account and config ready"

@@ -148,6 +148,14 @@ class HealthChecks(unittest.TestCase):
         self.box.forge(paused=True, pause_reason="limit", log=[f"{ago(hours=2)} paused: limit"])
         self.expect("forge", "OK", "limit")
 
+    def test_forge_with_a_fault(self):
+        self.box.forge(paused=True, pause_reason="no gitleaks", fault="no gitleaks", log=[f"{ago(hours=1)} fault: no gitleaks"])
+        self.expect("forge", "WARN", "no gitleaks", "solved")
+
+    def test_forge_without_a_fault(self):
+        self.box.forge(paused=False, fault=None)
+        self.expect("forge", "OK", "not paused")
+
     def test_forge_state_unreadable(self):
         self.box.answer("http://forge/api/state", 500)
         self.expect("forge", "WARN")

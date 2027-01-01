@@ -13,7 +13,7 @@
 | `llm` | de LLM-helper (F-017) antwoordt |
 | `deploy` | de sync-lus van F-018 loopt en geen sync of deploy faalt |
 | `svc:<naam>` | elke gedeployde service of compose-repo draait (compose: alle containers `running`, niet `unhealthy`), and gives a good answer on its address in `config/health-urls.conf` (HL-5): a running process that answers with an error is FAIL |
-| `forge` | WARN when forge is paused and its log has nothing new for more than `FORGE_PAUSED_MAX_HOURS` (24), with the reason forge gives |
+| `forge` | WARN when forge is paused and its log has nothing new for more than `FORGE_PAUSED_MAX_HOURS` (24), with the reason forge gives; WARN at once when forge reports a `fault` (something only you can solve) |
 | `webhook` | the GitHub webhook receiver (`homelab-webhook.service`, H-030) runs; FAIL when it is stopped, WARN when it is not installed |
 | `webhook-miss` | WARN when a repo got a new `main` commit that only the 10-minute poll of `homelab-deploy` found: no webhook hint at or after the moment of the find (`last_found` and `last_hint_at` in the repo's state file, `docs/projects.md`). Clears when a later commit is announced by a webhook |
 | `voice` | the last run of `bin/homelab-voice-check` (H-034), started after every homelab deploy, after a start of the box and daily (`homelab-voice-check.timer`): OK when every call passed, FAIL with the calls that failed, WARN when it has not run yet or its result is older than `VOICE_MAX_AGE_HOURS` (48). Details in `docs/voice.md` ("Deployed check") |

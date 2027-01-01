@@ -168,10 +168,6 @@ elif [[ $changed -eq 1 ]]; then
   fi
 fi
 
-# H-034: the deployed voice check should test the jar that is now running, so ask for it after the restart (homelab-deploy's own
-# request comes earlier, while this script may still be building; the check also waits for the backend to start after the jar).
-touch /srv/homelab/state/_voice-check-request 2>/dev/null || true
-
 echo "== Check"
 body=""
 for _ in $(seq 1 45); do
@@ -211,4 +207,12 @@ if as_service_cmd "$JCMD" "$pid" GC.run >/dev/null 2>&1 && info="$(as_service_cm
 else
   echo "WARNING: could not measure the heap with jcmd as $SERVICE_USER; see docs/inbox-backend.md for the manual commands" >&2
 fi
+# H-034: the voice check must test the jar that now runs. homelab-deploy asks for it at the merge, so that run can still be busy
+# while this script restarts the backend: it then fails, and a touch of its request file is lost on a path unit whose service is
+# running. So start it again here, now that the backend answers. Let a busy run end first: it cleans up its test permission in kitt.
+# Not installed yet (33-voice-check.sh comes later): nothing to do.
+voice_check_busy() { [[ "$(systemctl show -p ActiveState --value homelab-voice-check.service)" == activating ]]; }
+for _ in $(seq 1 60); do voice_check_busy || break; sleep 2; done
+systemctl start --no-block homelab-voice-check.service 2>/dev/null || true
+
 echo "inbox backend ready: http://$HOST:$PORT/api/backend/health, jar $JAR"

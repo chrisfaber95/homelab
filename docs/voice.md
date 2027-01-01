@@ -383,8 +383,8 @@ there is nothing more to install for kitt. Install: `sudo bash
 the backend was started after the installed jar was written (`ActiveEnterTimestamp` of `homelab-inbox-backend` against the jar's
 mtime; settings `VOICE_CHECK_BACKEND_JAR`, `VOICE_CHECK_BACKEND_UNIT`). If that does not happen within the wait (for example
 `27-backend.sh` postponed the restart because a task was running), the check adds a failing call `backend-current` instead of
-passing against the old code. `scripts/27-backend.sh` also touches the request file after its restart, so the check runs again
-once the new backend is up. The voice list of call 2 now holds the Dutch voices as well, so call 3 plays a sample of each. Calls 2 and 3 go through kitt's door as kitt's account, so there is no longer a limit from the
+passing against the old code. `scripts/27-backend.sh` starts `homelab-voice-check.service` again once the new backend
+answers, after a run that was still busy has ended (a touch of the request file is lost while the service runs). The voice list of call 2 now holds the Dutch voices as well, so call 3 plays a sample of each. Calls 2 and 3 go through kitt's door as kitt's account, so there is no longer a limit from the
 homelab page refusing the box, and the front door has no loopback exemption.
 
 **Triage when the `voice` check is red (2026-12-20).** Look at `/var/lib/homelab-voice-check/last.json` first and only the calls with

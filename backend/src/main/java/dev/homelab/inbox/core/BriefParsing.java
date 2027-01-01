@@ -1,45 +1,34 @@
 package dev.homelab.inbox.core;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The pure part of {@code bin/homelab_inbox/briefs.py} (H-026 K4): reading a brief file, the planner's plan block, the
- * reviewer's review block, the diff selection for the reviewer, and the text edits of the brief and the roadmap. No
+ * The pure part of the briefs (H-026 K4): the brief file, its front matter and the text edits of the brief and the
+ * roadmap, and the types of a plan. The plan block is read by {@link PlanParsing} and checked by {@link PlanCheck}. No
  * I/O: everything that touches git, GitHub, Claude or the database is behind {@link Effects}.
  */
 public final class BriefParsing {
 
     private BriefParsing() {}
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Pattern FRONTMATTER = Pattern.compile("^---\\n(.*?)\\n---\\n?(.*)$", Pattern.DOTALL);
     private static final Pattern BRIEF_ID = Pattern.compile("[A-Z]-\\d{3,4}");
-    private static final Pattern PLAN_BLOCK = Pattern.compile("```plan\\s*\\n(.*?)```", Pattern.DOTALL);
     private static final Pattern STATUS_VALUE = Pattern.compile("^(status:[ \\t]*)[^\\s#]+", Pattern.MULTILINE);
     private static final Pattern STATUS_LINE = Pattern.compile("^status:.*$", Pattern.MULTILINE);
     private static final Pattern NEW_REPO = Pattern.compile("([A-Za-z0-9-]+)/([a-z0-9][a-z0-9-]*)");
     /** {@code config.SETUP_PATHS}: the only files a setup PR may change. */
     static final Pattern SETUP_PATHS = Pattern.compile(
             "(CLAUDE\\.md|\\.claude/kit\\.md|\\.claude/agents/[\\w.-]+\\.md|\\.claude/skills/[\\w.-]+/.+)");
-
-    /** Left out of the reviewer's diff: lockfiles, generated output and fixture data. */
-    static final Pattern REVIEW_SKIP = Pattern.compile(
-            "(^|/)(package-lock\\.json|npm-shrinkwrap\\.json|pnpm-lock\\.yaml|yarn\\.lock|bun\\.lockb?|"
-                    + "[^/]+\\.lock|go\\.sum)$|(^|/)(dist|build|out|coverage|node_modules|vendor)/|\\.min\\.(js|css)$|\\.map$|"
-                    + "(^|/)(fixtures?|__snapshots__)/.*\\.(jsonl?|csv|txt|xml|html|snap)$");
-    static final Pattern REVIEW_DOCS = Pattern.compile("\\.(md|mdx|txt|rst)$|(^|/)docs/", Pattern.CASE_INSENSITIVE);
 
     /** One brief of the product repo ({@code load_briefs}); {@code maxTasks} is whatever the front matter holds. */
     public record Brief(String id, String title, String status, String priority, List<String> repos,
@@ -112,7 +101,7 @@ public final class BriefParsing {
         try {
             Object loaded = new Yaml(new SafeConstructor(new LoaderOptions())).load(m.group(1));
             if (loaded instanceof Map<?, ?> raw) {
-                Map<String, Object> copy = new java.util.LinkedHashMap<>();
+                Map<String, Object> copy = new LinkedHashMap<>();
                 raw.forEach((k, v) -> copy.put(String.valueOf(k), v));
                 meta = copy;
             }
@@ -139,7 +128,7 @@ public final class BriefParsing {
         String stem = file.endsWith(".md") ? file.substring(0, file.length() - 3) : file;
         Map<String, Object> build = Map.of();
         if (meta.get("build") instanceof Map<?, ?> b) {
-            Map<String, Object> copy = new java.util.LinkedHashMap<>();
+            Map<String, Object> copy = new LinkedHashMap<>();
             b.forEach((k, v) -> copy.put(String.valueOf(k), v));
             build = copy;
         }
@@ -187,279 +176,21 @@ public final class BriefParsing {
     // --- the planner ---
 
     /** The plan block of the planner; {@link IllegalArgumentException} when it is wrong. {@code limit} 0 = any number. */
-    public static Plan parsePlan(String text, java.util.Collection<String> repos, int limit) {
-        Matcher m = PLAN_BLOCK.matcher(text);
-        if (!m.find()) {
-            throw new IllegalArgumentException("the planner gave no plan block");
-        }
-        JsonNode data;
-        try {
-            data = JSON.readTree(m.group(1));
-        } catch (RuntimeException e) {
-            throw new IllegalArgumentException("the planner gave no valid JSON");
-        }
-        if (data.isObject() && !text(data.get("question")).strip().isEmpty()) {
-            return new Plan(cut(text(data.get("question")).strip(), 500), List.of(), List.of());
-        }
-        JsonNode items = data.isObject() ? data.get("tasks") : null;
-        if (items == null || !items.isArray() || items.isEmpty()) {
-            throw new IllegalArgumentException("the planner gave no tasks");
-        }
-        if (limit > 0 && items.size() > limit) {
-            throw new IllegalArgumentException("the planner gave " + items.size() + " tasks, at most " + limit);
-        }
-        List<PlannedTask> out = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        int i = 0;
-        for (JsonNode it : items) {
-            if (!it.isObject()) {
-                throw new IllegalArgumentException("invalid task from the planner");
-            }
-            String key = orElse(text(it.get("id")), String.valueOf(i));
-            String repo = text(it.get("repo"));
-            String body = text(it.get("text")).strip();
-            if (!repos.contains(repo)) {
-                throw new IllegalArgumentException("the planner chose a repo outside the brief: " + cut(repo, 40));
-            }
-            List<String> crit = new ArrayList<>();
-            for (String c : asList(nodeValue(it.get("criteria")))) {
-                crit.add(cut(c, 500));
-            }
-            if (body.isEmpty() || crit.isEmpty()) {
-                throw new IllegalArgumentException("the planner gave a task without text or criteria");
-            }
-            if (seen.contains(key)) {
-                throw new IllegalArgumentException("the planner gave two tasks with the same id");
-            }
-            String after = text(it.get("after")).strip();
-            List<String> provides = new ArrayList<>();
-            for (String c : asList(nodeValue(it.get("provides")))) {
-                provides.add(cut(c.strip(), 200));
-            }
-            List<Need> needs = new ArrayList<>();
-            JsonNode needNodes = it.get("needs");
-            if (needNodes != null && needNodes.isArray()) {
-                for (JsonNode n : needNodes) {
-                    String item = text(n.isObject() ? n.get("item") : n).strip();
-                    if (!item.isEmpty()) {
-                        needs.add(new Need(cut(item, 200), n.isObject() ? text(n.get("from")).strip() : ""));
-                    }
-                }
-            }
-            String title = text(it.get("title")).strip().replaceAll("\\s+", " ");
-            if (title.isEmpty()) {
-                title = body.lines().findFirst().orElse("").strip();
-            }
-            out.add(new PlannedTask(key, repo, cut(title, 70), cut(body, 6000), crit.subList(0, Math.min(20, crit.size())),
-                    after, provides, needs));
-            seen.add(key);
-            i++;
-        }
-        List<String> manual = new ArrayList<>();
-        for (String c : asList(nodeValue(data.get("manual")))) {
-            manual.add(cut(c, 300));
-        }
-        return new Plan(null, out, manual.subList(0, Math.min(20, manual.size())));
-    }
-
-    private static String norm(String item) {
-        return item.strip().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
+    public static Plan parsePlan(String text, Collection<String> repos, int limit) {
+        return PlanParsing.parse(text, repos, limit);
     }
 
     /**
-     * Checks the plan's contracts and adds the {@code after} links the planner left out (H-042). When task B needs
-     * something task A provides, B waits for A, also across repos. Invalid, and thrown as {@link InvalidPlanException}
-     * with every problem named: an {@code after} to an unknown or later task, a need with no provider that is not marked
-     * "main", a need from a later task, a cycle. A task waits for one task only, so several providers must already
-     * wait for each other.
+     * The plan with the {@code after} links the planner left out; {@link InvalidPlanException} with every problem named
+     * when it breaks the contracts: an {@code after} to an unknown or later task, a need with no provider that is not
+     * marked "main", a need from a later task, a cycle.
      */
     public static Plan validatePlan(Plan plan) {
-        List<PlannedTask> tasks = plan.tasks();
-        Map<String, Integer> index = new java.util.HashMap<>();
-        for (int i = 0; i < tasks.size(); i++) {
-            index.put(tasks.get(i).key(), i);
-        }
-        List<String> errors = new ArrayList<>();
-        Map<String, Set<String>> edges = new java.util.LinkedHashMap<>();
-        Map<String, String> after = new java.util.LinkedHashMap<>();
-        Map<String, Set<String>> providers = new java.util.LinkedHashMap<>();
-        for (int i = 0; i < tasks.size(); i++) {
-            PlannedTask t = tasks.get(i);
-            String name = "task " + t.key() + " (" + t.title() + ")";
-            Set<String> deps = new LinkedHashSet<>();
-            edges.put(t.key(), deps);
-            Set<String> need = new LinkedHashSet<>();
-            providers.put(t.key(), need);
-            after.put(t.key(), t.after());
-            if (!t.after().isEmpty()) {
-                Integer at = index.get(t.after());
-                if (at == null) {
-                    errors.add(name + ": its after link names an unknown task '" + t.after() + "'");
-                } else if (at == i) {
-                    errors.add(name + ": its after link names itself");
-                } else {
-                    deps.add(t.after());
-                    if (at > i) {
-                        errors.add(name + ": its after link names a later task '" + t.after() + "'");
-                    }
-                }
-            }
-            for (Need n : t.needs()) {
-                String from = n.from();
-                if (from.equalsIgnoreCase("main")) {
-                    continue;
-                }
-                String provider = null;
-                if (!from.isEmpty()) {
-                    if (!index.containsKey(from)) {
-                        errors.add(name + ": its need '" + n.item() + "' names an unknown provider '" + from + "'");
-                        continue;
-                    }
-                    provider = from;
-                } else {
-                    for (PlannedTask o : tasks) {
-                        if (o != t && o.provides().stream().anyMatch(p -> norm(p).equals(norm(n.item())))) {
-                            provider = o.key();
-                            break;
-                        }
-                    }
-                    if (provider == null) {
-                        errors.add(name + ": its need '" + n.item() + "' has no provider in the plan and is not marked "
-                                + "as existing on main");
-                        continue;
-                    }
-                }
-                if (provider.equals(t.key())) {
-                    errors.add(name + ": its need '" + n.item() + "' is provided by the task itself");
-                    continue;
-                }
-                deps.add(provider);
-                need.add(provider);
-                if (index.get(provider) > i) {
-                    errors.add(name + ": its need '" + n.item() + "' is provided by a later task '" + provider + "'");
-                }
-            }
-        }
-        for (String key : edges.keySet()) {
-            List<String> path = cycleFrom(key, edges, new ArrayList<>());
-            if (path != null && path.get(0).equals(key)) {
-                errors.add("a cycle: " + String.join(" waits for ", path));
-                break;
-            }
-        }
-        if (errors.isEmpty()) {
-            for (PlannedTask t : tasks) {
-                List<String> ps = new ArrayList<>(providers.get(t.key()));
-                ps.sort(java.util.Comparator.comparing(index::get));
-                for (int k = 0; k < ps.size(); k++) {
-                    if (k > 0 && !chain(ps.get(k), after).contains(ps.get(k - 1))) {
-                        if (after.get(ps.get(k)).isEmpty()) {
-                            after.put(ps.get(k), ps.get(k - 1));
-                        }
-                    }
-                }
-                if (!ps.isEmpty() && !chain(t.key(), after).contains(ps.get(ps.size() - 1))) {
-                    if (after.get(t.key()).isEmpty()) {
-                        after.put(t.key(), ps.get(ps.size() - 1));
-                    } else {
-                        errors.add("task " + t.key() + " (" + t.title() + "): it needs " + ps.get(ps.size() - 1)
-                                + " but waits for " + after.get(t.key()) + " only, and a task waits for one task");
-                    }
-                }
-            }
-            for (PlannedTask t : tasks) {
-                for (String p : providers.get(t.key())) {
-                    if (!chain(t.key(), after).contains(p) && errors.isEmpty()) {
-                        errors.add("task " + t.key() + " (" + t.title() + "): it needs " + p + " but does not wait for it"
-                                + " (a task waits for one task, so its providers must wait for each other)");
-                    }
-                }
-            }
-        }
-        if (!errors.isEmpty()) {
-            throw new InvalidPlanException(String.join("; ", errors));
-        }
-        List<PlannedTask> out = new ArrayList<>();
-        for (PlannedTask t : tasks) {
-            out.add(new PlannedTask(t.key(), t.repo(), t.title(), t.text(), t.criteria(), after.get(t.key()), t.provides(),
-                    t.needs()));
-        }
-        return new Plan(plan.question(), out, plan.manual());
-    }
-
-    /** The tasks this one waits for, directly and through the after links. */
-    private static Set<String> chain(String key, Map<String, String> after) {
-        Set<String> out = new LinkedHashSet<>();
-        String a = after.get(key);
-        while (a != null && !a.isEmpty() && out.add(a)) {
-            a = after.get(a);
-        }
-        return out;
-    }
-
-    /** The path of a cycle that starts and ends at the first element, or null. */
-    private static List<String> cycleFrom(String key, Map<String, Set<String>> edges, List<String> path) {
-        if (path.contains(key)) {
-            List<String> c = new ArrayList<>(path.subList(path.indexOf(key), path.size()));
-            c.add(key);
-            return c;
-        }
-        path.add(key);
-        for (String d : edges.getOrDefault(key, Set.of())) {
-            List<String> c = cycleFrom(d, edges, path);
-            if (c != null) {
-                return c;
-            }
-        }
-        path.remove(path.size() - 1);
-        return null;
+        return new PlanCheck(plan).checked();
     }
 
     /** A JSON value as Python's {@code str(x or "")}: null and missing give "". */
     static String text(JsonNode n) {
         return n == null || n.isNull() ? "" : n.isString() ? n.asString() : n.toString();
-    }
-
-    private static Object nodeValue(JsonNode n) {
-        if (n == null || n.isNull()) {
-            return null;
-        }
-        if (n.isArray()) {
-            List<Object> l = new ArrayList<>();
-            n.forEach(e -> l.add(text(e)));
-            return l;
-        }
-        return text(n);
-    }
-
-    // --- the reviewer ---
-
-    /** The files of the diff for the reviewer: code, tests and config first, docs last, without lockfiles. */
-    public record DiffSelection(List<List<String>> groups, List<String> skipped) {}
-
-    public static DiffSelection selectDiff(List<String> files) {
-        List<String> skipped = new ArrayList<>();
-        List<String> code = new ArrayList<>();
-        List<String> docs = new ArrayList<>();
-        for (String f : files) {
-            if (f.isEmpty()) {
-                continue;
-            }
-            if (REVIEW_SKIP.matcher(f).find()) {
-                skipped.add(f);
-            } else if (REVIEW_DOCS.matcher(f).find()) {
-                docs.add(f);
-            } else {
-                code.add(f);
-            }
-        }
-        List<List<String>> groups = new ArrayList<>();
-        if (!code.isEmpty()) {
-            groups.add(code);
-        }
-        if (!docs.isEmpty()) {
-            groups.add(docs);
-        }
-        return new DiffSelection(groups, skipped);
     }
 }

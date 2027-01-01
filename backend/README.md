@@ -56,8 +56,7 @@ curl http://127.0.0.1:8130/api/backend/health
 # {"status":"ok","service":"homelab-inbox-backend"}
 ```
 
-It binds to loopback only. `BACKEND_HOST` (default `127.0.0.1`) and `BACKEND_PORT` (default `8130`) override this; the
-port is also in `config/inbox.conf` (`BACKEND_PORT`). Never set `BACKEND_HOST` to anything but a loopback
+It binds to loopback only. `BACKEND_HOST` (default `127.0.0.1`) and `BACKEND_PORT` (default `8130`; 8105 on the box) override this. Never set `BACKEND_HOST` to anything but a loopback
 address.
 
 ## On the box

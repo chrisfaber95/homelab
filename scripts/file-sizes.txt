@@ -1,6 +1,5 @@
 # Files that were too long when the size rule came (HL-14): <lines> <path>. They may only shrink; nothing is added here.
 # scripts/check-file-sizes.py checks this in CI; after a split run it with --update.
-594 backend/src/main/java/dev/homelab/inbox/announce/Announcer.java
 465 backend/src/main/java/dev/homelab/inbox/core/BriefParsing.java
 667 backend/src/main/java/dev/homelab/inbox/door/ChatActions.java
 1322 backend/src/main/java/dev/homelab/inbox/door/KittDoor.java

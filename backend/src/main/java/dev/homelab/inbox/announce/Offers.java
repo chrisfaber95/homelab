@@ -3,8 +3,8 @@ package dev.homelab.inbox.announce;
 import dev.homelab.inbox.announce.Announcer.Outcome;
 import dev.homelab.inbox.events.BoxEvent;
 import dev.homelab.inbox.events.BoxEvents;
+import dev.homelab.inbox.voice.SpokenYes;
 import dev.homelab.inbox.voice.VoiceSettings;
-import dev.homelab.inbox.voice.VoiceTurns;
 import java.util.List;
 import java.util.Map;
 
@@ -78,7 +78,7 @@ final class Offers {
             if (!voice.approveByVoice()) {
                 return Outcome.error(403, "approving by voice is off, so an offer takes a tap");
             }
-            if (answer == null || !VoiceTurns.isYes(answer)) {
+            if (answer == null || !SpokenYes.isYes(answer)) {
                 return Outcome.error(403, "only a spoken yes confirms an offer");
             }
         } else if (!confirm.equals("tap")) {

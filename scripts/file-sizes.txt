@@ -5,6 +5,3 @@
 1181 backend/src/test/java/dev/homelab/inbox/core/BriefsTest.java
 614 backend/src/test/java/dev/homelab/inbox/core/JobControllerTest.java
 601 backend/src/test/java/dev/homelab/inbox/core/RoundFinishTest.java
-646 backend/src/test/java/dev/homelab/inbox/door/AnnouncerTest.java
-611 backend/src/test/java/dev/homelab/inbox/door/IdeaRunsTest.java
-682 backend/src/test/java/dev/homelab/inbox/door/VoiceTurnTest.java

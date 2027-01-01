@@ -3,15 +3,18 @@
 # tailnet as http://homelab:8111 and adds the Tailscale-User-Login header: the app trusts that header from loopback
 # only, so Chris (SDLC_OWNER_IDENTITIES) is the owner and other tailnet users are read-only visitors.
 # Generation goes through the LLM router on loopback (H-012); the app has no Claude API key.
+# scripts/34-sdlc-studio.sh makes the account and its PostgreSQL database (unix socket). A release that has the importer
+# copies the old SQLite file to it before its first start; does that fail, then homelab-deploy goes back a release.
 # Optional /etc/sdlc-studio/env (root, 0600): SDLC_OWNER_TOKEN for the /new-project skill and scripts, and
 # SDLC_GITHUB_TOKEN (optionally SDLC_GITHUB_OWNER) to publish a project to a new private GitHub repo.
 [Unit]
 Description=sdlc-studio (homelab, H-013)
-After=network-online.target llm-router.service
-Wants=network-online.target
+After=network-online.target llm-router.service postgresql.service
+Wants=network-online.target postgresql.service
 
 [Service]
-DynamicUser=yes
+User=sdlc-studio
+Group=sdlc-studio
 StateDirectory=sdlc-studio
 StateDirectoryMode=0700
 WorkingDirectory=/srv/homelab/releases/sdlc-studio/current
@@ -21,7 +24,11 @@ Environment=SDLC_PORT=8112
 Environment=SDLC_ROUTER_URL=http://127.0.0.1:8018
 Environment=SDLC_OWNER_IDENTITIES=chrisfaber95@github
 Environment=SDLC_DB_PATH=%S/sdlc-studio/sdlc-studio.db
+Environment=PGHOST=/var/run/postgresql
+Environment=PGDATABASE=sdlc_studio
+Environment=PGUSER=sdlc_studio
 EnvironmentFile=-/etc/sdlc-studio/env
+ExecStartPre=/bin/sh -c 'if [ -f backend/dist/legacy/import-sqlite.js ] && [ -f "$SDLC_DB_PATH" ]; then exec node backend/dist/legacy/import-sqlite.js "$SDLC_DB_PATH"; fi'
 ExecStart=/usr/bin/node backend/dist/main.js
 Restart=always
 RestartSec=5

@@ -11,7 +11,7 @@ logs and an approval bell for the box, in one app. It keeps no data of its own. 
 | Adapter + built app | repo `kitt`, `service` line in `config/repos.conf`, unit `deploy/kitt.service` (`homelab-app-kitt`) | `npm ci`, `npm run build`, `npm start`; listens on **127.0.0.1:8122** (`KITT_HOST`, `KITT_PORT`), never on a wildcard. Nothing to back up. |
 | Gate | `backend/.../door/KittGate.java`, `KITT_GATE_*` in `config/inbox.conf` | The tailnet listener: **100.85.70.34:8121**, served over **HTTPS** (`https://homelab.tail4eb878.ts.net:8121`, `KITT_GATE_TLS_DIR`). Forwards to the adapter. |
 | Certificate | `bin/homelab-kitt-cert`, `systemd/homelab-kitt-cert.{service,timer}`, `scripts/32-kitt-cert.sh`, `changes/0015-kitt-https` | The Tailscale certificate the gate serves, in `/var/lib/homelab-kitt-cert`, renewed by a daily timer. |
-| Door | `backend/.../door/KittDoor.java`, `KittDoorFilter.java` | What the adapter calls on the inbox (loopback, `KITT_BOX_URL`). |
+| Door | `backend/.../door/KittDoor.java`, `KittDoorFilter.java`; who calls: `KittIdentity`, what it may do: `KittAccess`, the routes per area: `*Routes.java` | What the adapter calls on the inbox (loopback, `KITT_BOX_URL`). |
 | Permissions | `kitt` in `config/clients.json` | What the app may do. |
 | Switch | the Kitt block on the homelab page | Off: the app shows itself as disconnected. |
 
@@ -60,11 +60,11 @@ door is recognised differently, and every call must pass all three checks (`kitt
 3. `Tailscale-User-Login` is the owner of the tailnet: a call that did not pass the gate has none.
 
 Routes (anything else is a 404; there is no route for SSH keys, memory edits, merges, or creating, editing or deleting
-a job):
+a job). A body over 64 KB is refused with 413 (a recording: 8 MB):
 
 The contract of every route, with the shape of its answers, is `backend/openapi.yaml` (`x-access: kitt door`); the table is
-a summary. A route is added to the door's route list (`KittDoor`, `VoiceDoor`, `KittStreams.PATHS`) and to that file:
-`DoorContractTest` fails when one of the two lacks it.
+a summary. A route is added to the list of its area (`door/*Routes.java`, `VoiceDoor`, `KittStreams.PATHS`), to that file and, with the
+permission it asks for, to `KittPermissionsTest`: `DoorContractTest` and that test fail when one lacks it.
 
 | Route | Needs | Does |
 |---|---|---|
@@ -73,7 +73,7 @@ a summary. A route is added to the door's route list (`KittDoor`, `VoiceDoor`, `
 | `GET /api/conversation?after=` | read | entries as kitt shows them (`message` from Chris becomes `question`, or `task` when it started a task or job; the inbox itself and ntfy show as `box`) |
 | `POST /api/conversation` `{kind, text}` | `ask` / `start_task` | a question is stored; the local model first reads it for a home command (`docs/conversation.md`, "Home commands"), and if it is one the reply is the answer, else the private search answers (the answer is an entry too, `client` kitt); a task is queued by `chat.start_task` on repo `auto`, like Discord's button, with source `kitt` and the daily cap |
 | `GET /api/logs`, `GET /api/logs/<id>?from=` | read | recent tasks and job runs; the log of one (`t<task>`, `r<run>`) from a position |
-| `GET /api/approvals` | read | draft briefs and tasks waiting for an answer (the bell) |
+| `GET /api/approvals` | read | draft briefs, with the date they became a draft on main, and tasks waiting for an answer (the bell) |
 | `POST /api/approvals/<brief>` `{decision}` | `approve` | `approve` or `approve_unattended`: the two steps of Discord's approval run in one call (the app has asked for its confirm), so the brief's commit says "approved from kitt by Chris", the task has source `kitt`, an `approval` entry is written and ntfy gets a notification. `deny` is not offered. |
 | `GET /api/jobs` | read | a card per job: schedule, model, delivery, last result, next run, paused |
 | `POST /api/jobs/<name>/run\|pause\|resume` | `run_job` | what the Jobs tab does (pause and resume commit to the jobs branch, so the page shows them too) |

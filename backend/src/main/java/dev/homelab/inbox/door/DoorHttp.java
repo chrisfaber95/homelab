@@ -14,7 +14,7 @@ import java.util.concurrent.Executors;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A listener for the two doors, for tests and for looking at the shadow door by hand: it turns an HTTP request into a
+ * A listener for the two doors, for tests and for looking at a door by hand: it turns an HTTP request into a
  * {@link Req} (with the real ends of the connection, so the peer check reads the kernel's table) and writes the
  * {@link Result}. The order is the one of {@code server.py}: the kitt door first (a request with the kitt header never
  * falls to the chat door), then the chat door; anything else is refused. It only listens on loopback, and nothing in
@@ -22,7 +22,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class DoorHttp implements AutoCloseable {
 
-    private static final int MAX_BODY = 64 * 1024;
 
     private final KittDoor kitt;
     private final ChatDoor chat;
@@ -62,7 +61,7 @@ public final class DoorHttp implements AutoCloseable {
         try (x) {
             Map<String, String> headers = new LinkedHashMap<>();
             x.getRequestHeaders().forEach((k, v) -> headers.put(k, v.get(0)));
-            byte[] body = x.getRequestBody().readNBytes(MAX_BODY);
+            byte[] body = Req.read(x.getRequestBody());
             Req req = new Req(x.getRequestMethod(), Optional.ofNullable(x.getRequestURI().getRawPath()).orElse(""),
                     query(x.getRequestURI().getRawQuery()), headers, body,
                     x.getRemoteAddress().getAddress().getHostAddress(), x.getRemoteAddress().getPort(),

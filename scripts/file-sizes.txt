@@ -3,9 +3,6 @@
 667 backend/src/main/java/dev/homelab/inbox/door/ChatActions.java
 1308 backend/src/main/java/dev/homelab/inbox/door/KittDoor.java
 627 backend/src/main/java/dev/homelab/inbox/door/KittStreams.java
-1181 backend/src/test/java/dev/homelab/inbox/core/BriefsTest.java
-614 backend/src/test/java/dev/homelab/inbox/core/JobControllerTest.java
-601 backend/src/test/java/dev/homelab/inbox/core/RoundFinishTest.java
 646 backend/src/test/java/dev/homelab/inbox/door/AnnouncerTest.java
 611 backend/src/test/java/dev/homelab/inbox/door/IdeaRunsTest.java
 685 backend/src/test/java/dev/homelab/inbox/door/VoiceTurnTest.java

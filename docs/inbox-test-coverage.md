@@ -28,7 +28,7 @@ Kinds of rows:
 
 | Python behaviour | Was missing in Java | Now |
 |---|---|---|
-| `test_inbox_dead_session.RoundMode` (a retry whose session has no transcript starts a new one with the task text) | `RoundFlow` always resumed | `TaskCommands.session`, `RoundFlow` falls back to a new session; `RoundFinishTest.anExistingSessionIsResumed`, `aMissingSessionStartsANewOneWithTheTaskText` |
+| `test_inbox_dead_session.RoundMode` (a retry whose session has no transcript starts a new one with the task text) | `RoundFlow` always resumed | `TaskCommands.session`, `RoundFlow` falls back to a new session; `RoundRunTest.anExistingSessionIsResumed`, `aMissingSessionStartsANewOneWithTheTaskText` |
 | `test_inbox_dead_session.EmptyRound` (a round without a single turn fails loudly) | no rule | `RoundLimits.checkEnded`; `RoundLimitsTest.anErrorResultWithoutTurnsFails...`, `anEmptyResultWithoutTurnsFailsTheRound`, `aRoundWithTurnsOrACapEndsFineAndNoResultIsAFailure` |
 | `test_inbox_events.Notifications` (full text and link stored, push cut at 300, push survives a failing conversation) | only the `Notifier` interface | `Notifications`; `NotificationsTest` (5 cases) |
 | `test_inbox_tasks_api` (list and detail data: queue, history, actions per status, build and children, log chunk) | no task page data | `TaskPages`; `TaskPagesTest` (9 cases) |
@@ -39,12 +39,12 @@ Kinds of rows:
 
 | Area | Python | Java |
 |---|---|---|
-| Limits (turns, time, cancel, max running, per repo, daily and research caps, task limit of a brief) | `test_runner_round.InboxUsesRunner`, `test_inbox_builds.TaskLimit`, `test_inbox_chat.StartTask`, `test_inbox_research.Ask` | `RoundLimitsTest` (9), `SchedulerTest.neverRunsMoreThan...`, `BriefsTest` (limit cases), `ChatActionsTest.theDailyCapRefusesClearly...`, `JobEngineTest` (cap cases) |
+| Limits (turns, time, cancel, max running, per repo, daily and research caps, task limit of a brief) | `test_runner_round.InboxUsesRunner`, `test_inbox_builds.TaskLimit`, `test_inbox_chat.StartTask`, `test_inbox_research.Ask` | `RoundLimitsTest` (9), `SchedulerTest.neverRunsMoreThan...`, `BriefBuildsTest` (limit cases), `ChatActionsTest.theDailyCapRefusesClearly...`, `JobEngineTest` (cap cases) |
 | Restart recovery | `RESTART_ROUNDS` and `recover()` (no Python test; behaviour of `queue.recover`) | `RecoveryTest` (6, written from `queue.recover`) |
 | Follow-ups | `test_inbox_followups` | `FollowupChainTest` (15), `TaskActionsTest`, `GitHubPollerTest` |
-| Conflict rounds | `test_inbox_catch_up` | `RoundFinishTest` (catch-up cases), `GitHubPollerTest` (`aCleanConflictIsMergedAndPushed`, `realConflictsGoBackToTheSessionWithTheFiles`, `afterTheConflictRounds...`) |
-| Auto-merge rules | `test_inbox_auto_merge` (+ `merges_itself` in `test_runner_review`) | `GitHubPollerTest` (28), `BriefsTest.mergesItselfNeedsEveryCondition` |
-| Brief review | `test_runner_review`, `test_inbox_builds`, `test_inbox_briefs_api` | `BriefsTest` (37) |
+| Conflict rounds | `test_inbox_catch_up` | `RoundRunTest` (catch-up cases), `GitHubPollerTest` (`aCleanConflictIsMergedAndPushed`, `realConflictsGoBackToTheSessionWithTheFiles`, `afterTheConflictRounds...`) |
+| Auto-merge rules | `test_inbox_auto_merge` (+ `merges_itself` in `test_runner_review`) | `GitHubPollerTest` (28), `BriefPrReviewTest.mergesItselfNeedsEveryCondition` |
+| Brief review | `test_runner_review`, `test_inbox_builds`, `test_inbox_briefs_api` | `BriefPrReviewTest` (9), `BriefBuildsTest`, `BriefListTest` |
 
 ## Core files, case by case
 
@@ -70,10 +70,10 @@ Kinds of rows:
 | Python case | Java |
 |---|---|
 | `AutoMerge.test_green_pr_is_merged`, `test_token_without_check_runs_reads_the_actions_runs`, `test_failed_actions_run_is_not_merged`, `test_unreadable_ci_is_reported_once_and_retried` | `GitHubPollerTest` `aGreenPrIsMerged`, `aTokenWithoutCheckRunsReadsTheActionsRuns`, `aFailedActionsRunIsNotMerged`, `unreadableCiIsReportedOnceAndRetried` |
-| `CatchUpMain` (6) | `RoundFinishTest` `aPrIsLeftToTheGithubPoller`, `aBranchThatAlreadyHasMainIsNotTouched`, `noWorkingCopyIsNotTouched`, `aCleanMergeIsToldToTheTask`, `conflictsNameTheFiles`, `aFailedMergeHandsOverTheCommand` |
-| `RoundGetsMain` (2) | `RoundFinishTest.aRetriedRoundMergesMainAndKeepsTheUsersNote`, `theFirstRoundDoesNotSync` |
-| `BehindSubcommand` (6) | Python by design: `bin/homelab-inbox-task behind|sync` against real git; Java only calls it (`RoundFinishTest` fakes the answers 0/1/2 and 0/4) |
-| `Builds` (6), `TaskLimit` (4) | `BriefsTest` cases of the same names |
+| `CatchUpMain` (6) | `RoundRunTest` `aPrIsLeftToTheGithubPoller`, `aBranchThatAlreadyHasMainIsNotTouched`, `noWorkingCopyIsNotTouched`, `aCleanMergeIsToldToTheTask`, `conflictsNameTheFiles`, `aFailedMergeHandsOverTheCommand` |
+| `RoundGetsMain` (2) | `RoundRunTest.aRetriedRoundMergesMainAndKeepsTheUsersNote`, `theFirstRoundDoesNotSync` |
+| `BehindSubcommand` (6) | Python by design: `bin/homelab-inbox-task behind|sync` against real git; Java only calls it (`RoundRunTest` fakes the answers 0/1/2 and 0/4) |
+| `Builds` (6), `TaskLimit` (4) | `BriefBuildsTest` cases of the same names |
 | `ClaudeResult` (2) | Python by design: `helpers.claude_result` stays with the runner (Q7); the Java side gets a `ClaudeAnswer` |
 
 ### test_inbox_events (12), test_inbox_dead_session (4)
@@ -91,7 +91,7 @@ Kinds of rows:
 |---|---|
 | `test_list_has_the_form...`, `test_task_detail_carries...`, `test_actions_follow_the_status`, `test_a_brief_build_and_its_children`, `test_the_log_so_far...`, `test_no_log_is_an_empty_chunk` | `TaskPagesTest` (gap closed) |
 | `test_unknown_task_is_a_json_404`, `test_the_box_itself_is_refused` | `TaskControllerTest.anUnknownTaskIsAJson404` (also an id too big for a task); the 403 is `frontdoor/TailnetAccessTest`, `FrontDoorTest` |
-| `BriefsApi` (7) | `BriefsTest` (K4 table in `docs/inbox-backend.md`: data halves; redirects and status codes are the route's) |
+| `BriefsApi` (7) | `BriefListTest` (K4 table in `docs/inbox-backend.md`: data halves; redirects and status codes are the route's) |
 
 ### Task routes (H-028 W2a): every route of `server.py` for tasks, in `TaskControllerTest` (real HTTP behind the front door)
 
@@ -149,9 +149,9 @@ Kinds of rows:
 | unknown job, query string | `anUnknownJobOrAQueryStringIsThe404Page` |
 | Origin and token on every mutating route | `everyMutatingJobRouteRefusesARequestWithoutAToken` (403 without or with a wrong token, and a wrong Origin) |
 
-### Research, agent and Discord-switch routes (H-028 W3b): in `JobControllerTest` (real HTTP behind the front door)
+### Research, agent and Discord-switch routes (H-028 W3b): in `ResearchRoutesTest` (real HTTP behind the front door)
 
-| Python route | Java test (`JobControllerTest`) |
+| Python route | Java test (`ResearchRoutesTest`) |
 |---|---|
 | `GET /api/research` | `apiResearchGivesTheCounterTheModesAndTheLatestQuestions` |
 | `GET /research` | `theResearchPageComesFromTheFrontendBuild` |
@@ -183,7 +183,7 @@ page cases (`test_pages_get_the_frontend_index`, `..._research_wins_over_the_res
 ### test_runner_* (route 9, round 10, review 9, draft 8, contract 10)
 
 The runners are Python processes (H-025) and stay Python. The Java side reads their output:
-`RouteRunnerOutputTest` (route), `RoundLimitsTest` (round events), `BriefsTest.theReviewReadsTheRunnersResult` (review),
+`RouteRunnerOutputTest` (route), `RoundLimitsTest` (round events), `BriefPrReviewTest.theReviewReadsTheRunnersResult` (review),
 `DraftRunnerOutputTest` (draft), `RunnerServiceTest` (the Java runner service contract). Process-level cases (arguments,
 exit 2, no prompt or token in the command line, fixtures, `test_runner_contract`) stay Python: they test the scripts.
 

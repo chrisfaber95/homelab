@@ -184,7 +184,7 @@ button turns it on), the usage-limit line (reached, not reached or not known, an
 Assistant entities that mean you are home and choose what "after dark" means (after sunset, or from a set time). The page
 reads `GET /api/own` and `GET /api/own/candidates` and saves with `POST /api/own/setup` (CSRF token as for every JSON call;
 `backend/.../own/OwnController.java`). `GET /api/overview` has `switches.kitt_acts`. Kitt reads the same values through
-its door (`docs/kitt.md`, "Acts on its own: the box side"). Tests: `OwnActionsTest`, `JobControllerTest`.
+its door (`docs/kitt.md`, "Acts on its own: the box side"). Tests: `OwnActionsTest`, `ResearchRoutesTest`.
 
 ## Push streams (H-031)
 

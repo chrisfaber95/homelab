@@ -91,6 +91,8 @@ test("the Kitt voice section has both switches and at least 3 voices with a samp
   await section.getByRole("radio").nth(2).check();
   await expect.poll(() => chosen.length).toBe(1);
   expect(chosen[0]).toContain("voice=en_GB-alan-medium");
+  await expect(section.getByRole("radio", { checked: true })).toHaveCount(2);
+  await expect(section.getByRole("radio").nth(2)).toBeFocused();  // the list is not built again under the user
 });
 
 // A backend that runs an older jar than the page (its restart postponed by scripts/27-backend.sh while a task runs) sends

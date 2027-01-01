@@ -22,6 +22,13 @@ export function voicePicker(): HTMLElement {
     player.addEventListener("error", () => { done(); fail("The sample could not be played."); });
     void player.play().catch(() => { done(); fail("The sample could not be played."); });
   };
+  // After a choice only the marks change: the list stays, so the chosen button keeps the keyboard focus.
+  const mark = (d: VoiceState): void => {
+    status.classList.remove("error");
+    status.textContent = "";
+    const chosen: Array<string | null | undefined> = [d.chosen.en, d.chosen.nl];
+    for (const radio of list.querySelectorAll<HTMLInputElement>("input[type=radio]")) radio.checked = chosen.includes(radio.value);
+  };
   const show = (d: VoiceState): void => {
     status.classList.remove("error");
     if (!d.reachable) {
@@ -41,7 +48,7 @@ export function voicePicker(): HTMLElement {
           try {
             const r = await postForm("/api/voice/choose", { voice: v.id });
             const body = await r.json() as VoiceState & { error?: string };
-            if (r.ok) show(body); else fail(body.error ?? `HTTP ${r.status}`);
+            if (r.ok && body.reachable) mark(body); else if (r.ok) show(body); else fail(body.error ?? `HTTP ${r.status}`);
           } catch { fail("Could not save the choice."); }
         });
         const sample = el("button", { type: "button", class: "ghost", text: "Play sample", "aria-label": `Play a sample of ${v.name}` }) as HTMLButtonElement;

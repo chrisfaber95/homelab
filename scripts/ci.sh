@@ -3,6 +3,7 @@
 # before a PR: bash scripts/ci.sh. The frontend/ checks (npm) are a separate job in ci.yml. For the rest of the repo:
 #   lint       shellcheck on the shell scripts, py_compile on the Python (also catches syntax errors = "typecheck")
 #   sizes      no source file over 400 lines, no test over 600 (scripts/check-file-sizes.py)
+#   sqlite     no new code uses SQLite (scripts/check-sqlite.py)
 #   validate   docker compose config on compose.yaml, and the exposure check on its definition
 #   tests      python3 -m unittest discover -s tests
 #   build      docker compose pull of the pinned image (CI, or CI_BUILD=1): proves the image tag exists
@@ -20,6 +21,9 @@ fi
 
 echo "== file sizes"
 scripts/check-file-sizes.py
+
+echo "== no SQLite"
+scripts/check-sqlite.py
 
 echo "== python syntax"
 python3 -I - <<'PY'

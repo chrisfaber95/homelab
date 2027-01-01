@@ -148,10 +148,10 @@ if [[ -s $KITT_SECRET ]]; then
 else
   echo "WARNING: $KITT_SECRET is missing: run scripts/18-projects.sh; until then kitt refuses what the gate forwards." >&2
 fi
-# The folders the backend writes: the clones of the memory and of the job files, and
+# The folders the backend writes: its clones of the memory and of the job files,
 [[ -d /var/lib/homelab-inbox/memory-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/memory-repo
 [[ -d /var/lib/homelab-inbox/jobs-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/jobs-repo
-# the data of the home module (picked list, switches, action log; H-019).
+# and the data of the home module (picked list, switches, action log; H-019).
 [[ -d /var/lib/homelab-inbox/home ]] || install -d -m 750 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/home
 systemctl enable -q "$SERVICE"
 running_tasks() { (cd / && runuser -u postgres -- psql -d inbox -AtXc "select count(*) from tasks where status = 'running'"); }

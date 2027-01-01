@@ -9,7 +9,8 @@
 # max heap), starts it and checks it: health answers, and the process listens only on loopback 8105 and on the tailnet
 # address for the page (8105) and the kitt gate (8121). It measures the heap (full GC, jcmd) and appends the numbers to
 # /var/lib/homelab-inbox/backend-heap.log.
-# Needs scripts/28-inbox-db.sh to have run: the account inbox-runner and the database `inbox`. Docs: docs/inbox-backend.md.
+# Needs, on a new box in this order: 21-inbox.sh (the account inbox-runner), 28-inbox-db.sh (the database `inbox`) and
+# 32-kitt-cert.sh (the certificate without which the kitt gate does not listen). Docs: docs/inbox-backend.md.
 # Run as: sudo bash <homelab-repo>/scripts/27-backend.sh
 # homelab-rerun: root backend systemd/homelab-inbox-backend.service config/inbox.conf
 set -euo pipefail
@@ -44,6 +45,10 @@ id "$SERVICE_USER" >/dev/null 2>&1 || { echo "account $SERVICE_USER missing: run
 systemctl is-active --quiet postgresql || { echo "PostgreSQL is not running: run scripts/28-inbox-db.sh first" >&2; exit 1; }
 [[ -n $(cd / && runuser -u postgres -- psql -AtXc "select 1 from pg_database where datname = 'inbox'") ]] \
   || { echo "the database inbox does not exist: run scripts/28-inbox-db.sh first" >&2; exit 1; }
+
+CERT_DIR="$(sed -n 's/^KITT_GATE_TLS_DIR=//p' "$REPO/config/inbox.conf" | tr -d '"')"
+[[ -s $CERT_DIR/fullchain.pem ]] \
+  || { echo "no certificate in $CERT_DIR, so the kitt gate would not listen: run scripts/32-kitt-cert.sh first" >&2; exit 1; }
 
 echo "== Packages: OpenJDK 21 headless (with jcmd/jstat), unzip and curl for the Maven wrapper"
 missing=()
@@ -143,10 +148,10 @@ if [[ -s $KITT_SECRET ]]; then
 else
   echo "WARNING: $KITT_SECRET is missing: run scripts/18-projects.sh; until then kitt refuses what the gate forwards." >&2
 fi
-# The memory and job clones are written by the backend (unit: ReadWritePaths), so the directories must exist before it starts.
+# The folders the backend writes: the clones of the memory and of the job files, and
 [[ -d /var/lib/homelab-inbox/memory-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/memory-repo
 [[ -d /var/lib/homelab-inbox/jobs-repo ]] || install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/jobs-repo
-# H-019: the home module's own data (picked list, switches, action log); the unit's ReadWritePaths names it.
+# the data of the home module (picked list, switches, action log; H-019).
 [[ -d /var/lib/homelab-inbox/home ]] || install -d -m 750 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/lib/homelab-inbox/home
 systemctl enable -q "$SERVICE"
 running_tasks() { (cd / && runuser -u postgres -- psql -d inbox -AtXc "select count(*) from tasks where status = 'running'"); }

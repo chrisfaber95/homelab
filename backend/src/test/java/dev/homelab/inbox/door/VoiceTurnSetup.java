@@ -10,6 +10,8 @@ import dev.homelab.inbox.home.HomeService;
 import dev.homelab.inbox.home.HomeStore;
 import dev.homelab.inbox.voice.ClaudeVoiceAnswerer;
 import dev.homelab.inbox.voice.SpokenAudio;
+import dev.homelab.inbox.voice.TurnTalk;
+import dev.homelab.inbox.voice.TurnTiming;
 import dev.homelab.inbox.voice.VoiceClient;
 import dev.homelab.inbox.voice.VoiceSettings;
 import dev.homelab.inbox.voice.VoiceTurns;
@@ -153,8 +155,8 @@ abstract class VoiceTurnSetup {
             return claudeFails ? new RouteAnswer("", true, "no claude") : new RouteAnswer(claudeAnswer, false, "");
         };
         timers = Executors.newSingleThreadScheduledExecutor();
-        turns = new VoiceTurns(voice, settings, new ClaudeVoiceAnswerer(claude, () -> f.checks, chat, f.search), chat,
-                f.store, f.notes, Runnable::run, timers, f.clock, e -> {
+        turns = new VoiceTurns(voice, settings, new ClaudeVoiceAnswerer(claude, () -> f.checks, chat, f.search),
+                new TurnTalk(chat, f.store, f.notes), new TurnTiming(Runnable::run, timers, f.clock), e -> {
                     events.add(Contract.sent("VoiceEvent", e));
                     timeline.add("event:" + e.get("stage") + (e.containsKey("index") ? ":" + e.get("index") : ""));
                 }, new SpokenAudio(f.clock));

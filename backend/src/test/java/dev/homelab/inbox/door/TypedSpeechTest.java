@@ -6,6 +6,8 @@ import dev.homelab.inbox.announce.AnnounceSettings;
 import dev.homelab.inbox.announce.AnnounceStore;
 import dev.homelab.inbox.home.HomeConfig;
 import dev.homelab.inbox.voice.SpokenAudio;
+import dev.homelab.inbox.voice.TurnTalk;
+import dev.homelab.inbox.voice.TurnTiming;
 import dev.homelab.inbox.voice.VoiceAnswerer;
 import dev.homelab.inbox.voice.VoiceClient;
 import dev.homelab.inbox.voice.VoiceSettings;
@@ -73,8 +75,8 @@ class TypedSpeechTest {
             }
         };
         timers = Executors.newSingleThreadScheduledExecutor();
-        turns = new VoiceTurns(client, voiceSettings, answerer, f.chat, f.store, f.notes, Runnable::run, timers, f.clock,
-                e -> { }, new SpokenAudio(f.clock));
+        turns = new VoiceTurns(client, voiceSettings, answerer, new TurnTalk(f.chat, f.store, f.notes),
+                new TurnTiming(Runnable::run, timers, f.clock), e -> { }, new SpokenAudio(f.clock));
         turns.attachTyped((tab, e) -> {
             tabs.add(tab);
             events.add(e);
@@ -224,8 +226,8 @@ class TypedSpeechTest {
                 throw new IOException("down");
             }
         };
-        VoiceTurns t = new VoiceTurns(broken, voiceSettings, s -> null, f.chat, f.store, f.notes, Runnable::run, timers,
-                f.clock, e -> { }, new SpokenAudio(f.clock));
+        VoiceTurns t = new VoiceTurns(broken, voiceSettings, s -> null, new TurnTalk(f.chat, f.store, f.notes),
+                new TurnTiming(Runnable::run, timers, f.clock), e -> { }, new SpokenAudio(f.clock));
         t.attachTyped((tab, e) -> events.add(e), () -> false);
         f.kitt.attachTypedSpeech(t::speakTyped);
         type("tab-1", "how is the disk?");

@@ -7,6 +7,7 @@ import dev.homelab.inbox.conversation.ConversationSummaries;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.voice.ClaudeVoiceAnswerer;
+import dev.homelab.inbox.voice.ConversationMemory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -101,8 +102,8 @@ class ConversationSummaryTest {
             }
         }, () -> claude, null, Runnable::run, inbox);
         sessions.addListener(summaries);
-        answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true, sessions,
-                summaries::promptBlock);
+        answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true,
+                new ConversationMemory(sessions, summaries::promptBlock));
     }
 
     void say(String text) {

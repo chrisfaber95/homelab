@@ -1,13 +1,11 @@
 package dev.homelab.inbox.voice;
 
 import dev.homelab.inbox.conversation.ConversationStore;
-import dev.homelab.inbox.core.Effects.ConversationNotes;
 import dev.homelab.inbox.door.ChatActions;
 import dev.homelab.inbox.door.Result;
 import dev.homelab.inbox.home.HomeIntent;
 import dev.homelab.inbox.work.WorkingSessions;
 import java.io.IOException;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -73,21 +71,19 @@ public class VoiceTurns {
     private final SpokenApproval approval;
     private final TypedSpeech typed;
 
-    public VoiceTurns(VoiceClient voice, VoiceSettings settings, VoiceAnswerer answerer, ChatActions chat,
-                      ConversationStore conversation, ConversationNotes notes, Executor background,
-                      ScheduledExecutorService timers, Clock clock, Consumer<Map<String, Object>> progress,
-                      SpokenAudio audio) {
+    public VoiceTurns(VoiceClient voice, VoiceSettings settings, VoiceAnswerer answerer, TurnTalk talk, TurnTiming timing,
+                      Consumer<Map<String, Object>> progress, SpokenAudio audio) {
         this.voice = voice;
         this.settings = settings;
         this.answerer = answerer;
-        this.chat = chat;
-        this.conversation = conversation;
-        this.background = background;
-        this.timers = timers;
+        this.chat = talk.chat();
+        this.conversation = talk.conversation();
+        this.background = timing.background();
+        this.timers = timing.timers();
         this.audio = audio;
         this.clips = new SentenceClips(voice, audio);
-        this.replies = new TurnReplies(clips, settings, notes, progress);
-        this.approval = new SpokenApproval(replies, settings, chat, conversation, timers, clock);
+        this.replies = new TurnReplies(clips, settings, talk.notes(), progress);
+        this.approval = new SpokenApproval(replies, settings, chat, conversation, timers, timing.clock());
         this.typed = new TypedSpeech(clips, settings, answerer);
     }
 

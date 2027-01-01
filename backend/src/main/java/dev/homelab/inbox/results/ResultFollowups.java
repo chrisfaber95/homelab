@@ -5,7 +5,6 @@ import dev.homelab.inbox.ci.CiState;
 import dev.homelab.inbox.ci.CommitChecks;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.ConnectionSource;
-import dev.homelab.inbox.core.Effects.GitHubReads;
 import dev.homelab.inbox.core.Task;
 import dev.homelab.inbox.events.BoxEvent;
 import dev.homelab.inbox.events.BoxEvents;
@@ -14,7 +13,6 @@ import dev.homelab.inbox.push.ChangeBus;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -30,8 +28,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -69,27 +65,21 @@ public class ResultFollowups {
     private final ConnectionSource db;
     private final BoxEvents events;
     private final ConversationStore conversation;
-    private final Function<Long, Optional<Task>> tasks;
-    private final LongFunction<OptionalLong> conversationOfTask;
+    private final StartedWork started;
     private final Supplier<String> language;
-    private final Path reposConf;
-    private final GitHubReads github;
+    private final WatchedGitHub github;
     private final CommitChecks checks;
     private final Clock clock;
 
-    /** {@code github} may be null (shadow): then {@link #pass()} does nothing. */
-    public ResultFollowups(ConnectionSource db, BoxEvents events, ConversationStore conversation,
-                           Function<Long, Optional<Task>> tasks, LongFunction<OptionalLong> conversationOfTask,
-                           Supplier<String> language, Path reposConf, GitHubReads github, Clock clock) {
+    public ResultFollowups(ConnectionSource db, BoxEvents events, ConversationStore conversation, StartedWork started,
+                           Supplier<String> language, WatchedGitHub github, Clock clock) {
         this.db = db;
         this.events = events;
         this.conversation = conversation;
-        this.tasks = tasks;
-        this.conversationOfTask = conversationOfTask;
+        this.started = started;
         this.language = language;
-        this.reposConf = reposConf;
         this.github = github;
-        this.checks = new CommitChecks(github);
+        this.checks = new CommitChecks(github.reads());
         this.clock = clock;
     }
 
@@ -127,12 +117,12 @@ public class ResultFollowups {
     // ---- PR opened ----
 
     private void prOpened(long id) {
-        Optional<Task> task = tasks.apply(id);
+        Optional<Task> task = started.tasks().apply(id);
         if (task.isEmpty() || !task.get().has("pr_url") || task.get().numOrNull("pr_number") == null) {
             return;
         }
         Task t = task.get();
-        OptionalLong conv = conversationOfTask.apply(id);
+        OptionalLong conv = started.conversationOfTask().apply(id);
         String slug = slug(t.repo());
         if (conv.isEmpty() || slug == null || !watched().contains(slug)) {
             return;
@@ -172,7 +162,7 @@ public class ResultFollowups {
             return OptionalLong.of(n.longValue());
         }
         if ((e.kind() == EventKind.TASK_DONE || e.kind() == EventKind.TASK_FAILED) && e.payload().get("task") instanceof Number t) {
-            return conversationOfTask.apply(t.longValue());
+            return started.conversationOfTask().apply(t.longValue());
         }
         return OptionalLong.empty();
     }
@@ -181,7 +171,7 @@ public class ResultFollowups {
 
     /** One pass over the linked PRs that are still open: a finished CI run becomes a {@code ci_green} or {@code ci_red} event. */
     public void pass() {
-        if (github == null) {
+        if (github.reads() == null) {
             return;
         }
         Set<String> allowed = watched();
@@ -198,7 +188,7 @@ public class ResultFollowups {
     }
 
     private void ci(Candidate c) {
-        JsonNode pr = github.get("/repos/" + c.slug + "/pulls/" + c.number);
+        JsonNode pr = github.reads().get("/repos/" + c.slug + "/pulls/" + c.number);
         if (pr == null || pr.isMissingNode()) {
             return;
         }
@@ -272,7 +262,7 @@ public class ResultFollowups {
     Set<String> watched() {
         Set<String> out = new LinkedHashSet<>();
         try {
-            for (String line : Files.readAllLines(reposConf, StandardCharsets.UTF_8)) {
+            for (String line : Files.readAllLines(github.reposConf(), StandardCharsets.UTF_8)) {
                 String t = line.strip();
                 if (t.isEmpty() || t.startsWith("#")) {
                     continue;
@@ -283,7 +273,7 @@ public class ResultFollowups {
                 }
             }
         } catch (IOException e) {
-            throw new IllegalStateException("cannot read " + reposConf + ": " + e.getMessage(), e);
+            throw new IllegalStateException("cannot read " + github.reposConf() + ": " + e.getMessage(), e);
         }
         return out;
     }

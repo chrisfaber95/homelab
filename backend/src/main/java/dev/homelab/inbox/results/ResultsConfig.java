@@ -39,9 +39,9 @@ public class ResultsConfig {
                                     ObjectProvider<GitHubReads> github, Clock clock, ChangeBus bus,
                                     @Value("${core.effects:shadow}") String effects,
                                     @Value("${results.watch-seconds:30}") long seconds) {
-        ResultFollowups r = new ResultFollowups((ConnectionSource) db::open, events, conversation, tasks::get,
-                gate::conversationOfTask, () -> announce.effectiveLanguage(null), conf.reposConf(),
-                effects.equals("live") ? github.getIfAvailable() : null, clock);
+        ResultFollowups r = new ResultFollowups((ConnectionSource) db::open, events, conversation,
+                new StartedWork(tasks::get, gate::conversationOfTask), () -> announce.effectiveLanguage(null),
+                new WatchedGitHub(conf.reposConf(), effects.equals("live") ? github.getIfAvailable() : null), clock);
         bus.listen(r::onChange);
         announcer.results(r::posted);
         try {

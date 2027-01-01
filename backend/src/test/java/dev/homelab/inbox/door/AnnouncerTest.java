@@ -6,6 +6,7 @@ import dev.homelab.inbox.announce.AnnounceSettings;
 import dev.homelab.inbox.announce.AnnounceTexts;
 import dev.homelab.inbox.announce.Announcer;
 import dev.homelab.inbox.announce.Briefings;
+import dev.homelab.inbox.announce.SpeakSettings;
 import dev.homelab.inbox.events.BoxEvent;
 import dev.homelab.inbox.events.EventKind;
 import dev.homelab.inbox.events.FakeEventFeed;
@@ -95,7 +96,8 @@ class AnnouncerTest extends AnnouncerSetup {
         assertThat(a.get(0).contains("\"spoken\":true") ^ b.get(0).contains("\"spoken\":true")).isTrue();
 
         // a restart: a new announcer on the same box finds the event again (recover, or a replayed signal)
-        Announcer again = new Announcer(events, store, settings, voice, f.store, f.clock, "https://kitt.example", 120);
+        Announcer again = new Announcer(events, store, new SpeakSettings(settings, voice), f.store, f.clock,
+                "https://kitt.example", 120);
         again.onChange(new ChangeBus.Change(ChangeBus.Kind.EVENT, e.id()));
         again.recover();
         f.clock.advance(Duration.ofMinutes(3));

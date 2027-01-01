@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.homelab.inbox.announce.AnnounceSettings;
 import dev.homelab.inbox.announce.AnnounceStore;
 import dev.homelab.inbox.announce.Announcer;
+import dev.homelab.inbox.announce.BriefingSources;
 import dev.homelab.inbox.announce.MorningBriefing;
 import dev.homelab.inbox.announce.MorningBriefing.ForgeStatus;
 import dev.homelab.inbox.announce.Persona;
+import dev.homelab.inbox.announce.SpeakSettings;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.door.KittStreams.Prepared;
 import dev.homelab.inbox.events.BoxEvents;
@@ -59,20 +61,20 @@ class MorningBriefingTest {
         events = new BoxEvents(f.db, f.clock, bus);
         store = new AnnounceStore(f.db);
         settings = new AnnounceSettings(f.store, store, f.clock, ZoneId.of("UTC"));
-        announcer = new Announcer(events, store, settings, new VoiceSettings(f.store), f.store, f.clock,
+        announcer = new Announcer(events, store, new SpeakSettings(settings, new VoiceSettings(f.store)), f.store, f.clock,
                 "https://kitt.example", 120);
         bus.listen(announcer::onChange);
         streams = new KittStreams(bus, f.kitt, f.store, new KittStreamsTest.FakeFeed(), DoorFixture.JSON, 0);
         streams.attachAnnouncer(announcer);
         f.kitt.attachAnnouncer(announcer);
-        briefing = new MorningBriefing(announcer, settings, store, events, (id, system, prompt) -> {
+        briefing = new MorningBriefing(announcer, settings, store, new BriefingSources(events, () -> waiting, () -> forge), (id, system, prompt) -> {
             calls.incrementAndGet();
             systems.add(system);
             if (claudeFails) {
                 throw new IllegalStateException("claude is down");
             }
             return new RouteAnswer(answer, false, "");
-        }, () -> waiting, () -> forge, f.clock);
+        }, f.clock);
         announcer.briefings(briefing);
     }
 

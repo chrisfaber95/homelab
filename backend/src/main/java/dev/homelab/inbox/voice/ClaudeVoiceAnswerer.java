@@ -1,7 +1,6 @@
 package dev.homelab.inbox.voice;
 
 import dev.homelab.inbox.announce.Persona;
-import dev.homelab.inbox.conversation.ConversationSessions;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.door.ChatActions;
@@ -11,7 +10,6 @@ import dev.homelab.inbox.voice.LookupRun.Via;
 import dev.homelab.inbox.work.WorkingSessions;
 import java.time.Clock;
 import java.util.function.BooleanSupplier;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,27 +69,16 @@ public class ClaudeVoiceAnswerer implements VoiceAnswerer {
     /** {@code mayAct}: the switch "Kitt's lookup may act" ({@code kitt_assist_acts}), read per lookup; off gives the run read-only tools. */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
                                BooleanSupplier mayAct) {
-        this(claude, health, chat, search, language, mayAct, null);
+        this(claude, health, chat, search, language, mayAct, ConversationMemory.NONE);
     }
 
-    /**
-     * {@code sessions}: the box's one shared conversation. The quick answer gets every message of it so far, from kitt and
-     * Discord, and the lookup run resumes the conversation's own Claude session (docs/conversation.md).
-     */
     public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
-                               BooleanSupplier mayAct, ConversationSessions sessions) {
-        this(claude, health, chat, search, language, mayAct, sessions, q -> "");
-    }
-
-    /** {@code earlierConversations}: gives the summaries of ended conversations that fit a question (none for most); one about them is answered from them, and the answer says so. */
-    public ClaudeVoiceAnswerer(RouteClaude claude, Health health, ChatActions chat, Search search, Supplier<String> language,
-                               BooleanSupplier mayAct, ConversationSessions sessions,
-                               Function<String, String> earlierConversations) {
-        TalkSoFar talk = new TalkSoFar(sessions);
+                               BooleanSupplier mayAct, ConversationMemory memory) {
+        TalkSoFar talk = new TalkSoFar(memory.sessions());
         this.claude = new QuickClaude(claude);
         this.boxNotes = new BoxNotes(health, chat, search);
-        this.prompts = new AnswerPrompts(language, talk, earlierConversations);
-        this.lookups = new LookupRun(claude, prompts, boxNotes, sessions, mayAct);
+        this.prompts = new AnswerPrompts(language, talk, memory.earlier());
+        this.lookups = new LookupRun(claude, prompts, boxNotes, memory.sessions(), mayAct);
         this.ideas = new IdeaRoute(router, this.claude, talk);
     }
 

@@ -7,6 +7,7 @@ import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.core.RunRecords;
 import dev.homelab.inbox.voice.ClaudeVoiceAnswerer;
+import dev.homelab.inbox.voice.ConversationMemory;
 import dev.homelab.inbox.work.WorkLauncher;
 import dev.homelab.inbox.work.WorkProc;
 import dev.homelab.inbox.work.WorkingSessions;
@@ -16,8 +17,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
-import java.util.function.IntConsumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -86,7 +85,8 @@ class WorkRoutingTest {
         };
         work = new WorkingSessions(launcher, sessions, new RunRecords(Files.createTempDirectory("runs"), Clock.systemUTC(), id -> false),
                 f.notes, Runnable::run, dev.homelab.inbox.limit.LimitReports.NONE);
-        answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true, sessions);
+        answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true,
+                new ConversationMemory(sessions, q -> ""));
         answerer.attachWork(work);
     }
 

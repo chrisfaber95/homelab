@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.homelab.inbox.announce.AnnounceSettings;
 import dev.homelab.inbox.announce.AnnounceStore;
 import dev.homelab.inbox.announce.Announcer;
+import dev.homelab.inbox.announce.SpeakSettings;
 import dev.homelab.inbox.core.TaskStore;
 import dev.homelab.inbox.events.BoxEvent;
 import dev.homelab.inbox.events.BoxEvents;
@@ -12,6 +13,8 @@ import dev.homelab.inbox.events.EventKind;
 import dev.homelab.inbox.events.FakeEventFeed;
 import dev.homelab.inbox.push.ChangeBus;
 import dev.homelab.inbox.results.ResultFollowups;
+import dev.homelab.inbox.results.StartedWork;
+import dev.homelab.inbox.results.WatchedGitHub;
 import dev.homelab.inbox.voice.VoiceSettings;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -70,7 +73,8 @@ class ResultFollowupsTest {
         store = new AnnounceStore(f.db);
         settings = new AnnounceSettings(f.store, store, f.clock, ZoneId.of("UTC"));
         VoiceSettings voice = new VoiceSettings(f.store);
-        announcer = new Announcer(events, store, settings, voice, f.store, f.clock, "https://kitt.example", 120);
+        announcer = new Announcer(events, store, new SpeakSettings(settings, voice), f.store, f.clock,
+                "https://kitt.example", 120);
         bus.listen(announcer::onChange);
         streams = new KittStreams(bus, f.kitt, f.store, new KittStreamsTest.FakeFeed(), DoorFixture.JSON, 0);
         streams.attachAnnouncer(announcer);
@@ -81,8 +85,9 @@ class ResultFollowupsTest {
     }
 
     ResultFollowups followups() {
-        return new ResultFollowups(f.db, events, f.store, f.tasks::get, gate::conversationOfTask, () -> "en",
-                dir.resolve("repos.conf"), path -> github.getOrDefault(path, DoorFixture.JSON.createObjectNode()), f.clock);
+        return new ResultFollowups(f.db, events, f.store, new StartedWork(f.tasks::get, gate::conversationOfTask), () -> "en",
+                new WatchedGitHub(dir.resolve("repos.conf"),
+                        path -> github.getOrDefault(path, DoorFixture.JSON.createObjectNode())), f.clock);
     }
 
     @AfterEach

@@ -79,7 +79,7 @@ class CoreOnDataCopyTest {
                 new JobEngine.Outside(fx, fx, fx, fx), new CoreRuntime(cancellations, Runnable::run, clock, "http://h"));
         engine.tick();
         engine.releaseHeld();
-        Briefs briefs = new Briefs(store, fx, fx, fx, fx, fx, Briefs.Settings.defaults(), clock);
+        Briefs briefs = new Briefs(store, new Briefs.Outside(fx, fx, fx, fx), fx, Briefs.Settings.defaults(), clock);
         new BriefRounds(store, briefs, new BriefRounds.Outside(fx, fx, fx, fx, fx, fx), telling,
                 cancellations).settle();
 

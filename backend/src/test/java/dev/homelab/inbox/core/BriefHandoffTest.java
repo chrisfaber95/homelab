@@ -102,7 +102,7 @@ class BriefHandoffTest extends BriefsFixture {
     void withTheShadowEffectsNothingLeavesTheCore() throws Exception {
         ShadowEffects shadow = new ShadowEffects();
         TaskStore s = new TaskStore(db, clock);
-        Briefs b = new Briefs(s, shadow, shadow, shadow, shadow, shadow, Briefs.Settings.defaults(), clock);
+        Briefs b = new Briefs(s, new Briefs.Outside(shadow, shadow, shadow, shadow), shadow, Briefs.Settings.defaults(), clock);
         BriefRounds r = rounds(s, b, shadow, new Cancellations());
         long build = planTask();
         CoreFixture.insert(db, 41, "homelab", "pr_open", "brief", BID, "criteria", "[\"c\"]", "pr_number", "3", "parent", "" + build);

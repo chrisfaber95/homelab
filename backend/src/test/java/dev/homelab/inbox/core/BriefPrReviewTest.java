@@ -142,7 +142,8 @@ class BriefPrReviewTest extends BriefsFixture {
         assertThat(fx.prompts.get(0)).contains("Acceptance criteria of this task:\n- c\n\nThe task as given:\n\ntext 5\n\n"
                 + "The diff of PR #3:\n\n" + "x".repeat(200) + "\n\nLeft out of this diff (lockfiles and generated files): "
                 + "package-lock.json, web/dist/app.js, tests/fixtures/a.json, go.sum, src/app.min.js");
-        Briefs small = new Briefs(store, fx, fx, fx, fx, fx, new Briefs.Settings("o/p", "o", 6, 80, 30, 150, 1), clock);
+        Briefs small = new Briefs(store, new Briefs.Outside(fx, fx, fx, fx), fx,
+                new Briefs.Settings("o/p", "o", 6, 80, 30, 150, 1), clock);
         BriefRounds cutting = rounds(store, small, fx, cancellations);
         fx.prompts.clear();
         fx.diffText = "y".repeat(100);

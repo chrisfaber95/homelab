@@ -242,7 +242,7 @@ class CoreConfig {
                 conf.conf("OWNER_GITHUB", "chrisfaber95"), conf.confInt("PLAN_MAX_TASKS", 6),
                 conf.confInt("MAX_TURNS", 80), conf.confInt("MAX_MINUTES", 30), conf.confInt("REVIEW_MAX_DIFF", 60000),
                 conf.confInt("REVIEW_REWORK_ROUNDS", 1));
-        Briefs briefs = new Briefs(store, product, github, repos, newRepos, log, s, clock);
+        Briefs briefs = new Briefs(store, new Briefs.Outside(product, github, repos, newRepos), log, s, clock);
         briefs.changes(changes);
         return briefs;
     }

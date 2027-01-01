@@ -188,7 +188,7 @@ abstract class BriefsFixture {
         store = new TaskStore(db, clock);
         fx = new Script();
         fx.product.put(PATH, briefFile("approved", ""));
-        briefs = new Briefs(store, fx, fx, fx, fx, fx, Briefs.Settings.defaults(), clock);
+        briefs = new Briefs(store, new Briefs.Outside(fx, fx, fx, fx), fx, Briefs.Settings.defaults(), clock);
         cancellations = new Cancellations();
         rounds = rounds(store, briefs, fx, cancellations);
     }

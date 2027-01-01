@@ -7,7 +7,7 @@
 465 backend/src/main/java/dev/homelab/inbox/core/BriefParsing.java
 458 backend/src/main/java/dev/homelab/inbox/db/SqliteImporter.java
 667 backend/src/main/java/dev/homelab/inbox/door/ChatActions.java
-1322 backend/src/main/java/dev/homelab/inbox/door/KittDoor.java
+1308 backend/src/main/java/dev/homelab/inbox/door/KittDoor.java
 627 backend/src/main/java/dev/homelab/inbox/door/KittStreams.java
 552 backend/src/main/java/dev/homelab/inbox/read/OverviewService.java
 419 backend/src/main/java/dev/homelab/inbox/sessions/Sessions.java

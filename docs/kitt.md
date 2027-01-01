@@ -62,6 +62,10 @@ door is recognised differently, and every call must pass all three checks (`kitt
 Routes (anything else is a 404; there is no route for SSH keys, memory edits, merges, or creating, editing or deleting
 a job):
 
+The contract of every route, with the shape of its answers, is `backend/openapi.yaml` (`x-access: kitt door`); the table is
+a summary. A route is added to the door's route list (`KittDoor`, `VoiceDoor`, `KittStreams.PATHS`) and to that file:
+`DoorContractTest` fails when one of the two lacks it.
+
 | Route | Needs | Does |
 |---|---|---|
 | `GET /api/clients/kitt` | | `{enabled, permissions: {chat, jobs, approvals, usage, logs}}`; all false while the switch is off |

@@ -297,9 +297,9 @@ final class DoorFixture {
                 tokens, ZoneId.of("UTC"));
         chat = new ChatActions(tasks, taskActions, store, clients, notes, notified, briefs, jobs,
                 () -> Set.of("homelab", "visualshopping", "pixel-quest"), db, clock, door, null);
-        kitt = new KittDoor(chat, store, clients, notes, tasks, briefs, jobs, search, () -> checks,
+        kitt = new CheckedKittDoor(chat, store, clients, notes, tasks, briefs, jobs, search, () -> checks,
                 (key, start) -> logs.getOrDefault(key, new Chunk(List.of(), 0)), owner, peers, background::add, clock,
-                door, JSON);
+                door, JSON, null);
         chatDoor = new ChatDoor(chat, store, clients, door, JSON);
     }
 

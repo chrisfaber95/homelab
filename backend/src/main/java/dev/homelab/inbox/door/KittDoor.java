@@ -34,7 +34,6 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Executor;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,11 +58,6 @@ public class KittDoor {
     private static final Set<String> KINDS =
             Set.of("question", "task", "answer", "notification", "approval_request", "approval");
     static final Pattern LOG_ID = Pattern.compile("[tr][0-9]+");
-    private static final Pattern LOG_PATH = Pattern.compile("/api/logs/([^/]+)");
-    private static final Pattern CONVERSATION_PATH = Pattern.compile("/api/conversations/([0-9]{1,18})");
-    private static final Pattern MERGE_PATH = Pattern.compile("/api/merges/([0-9]{1,18})/(confirm|cancel)");
-    private static final Pattern APPROVAL_PATH = Pattern.compile("/api/approvals/([^/]+)");
-    private static final Pattern JOB_PATH = Pattern.compile("/api/jobs/([a-z0-9-]+)/(run|pause|resume)");
     private static final int MAX_BODY = 64 * 1024;
     /** How a Claude run looks in the job history, derived from its inbox task ({@code TASK_TO_RUN}). */
     private static final Map<String, String> TASK_TO_RUN = Map.ofEntries(Map.entry("queued", "queued"),
@@ -272,38 +266,41 @@ public class KittDoor {
         this.control = c;
     }
 
-    private static final Pattern CONTROL_PATH = Pattern.compile(
-            "/api/sessions/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(stop|resume)");
-
     /** A stop or resume that did not come from Chris's app is refused by the door; it still gets its audit line. */
     private void auditRefusedControl(Req req) {
         SessionControl c = control;
-        Matcher m = CONTROL_PATH.matcher(req.path());
-        if (c != null && "POST".equals(req.method()) && m.matches()) {
-            if (m.group(2).equals("stop")) {
-                c.stop(null, m.group(1), null);
+        Optional<List<String>> asked = CONTROL.match(req.method(), req.path());
+        if (c != null && asked.isPresent()) {
+            String id = asked.get().get(0);
+            if (asked.get().get(1).equals("stop")) {
+                c.stop(null, id, null);
             } else {
-                c.resume(null, m.group(1), null);
+                c.resume(null, id, null);
             }
         }
     }
 
     /** {@code POST /api/sessions/<id>/stop} and {@code /resume} {@code {"prompt": "..."}}: Chris, from the Sessions tab. */
-    private Result sessionControl(String id, String action, JsonNode body) {
+    private Result sessionControl(Call call) {
+        SessionControl c = control;
+        if (c == null) {
+            return null;
+        }
         Result r = need("control_sessions");
         if (r != null) {
             return r;
         }
-        SessionControl c = control;
-        SessionControl.Reply reply = action.equals("stop") ? c.stop(SessionControl.Caller.CHRIS, id, null)
-                : c.resume(SessionControl.Caller.CHRIS, id, str(body, "prompt"));
+        String id = call.part(0);
+        SessionControl.Reply reply = call.part(1).equals("stop") ? c.stop(SessionControl.Caller.CHRIS, id, null)
+                : c.resume(SessionControl.Caller.CHRIS, id, call.text("prompt"));
         return new Result(reply.status(), reply.body());
     }
 
-    private static final Pattern TRANSCRIPT_PATH =
-            Pattern.compile("/api/sessions/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/transcript");
-
-    private Result transcript(String id) {
+    private Result transcript(Call c) {
+        if (boxSessions == null) {
+            return null;
+        }
+        String id = c.part(0);
         Result r = need("read");
         if (r != null) {
             return r;
@@ -914,33 +911,25 @@ public class KittDoor {
 
     // --- routing ----------------------------------------------------------------------------------------------------
 
-    private static long number(Map<String, String> q, String key) {
-        try {
-            String v = q.get(key);
-            return v == null || v.isEmpty() ? 0 : Long.parseLong(v.strip().replaceFirst("^\\+", ""));
-        } catch (NumberFormatException e) {
-            return 0;
+    private Result marksList(Call c) {
+        if (dishMarks == null) {
+            return null;
         }
-    }
-
-    private static String str(JsonNode body, String key) {
-        JsonNode v = body.get(key);
-        return v == null || v.isNull() ? null : v.isString() ? v.stringValue() : v.toString();
-    }
-
-    private Result marksList() {
         Result r = need("read");
         return r != null ? r : new Result(200, dishMarks.snapshot());
     }
 
     /** {@code POST /api/meals/marks} with {@code {"name", "mark": "favourite"|"never"|"none"}}. */
-    private Result setMark(JsonNode body) {
+    private Result setMark(Call c) {
+        if (dishMarks == null) {
+            return null;
+        }
         Result r = need("write");
         if (r != null) {
             return r;
         }
-        String name = str(body, "name");
-        String mark = str(body, "mark");
+        String name = c.text("name");
+        String mark = c.text("mark");
         if (name == null || name.isBlank() || name.length() > 80) {
             return Result.error(400, "name is needed (at most 80 characters)");
         }
@@ -954,25 +943,38 @@ public class KittDoor {
         return new Result(200, dishMarks.snapshot());
     }
 
-    /**
-     * The card actions of the dinner plan (H-039): {@code GET /api/meals/plan} (read); {@code POST /api/meals/plan/approve},
-     * {@code POST /api/meals/plan/swap} {@code {"day": "Tuesday"}} and {@code POST /api/meals/shopping/tick}
-     * {@code {"item": "<id>", "ticked": true|false}} (write). Each action returns the plan as {@code GET} does.
-     * {@code POST /api/meals/plan/now} makes the coming week's plan (run_job, like the chat door's {@code plan_now}); it
-     * answers 202 at once, the plan follows as a card.
-     */
-    private Result planRoute(String path, boolean get, boolean post, JsonNode body) {
-        if (path.equals("/api/meals/plan") && get) {
-            Result r = need("read");
-            return r != null ? r : new Result(200, plan.snapshot());
-        }
-        if (path.equals("/api/meals/plan/now") && post) {
-            return chat.planNow(CLIENT);  // checks run_job itself and logs a refusal
-        }
-        if (!post || !(path.equals("/api/meals/plan/approve") || path.equals("/api/meals/plan/swap")
-                || path.equals("/api/meals/shopping/tick"))) {
+    private Result stockList(Call c) {
+        if (stock == null) {
             return null;
         }
+        Result r = need("read");
+        return r != null ? r : new Result(200, stock.snapshot());
+    }
+
+    private Result mealPlan(Call c) {
+        if (plan == null) {
+            return null;
+        }
+        Result r = need("read");
+        return r != null ? r : new Result(200, plan.snapshot());
+    }
+
+    /** Makes the coming week's plan; {@link ChatActions#planNow} checks run_job itself and logs a refusal. */
+    private Result planNow(Call c) {
+        return plan == null ? null : chat.planNow(CLIENT);
+    }
+
+    /**
+     * The card actions of the dinner plan (H-039): {@code POST /api/meals/plan/approve}, {@code POST /api/meals/plan/swap}
+     * {@code {"day": "Tuesday"}} and {@code POST /api/meals/shopping/tick} {@code {"item": "<id>", "ticked": true|false}}.
+     * Each returns the plan as {@code GET /api/meals/plan} does.
+     */
+    private Result changePlan(Call c) {
+        if (plan == null) {
+            return null;
+        }
+        String path = c.path();
+        JsonNode body = c.body();
         Result denied = need("write");
         if (denied != null) {
             return denied;
@@ -981,7 +983,7 @@ public class KittDoor {
             if (path.endsWith("/approve")) {
                 plan.approve();
             } else if (path.endsWith("/swap")) {
-                String day = str(body, "day");
+                String day = c.text("day");
                 java.time.DayOfWeek d = null;
                 for (java.time.DayOfWeek x : java.time.DayOfWeek.values()) {
                     if (day != null && x.name().equalsIgnoreCase(day.strip())) {
@@ -993,7 +995,7 @@ public class KittDoor {
                 }
                 plan.swap(d);
             } else {
-                String item = str(body, "item");
+                String item = c.text("item");
                 if (item == null || !body.path("ticked").isBoolean()) {
                     return Result.error(400, "item and ticked (true or false) are needed");
                 }
@@ -1009,146 +1011,109 @@ public class KittDoor {
         return new Result(200, plan.snapshot());
     }
 
+    private static final String SESSION_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+    private static final Route<Void> CONTROL = Route.post("/api/sessions/{id}/{action}", null, SESSION_ID, "stop|resume");
+    private static final String NUMBER = "[0-9]{1,18}";
+    private static final String NAME = "[^/]+";
+
+    /** Every call kitt may make that answers JSON; the streams are {@link KittStreams#PATHS}, voice is {@link VoiceDoor}. */
+    private final List<Route<Call.Handler>> routes = List.of(
+            Route.get("/api/clients/kitt", c -> clientState()),
+            Route.get("/api/conversation", c -> readConversation(c.number("after"))),
+            Route.post("/api/conversation", c -> send(c.text("kind"), c.text("text"), c.text("tab"))),
+            Route.get("/api/conversations", this::conversations),
+            Route.post("/api/conversations/new", this::newConversation),
+            Route.get("/api/conversations/{id}", this::oneConversation, NUMBER),
+            Route.get("/api/work", c -> workState()),
+            Route.post("/api/work/message", c -> send("question", c.text("text"), c.text("tab"))),
+            Route.post("/api/work/interrupt", c -> workInterrupt()),
+            Route.post("/api/work/resume", c -> workResume(c.text("tab"))),
+            Route.get("/api/merges", c -> mergesPending()),
+            Route.post("/api/merges/{id}/{decision}",
+                    c -> mergeDecide(Long.parseLong(c.part(0)), c.part(1).equals("confirm")), NUMBER, "confirm|cancel"),
+            Route.get("/api/idea", c -> ideaState()),
+            Route.post("/api/idea/stop", c -> ideaStop()),
+            Route.get("/api/logs", c -> logsList()),
+            Route.get("/api/logs/{key}", c -> readLogChunk(c.part(0), c.number("from")), NAME),
+            Route.get("/api/approvals", c -> approvalsList()),
+            Route.post("/api/approvals/{item}", c -> decide(c.part(0), c.text("decision")), NAME),
+            Route.post(CONTROL.path(), this::sessionControl, SESSION_ID, "stop|resume"),
+            Route.get("/api/sessions/{id}/transcript", this::transcript, SESSION_ID),
+            Route.get("/api/stock", this::stockList),
+            Route.get("/api/meals/marks", this::marksList),
+            Route.post("/api/meals/marks", this::setMark),
+            Route.get("/api/meals/plan", this::mealPlan),
+            Route.post("/api/meals/plan/now", this::planNow),
+            Route.post("/api/meals/plan/approve", this::changePlan),
+            Route.post("/api/meals/plan/swap", this::changePlan),
+            Route.post("/api/meals/shopping/tick", this::changePlan),
+            Route.get("/api/announcements", this::announceRoute),
+            Route.get("/api/announcements/state", this::announceRoute),
+            Route.post("/api/announcements/own", this::announceRoute),
+            Route.post("/api/announcements/settings", this::announceRoute),
+            Route.get("/api/greeting", this::announceRoute),
+            Route.post("/api/offers", this::announceRoute),
+            Route.get("/api/own", this::ownRoute),
+            Route.get("/api/own/limit", this::ownRoute),
+            Route.post("/api/own/limit/check", this::ownRoute),
+            Route.post("/api/own/setup", this::ownRoute),
+            Route.get("/api/kitt/acts-on-its-own", this::ownRoute),
+            Route.get("/api/kitt/own-setup", this::ownRoute),
+            Route.get("/api/jobs", c -> jobsList()),
+            Route.post("/api/jobs/{name}/{action}", c -> jobAction(c.part(0), c.part(1)), "[a-z0-9-]+", "run|pause|resume"),
+            Route.get("/api/health", c -> healthChecks()),
+            Route.get("/api/home/state", this::homeRoute),
+            Route.get("/api/home/items", this::homeRoute),
+            Route.post("/api/home/pick", this::homeRoute),
+            Route.post("/api/home/action", this::homeRoute));
+
+    List<Route<Call.Handler>> routes() {
+        return routes;
+    }
+
     /** (status, body) for one of kitt's calls, or null when the path is not one of them. */
     Result route(String method, String path, Map<String, String> query, JsonNode body) {
-        boolean get = method.equals("GET");
-        boolean post = method.equals("POST");
-        if (path.equals("/api/clients/kitt") && get) {
-            return clientState();
-        }
-        if (path.equals("/api/conversation")) {
-            if (get) {
-                return readConversation(number(query, "after"));
+        for (Route<Call.Handler> r : routes) {
+            Optional<List<String>> parts = r.match(method, path);
+            if (parts.isPresent()) {
+                return r.handler().answer(new Call(method, path, parts.get(), query, body));
             }
-            if (post) {
-                return send(str(body, "kind"), str(body, "text"), str(body, "tab"));
-            }
-        }
-        if (sessions != null && path.startsWith("/api/conversations")) {
-            Result c = conversationsRoute(path, get, post);
-            if (c != null) {
-                return c;
-            }
-        }
-        if (path.equals("/api/work") && get) {
-            return workState();
-        }
-        if (path.equals("/api/work/message") && post) {
-            return send("question", str(body, "text"), str(body, "tab"));
-        }
-        if (path.equals("/api/work/interrupt") && post) {
-            return workInterrupt();
-        }
-        if (path.equals("/api/work/resume") && post) {
-            return workResume(str(body, "tab"));
-        }
-        if (path.equals("/api/merges") && get) {
-            return mergesPending();
-        }
-        Matcher mg = MERGE_PATH.matcher(path);
-        if (mg.matches() && post) {
-            return mergeDecide(Long.parseLong(mg.group(1)), mg.group(2).equals("confirm"));
-        }
-        if (path.equals("/api/idea") && get) {
-            return ideaState();
-        }
-        if (path.equals("/api/idea/stop") && post) {
-            return ideaStop();
-        }
-        if (path.equals("/api/logs") && get) {
-            return logsList();
-        }
-        Matcher m = LOG_PATH.matcher(path);
-        if (m.matches() && get) {
-            return readLogChunk(m.group(1), number(query, "from"));
-        }
-        if (path.equals("/api/approvals") && get) {
-            return approvalsList();
-        }
-        m = APPROVAL_PATH.matcher(path);
-        if (m.matches() && post) {
-            return decide(m.group(1), str(body, "decision"));
-        }
-        if (control != null && post) {
-            Matcher c = CONTROL_PATH.matcher(path);
-            if (c.matches()) {
-                return sessionControl(c.group(1), c.group(2), body);
-            }
-        }
-        if (boxSessions != null && get) {
-            Matcher t = TRANSCRIPT_PATH.matcher(path);
-            if (t.matches()) {
-                return transcript(t.group(1));
-            }
-        }
-        if (path.equals("/api/stock") && get && stock != null) {
-            Result r = need("read");
-            return r != null ? r : new Result(200, stock.snapshot());
-        }
-        if (path.equals("/api/meals/marks") && dishMarks != null && (get || post)) {
-            return get ? marksList() : setMark(body);
-        }
-        if (plan != null && path.startsWith("/api/meals/") && !path.equals("/api/meals/marks")) {
-            Result r = planRoute(path, get, post, body);
-            if (r != null) {
-                return r;
-            }
-        }
-        if (announcer != null) {
-            Result a = announceRoute(path, query, body, get, post);
-            if (a != null) {
-                return a;
-            }
-        }
-        if (own != null && (path.startsWith("/api/own") || path.startsWith("/api/kitt/"))) {
-            Result o = ownRoute(path, body, get, post);
-            if (o != null) {
-                return o;
-            }
-        }
-        if (path.equals("/api/jobs") && get) {
-            return jobsList();
-        }
-        m = JOB_PATH.matcher(path);
-        if (m.matches() && post) {
-            return jobAction(m.group(1), m.group(2));
-        }
-        if (path.equals("/api/health") && get) {
-            return healthChecks();
-        }
-        if (home != null && path.startsWith("/api/home/")) {
-            return homeRoute(path, get, post, body);
         }
         return null;
     }
 
     // --- the continued conversation (H-037) ---------------------------------------------------------------------------
 
-    /**
-     * {@code GET /api/conversations} (the current conversation with its start time, the ended ones newest first, and the
-     * idle setting), {@code GET /api/conversations/<id>} (one conversation's messages, ended or current) and
-     * {@code POST /api/conversations/new} (the New conversation control: the next message has no earlier context).
-     */
-    private Result conversationsRoute(String path, boolean get, boolean post) {
-        if (path.equals("/api/conversations") && get) {
-            Result r = need("read");
-            return r != null ? r : Result.of(200, "current", sessions.current(), "past", new ArrayList<Object>(sessions.past()),
-                    "idle_minutes", sessions.idleMinutes());
+    /** {@code GET /api/conversations}: the current conversation with its start time, the ended ones newest first, and the idle setting. */
+    private Result conversations(Call c) {
+        if (sessions == null) {
+            return null;
         }
-        if (path.equals("/api/conversations/new") && post) {
-            Result r = need("write");
-            return r != null ? r : Result.of(200, "current", sessions.startNew());
+        Result r = need("read");
+        return r != null ? r : Result.of(200, "current", sessions.current(), "past", new ArrayList<Object>(sessions.past()),
+                "idle_minutes", sessions.idleMinutes());
+    }
+
+    /** {@code POST /api/conversations/new}: the New conversation control; the next message has no earlier context. */
+    private Result newConversation(Call c) {
+        if (sessions == null) {
+            return null;
         }
-        Matcher m = CONVERSATION_PATH.matcher(path);
-        if (m.matches() && get) {
-            Result r = need("read");
-            if (r != null) {
-                return r;
-            }
-            Map<String, Object> found = sessions.conversation(Long.parseLong(m.group(1)));
-            return found == null ? Result.error(404, "no such conversation") : new Result(200, new LinkedHashMap<>(found));
+        Result r = need("write");
+        return r != null ? r : Result.of(200, "current", sessions.startNew());
+    }
+
+    /** {@code GET /api/conversations/<id>}: one conversation's messages, ended or current. */
+    private Result oneConversation(Call c) {
+        if (sessions == null) {
+            return null;
         }
-        return null;
+        Result r = need("read");
+        if (r != null) {
+            return r;
+        }
+        Map<String, Object> found = sessions.conversation(Long.parseLong(c.part(0)));
+        return found == null ? Result.error(404, "no such conversation") : new Result(200, new LinkedHashMap<>(found));
     }
 
     // --- kitt's own actions (H-036) ------------------------------------------------------------------------------------
@@ -1159,7 +1124,14 @@ public class KittDoor {
      * entities and what "after dark" means). The switch is read live on every call. It cannot be set here: only the homelab
      * page turns it on, and a body that tries is refused.
      */
-    private Result ownRoute(String path, JsonNode body, boolean get, boolean post) {
+    private Result ownRoute(Call call) {
+        if (own == null) {
+            return null;
+        }
+        String path = call.path();
+        JsonNode body = call.body();
+        boolean get = call.get();
+        boolean post = !get;
         if (path.equals("/api/own") && get) {
             Result r = need("read");
             return r != null ? r : new Result(200, own.state());
@@ -1208,7 +1180,14 @@ public class KittDoor {
      * {@code GET /api/announcements}, {@code POST /api/announcements/settings}, {@code GET /api/greeting} and
      * {@code POST /api/offers}; the stream is {@code /api/announcements/stream}. Null when the path is not one of them.
      */
-    private Result announceRoute(String path, Map<String, String> query, JsonNode body, boolean get, boolean post) {
+    private Result announceRoute(Call call) {
+        if (announcer == null) {
+            return null;
+        }
+        String path = call.path();
+        JsonNode body = call.body();
+        boolean get = call.get();
+        boolean post = !get;
         if (path.equals("/api/announcements") && get) {
             Result r = need("read");
             return r != null ? r : new Result(200, announcer.snapshot());
@@ -1224,7 +1203,7 @@ public class KittDoor {
             }
             Map<String, String> text = new LinkedHashMap<>();
             body.path("text").properties().forEach(e -> text.put(e.getKey(), e.getValue().asString("")));
-            String channel = str(body, "channel");
+            String channel = call.text("channel");
             if (text.values().stream().allMatch(String::isBlank) || !("kitt".equals(channel) || "discord".equals(channel))) {
                 return Result.error(400, "give text {en, nl} and a channel: kitt or discord");
             }
@@ -1236,11 +1215,11 @@ public class KittDoor {
                 offers.add(m);
             });
             return new Result(200, new LinkedHashMap<>(announcer.deliverOwn(text, body.path("spoken").asBoolean(false), channel,
-                    offers, str(body, "entry"), body.path("test").asBoolean(false))));
+                    offers, call.text("entry"), body.path("test").asBoolean(false))));
         }
         if (path.equals("/api/greeting") && get) {
             Result r = need("read");
-            return r != null ? r : new Result(200, announcer.greeting(query.get("language")));
+            return r != null ? r : new Result(200, announcer.greeting(call.query().get("language")));
         }
         if (path.equals("/api/announcements/settings") && post) {
             Result r = need("write");
@@ -1248,20 +1227,20 @@ public class KittDoor {
                 return r;
             }
             var s = announcer.settings();
-            if (body.has("quiet") && !s.setQuiet(str(body, "quiet"))) {
+            if (body.has("quiet") && !s.setQuiet(call.text("quiet"))) {
                 return Result.error(400, "quiet is 1h, tomorrow or off");
             }
-            if ((body.has("quiet_start") || body.has("quiet_end")) && !s.setQuietHours(str(body, "quiet_start"), str(body, "quiet_end"))) {
+            if ((body.has("quiet_start") || body.has("quiet_end")) && !s.setQuietHours(call.text("quiet_start"), call.text("quiet_end"))) {
                 return Result.error(400, "quiet_start and quiet_end are both needed, as HH:mm");
             }
-            if (body.has("briefing_time") && !s.setBriefingTime(str(body, "briefing_time"))) {
+            if (body.has("briefing_time") && !s.setBriefingTime(call.text("briefing_time"))) {
                 return Result.error(400, "briefing_time is HH:mm");
             }
-            if (body.has("language") && !s.setLanguage(str(body, "language"))) {
+            if (body.has("language") && !s.setLanguage(call.text("language"))) {
                 return Result.error(400, "language is auto, en or nl");
             }
             if (body.has("heard")) {
-                s.setHeard(str(body, "heard"));
+                s.setHeard(call.text("heard"));
             }
             return new Result(200, new LinkedHashMap<>(s.state()));
         }
@@ -1270,11 +1249,11 @@ public class KittDoor {
             if (r != null) {
                 return r;
             }
-            String offer = str(body, "offer");
+            String offer = call.text("offer");
             if (offer != null && offer.startsWith("open_it:") && (r = need("approve")) != null) {
                 return r;
             }
-            var out = announcer.offer(str(body, "announcement"), offer, str(body, "confirm"), str(body, "answer"),
+            var out = announcer.offer(call.text("announcement"), offer, call.text("confirm"), call.text("answer"),
                     new dev.homelab.inbox.announce.Announcer.OfferPorts() {
                         @Override
                         public dev.homelab.inbox.announce.Announcer.Outcome retry(long task) {
@@ -1299,7 +1278,14 @@ public class KittDoor {
      * false}), an action is refused then, and an action on an unticked item is refused and logged as from kitt. The
      * ticks are the home service's own stored choice, the one the homelab page uses.
      */
-    private Result homeRoute(String path, boolean get, boolean post, JsonNode body) {
+    private Result homeRoute(Call call) {
+        if (home == null) {
+            return null;
+        }
+        String path = call.path();
+        JsonNode body = call.body();
+        boolean get = call.get();
+        boolean post = !get;
         if (path.equals("/api/home/state") && get) {
             return homeResult(home.state(CLIENT));
         }
@@ -1307,11 +1293,11 @@ public class KittDoor {
             return homeResult(home.items(CLIENT));
         }
         if (path.equals("/api/home/pick") && post) {
-            return homeResult(home.pick(CLIENT, str(body, "item"), body.path("shown").asBoolean(false),
+            return homeResult(home.pick(CLIENT, call.text("item"), body.path("shown").asBoolean(false),
                     body.path("card").asBoolean(false)));
         }
         if (path.equals("/api/home/action") && post) {
-            return homeResult(home.act(CLIENT, str(body, "item"), str(body, "action"), body));
+            return homeResult(home.act(CLIENT, call.text("item"), call.text("action"), body));
         }
         return null;
     }

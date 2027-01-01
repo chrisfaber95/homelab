@@ -29,13 +29,14 @@ import uuid
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "python")]
 import claude_limit  # noqa: E402
 import jobs  # noqa: E402
 import log_db  # noqa: E402
-import netutil  # noqa: E402
 import request_log  # noqa: E402
 import usage_view  # noqa: E402
+from homelab_shared.tailnet import TailnetServer, client_allowed  # noqa: E402
 from tiers import NAME_RE, OTHER, config_path, load_tiers  # noqa: E402
 
 MAX_BODY = 1_000_000
@@ -297,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(status, {"error": error}, request_id=request_id)
 
     def allowed(self):
-        if netutil.client_allowed(self.client_address[0]):
+        if client_allowed(self.client_address[0]):
             return True
         self.send_error_json(403, "Alleen vanaf het tailnet.", "forbidden")
         return False
@@ -370,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     port = int(os.environ.get("ROUTER_PORT") or jobs.CONF["router_port"])
     load_tiers()  # refuse to start on a broken table
-    server = netutil.Server(("::", port), Handler)
+    server = TailnetServer(("::", port), Handler)
     sys.stderr.write(f"llm-router op poort {port}, tabel {config_path()}\n")
     server.serve_forever()
 

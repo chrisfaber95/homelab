@@ -37,6 +37,14 @@ class Install(unittest.TestCase):
                               capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_installed_llm_services_find_the_code(self):
+        self.assertEqual(self.install().returncode, 0)
+        for folder in ("llm", "config"):
+            shutil.copytree(REPO / folder, self.dest / folder)
+        done = subprocess.run(["python3", "-c", "import sys; sys.path[0] = sys.argv[1]; import helper, router", self.dest / "llm"],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_everyone_can_read_it_and_one_version_stays(self):
         self.install()
         self.assertEqual(self.install().returncode, 0)

@@ -112,7 +112,7 @@ script in `scripts/` names its account and inputs in a header line:
 | Script | Runs as | Inputs (besides the script) |
 | --- | --- | --- |
 | `13-health-check.sh` | root | `bin/homelab-health`, `config/health.conf` |
-| `17-llm.sh` | root | `bin/llm`, `bin/llm-route`, `llm/`, `config/llm.conf`, `config/router.json`, `scripts/lib/llm-db.sh`, `scripts/lib/postgres.sh`, `scripts/lib/old-files.sh` |
+| `17-llm.sh` | root | `bin/llm`, `bin/llm-route`, `llm/`, `python/homelab_shared/settings.py`, `python/homelab_shared/tailnet.py`, `config/llm.conf`, `config/router.json`, `scripts/lib/shared-python.sh`, `scripts/lib/llm-db.sh`, `scripts/lib/postgres.sh`, `scripts/lib/old-files.sh` |
 | `18-projects.sh` | root | `bin/homelab-deploy`, `python/`, `config/deploy.conf`, `deploy/` (new or changed units) |
 | `18-claude.sh` | claude | `claude/`, `config/claude.conf` |
 | `20-monitor.sh` | root | the `bin/` and `config/` files it installs |
@@ -142,7 +142,7 @@ after the new programs start; otherwise the script stops and the installed versi
 | --- | --- |
 | `settings.py`, `json_file.py`, `clock.py` | `config/*.conf`, state files, times |
 | `ntfy.py` | messages to the phone |
-| `tailnet.py` | an HTTP server that only answers loopback and the tailnet |
+| `tailnet.py` | is an address on the tailnet, and an HTTP server that only answers loopback and the tailnet |
 | `github.py`, `ci_gate.py`, `ci_rules.py` | GitHub, and whether a commit passed its CI |
 
 **The parts of `homelab-admin`.** `bin/homelab-admin` only starts `python/homelab_admin/cli.py`; `service.py` puts the

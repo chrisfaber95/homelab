@@ -191,7 +191,7 @@ exit 2, no prompt or token in the command line, fixtures, `test_runner_contract`
 
 | Python file | Cases | Java |
 |---|---|---|
-| `test_inbox_conversation` | 18 | `ConversationStoreTest` (8), `ConversationImporterTest`, `ChatDoorTest`, `test_inbox_m4_parity` (Python against Java). Python by design: `python_holds_no_copy_of_the_store`, `without_the_backend...fails_closed`, `the_door_answers_503...` (the loopback client) and the `Speed` check |
+| `test_inbox_conversation` | 18 | `ConversationStoreTest` (8), `ChatDoorTest`, `test_inbox_m4_parity` (Python against Java). Python by design: `python_holds_no_copy_of_the_store`, `without_the_backend...fails_closed`, `the_door_answers_503...` (the loopback client) and the `Speed` check |
 | `test_inbox_session`, `test_inbox_ssh_api` | 15 + 7 | `frontdoor/` (`FrontDoorTest`, `CsrfTest`, `TailnetAccessTest`, `FrontDoorOffTest`), K8 table in `docs/inbox-backend.md` |
 | `test_inbox_memory_api`, `test_inbox_memory_writes`, `test_inbox_skills_api`, `test_inbox_m5_parity` | 5 + 6 + 2 + 7 | `MemoryReaderTest`, `MemoryWriterTest` |
 | `test_inbox_jobs_writes`, `test_inbox_m6_parity` | 8 + 7 | `JobsWriterTest` |

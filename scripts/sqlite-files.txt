@@ -8,12 +8,3 @@ changes/0011-inbox-java-cutover/apply.sh
 # The check itself names what it looks for.
 scripts/check-sqlite.py
 tests/test_check_sqlite.py
-# These go with the importers of the Java backend (HL-20).
-backend/pom.xml
-backend/src/main/java/dev/homelab/inbox/core/Task.java
-backend/src/main/java/dev/homelab/inbox/db/ConversationImporter.java
-backend/src/main/java/dev/homelab/inbox/db/SqliteImporter.java
-backend/src/test/java/dev/homelab/inbox/conversation/ConversationStoreTest.java
-backend/src/test/java/dev/homelab/inbox/db/ConversationImporterTest.java
-backend/src/test/java/dev/homelab/inbox/db/SqliteImporterTest.java
-backend/src/test/java/dev/homelab/inbox/read/LiveFromPostgresTest.java

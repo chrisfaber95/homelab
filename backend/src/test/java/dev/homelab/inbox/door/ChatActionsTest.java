@@ -238,7 +238,7 @@ class ChatActionsTest {
     @Test
     void anExpiredConfirmApprovesNothing() {
         String token = request("build");
-        f.clock.advance(Duration.ofSeconds(f.chat.ttl() + 1));
+        f.clock.advance(Duration.ofSeconds(f.door.confirmTtlSeconds() + 1));
         Result r = f.chat.approvalConfirm("discord", token);
         assertThat(r.status()).isEqualTo(410);
         assertThat(r.error()).contains("expired");

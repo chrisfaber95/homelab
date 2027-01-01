@@ -147,8 +147,7 @@ class VoiceTurnTest {
             }
             return answer;
         });
-        chat = new ChatActions(f.tasks, f.taskActions, f.store, f.clients, f.notes, f.notified, f.briefs, f.jobs,
-                () -> Set.of("homelab"), f.db, f.clock, f.door, intent);
+        chat = f.chatWith(Set.of("homelab"), intent);
         kitt = f.kittWith(chat, null);
         f.checks.put("disk", Map.of("status", "OK", "text", "40% used"));
         f.briefs.briefs.put("H-016", new Ports.Brief("H-016", "Chat", "draft"));

@@ -89,8 +89,8 @@ class DoorConfig {
     ChatActions chatActions(TaskStore tasks, TaskActions taskActions, ConversationStore conversation, Clients clients,
                             ConversationNotes notes, Notifier notifier, Briefs briefs, JobsPort jobs, Jobs repos,
                             ConversationDb db, Clock clock, DoorSettings door, HomeIntent homeIntent) {
-        return new ChatActions(tasks, taskActions, conversation, clients, notes, notifier, briefs, jobs,
-                repos::repoNames, (ConnectionSource) db::open, clock, door, homeIntent);
+        return new ChatActions(new ChatTalk(conversation, clients, notes, notifier),
+                new ChatBox(tasks, taskActions, briefs, jobs, repos::repoNames), db::open, clock, door, homeIntent);
     }
 
     /** Task and PR links to conversations, and the merge confirmations (H-041). */

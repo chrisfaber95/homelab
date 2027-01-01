@@ -72,7 +72,7 @@ class ApprovalRoutes implements DoorArea {
         if (mode == null) {
             return Result.error(400, "kitt approves with approve or approve_unattended; denying is not offered");
         }
-        if (!ChatActions.BRIEF_ID.matcher(item).matches()) {
+        if (!BriefApprovals.BRIEF_ID.matcher(item).matches()) {
             return Result.error(409, "only a brief is approved; answer a question from Claude in the thread");
         }
         Result refused = access.need("approve");

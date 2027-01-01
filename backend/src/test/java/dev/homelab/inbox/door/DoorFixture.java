@@ -21,6 +21,7 @@ import dev.homelab.inbox.door.Ports.Peers;
 import dev.homelab.inbox.door.Ports.RunInfo;
 import dev.homelab.inbox.door.Ports.Search;
 import dev.homelab.inbox.door.Ports.Verdict;
+import dev.homelab.inbox.home.HomeIntent;
 import dev.homelab.inbox.home.HomeService;
 import dev.homelab.inbox.read.Settings;
 import java.net.URI;
@@ -302,8 +303,7 @@ final class DoorFixture {
         briefs = new FakeBriefs(tasks);
         door = new DoorSettings(300, 10, "http://homelab:8105", "homelab-app-kitt", "http://127.0.0.1:8122", "", 8121,
                 tokens, ZoneId.of("UTC"));
-        chat = new ChatActions(tasks, taskActions, store, clients, notes, notified, briefs, jobs,
-                () -> Set.of("homelab", "visualshopping", "pixel-quest"), db, clock, door, null);
+        chat = chatWith(Set.of("homelab", "visualshopping", "pixel-quest"), null);
         kitt = kittWith(chat, null);
         chatDoor = new ChatDoor(chat, store, clients, door, JSON);
     }
@@ -311,6 +311,15 @@ final class DoorFixture {
     /** Kitt's door on this fixture's box, with its own chat actions or home service. */
     KittDoor kittWith(ChatActions chat, HomeService home) {
         return new CheckedKittDoor(new KittIdentity(owner, peers), new KittAccess(store, clients), talk(chat), box(), home, JSON);
+    }
+
+    /** Chat actions on this fixture's box, for these repos; {@code intent} reads the home commands. */
+    ChatActions chatWith(Set<String> repos, HomeIntent intent) {
+        return chatOn(new ChatBox(tasks, taskActions, briefs, jobs, () -> repos), intent);
+    }
+
+    ChatActions chatOn(ChatBox box, HomeIntent intent) {
+        return new ChatActions(new ChatTalk(store, clients, notes, notified), box, db, clock, door, intent);
     }
 
     DoorTalk talk(ChatActions chat) {

@@ -29,6 +29,11 @@ public record DoorSettings(int confirmTtlSeconds, int defaultTasksPerDay, String
         this(confirmTtlSeconds, defaultTasksPerDay, pageBase, kittAccount, kittUpstream, gateHost, gatePort, tokenDir, tz, "");
     }
 
+    /** The homelab page, or a task on it; null for the page itself. */
+    String pageUrl(Long taskId) {
+        return taskId == null ? pageBase : pageBase + "/task/" + taskId;
+    }
+
     public static DoorSettings from(Settings s) {
         String tokens = s.env("CHAT_TOKEN_DIR");
         return new DoorSettings(s.confInt("CONFIRM_TTL_SECONDS", 300), s.confInt("CLIENT_TASKS_PER_DAY", 10),

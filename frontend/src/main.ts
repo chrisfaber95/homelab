@@ -1,9 +1,12 @@
 import "./styles/app.scss";
 import { renderBrief, renderBriefs } from "./pages/briefs";
-import { renderDraft, renderJob, renderResearch, renderRun } from "./pages/job";
+import { renderDraft } from "./pages/draft";
+import { renderJob } from "./pages/job";
 import { renderJobs } from "./pages/jobs";
 import { renderMemory, renderMemoryEntry } from "./pages/memory";
 import { renderOverview } from "./pages/overview";
+import { renderResearch } from "./pages/research";
+import { renderRun } from "./pages/run";
 import { renderSearch } from "./pages/search";
 import { renderSkills } from "./pages/skills";
 import { renderSsh } from "./pages/ssh";

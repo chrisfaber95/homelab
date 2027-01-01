@@ -100,8 +100,9 @@ In short, how the frontend fits into the inbox (details in the sections below):
 
 ## Job pages (H-022 F7b)
 
-`/job/<name>`, `/draft/<id>`, `/run/<id>` and `/research` are TypeScript (`frontend/src/pages/job.ts`; the live log of a
-local run is `log.ts`). Data: `GET /api/job/<name>` (facts, file and history; `facts` is null for a broken file),
+`/job/<name>`, `/draft/<id>`, `/run/<id>` and `/research` are TypeScript (`job.ts`, `draft.ts`, `run.ts` and
+`research.ts` in `frontend/src/pages/`, with what they share in `job-parts.ts`; the live log of a local run is `log.ts`). They update
+in place from their push streams ("Push streams" below). Data: `GET /api/job/<name>` (facts, file and history; `facts` is null for a broken file),
 `GET /api/draft/<id>`, `GET /api/run/<id>` (with `log_key`, `cancellable`) and `GET /api/research` (`overview.job_detail`,
 `draft_detail`, `run_detail`, `research_data`). A page for an unknown name or id is a 404 page, with or without a build;
 without a build the others answer 503. The forms post to the same URLs as before (`/job/<name>/run|pause|resume|save|change|delete`,
@@ -190,12 +191,14 @@ its door (`docs/kitt.md`, "Acts on its own: the box side"). Tests: `OwnActionsTe
 Changing data is pushed to the page as server-sent events (`text/event-stream`), extending the pattern of the Home page
 (`GET /api/home/events`, `docs/home.md`). The backend does not look for changes on a timer: the code that writes a task, a
 job run, a draft, a job file, a brief status or a log line calls `ChangeBus.publish` right after the write
-(`backend/.../push/`), and `PushStreams` reacts to it. The only timer is the keep-alive below, which reads nothing. The
-frontend switches over to the streams in later tasks; `GET /api/live`, `/api/tasks`, `/api/jobs-page`, `/api/briefs` and
-`/api/log/<key>` stay as plain reads. Contract: `backend/openapi.yaml`.
+(`backend/.../push/`), and `PushStreams` reacts to it. The only timer is the keep-alive below, which reads nothing.
+`GET /api/live`, `/api/tasks`, `/api/jobs-page`, `/api/briefs`, `/api/log/<key>` and the reads of one job, draft or run stay as
+plain reads. Contract: `backend/openapi.yaml`.
 
 **One stream per tab.** A tab opens only the stream of the page it shows: the task page opens the log stream, the overview,
-tasks, jobs and briefs pages their own page stream. A hidden tab closes its stream and opens it again when it becomes visible
+tasks, jobs, briefs and research pages their own page stream, and a job, draft or run page the stream of that one item. The page
+of a local run opens the log stream once the run has started; the run's own stream waits meanwhile and resumes, with the current
+state, when the log is done. A hidden tab closes its stream and opens it again when it becomes visible
 (the first event is then the current state).
 
 | Endpoint | Events | Fed by |
@@ -205,6 +208,16 @@ tasks, jobs and briefs pages their own page stream. A hidden tab closes its stre
 | `GET /api/stream/tasks` | `state` (body of `/api/tasks`) | tasks changing |
 | `GET /api/stream/jobs` | `state` (body of `/api/jobs-page`) | job runs, drafts, job files and tasks changing |
 | `GET /api/stream/briefs` | `state` (body of `/api/briefs`) | a brief's status and tasks (builds) changing |
+| `GET /api/stream/research` | `state` (body of `/api/research`) | job runs and tasks changing |
+| `GET /api/stream/job/<name>` | `state` (body of `/api/job/<name>`), `gone` | job files, job runs and tasks changing |
+| `GET /api/stream/draft/<id>` | `state` (body of `/api/draft/<id>`), `gone` | drafts changing |
+| `GET /api/stream/run/<id>` | `state` (body of `/api/run/<id>`), `gone` | job runs and tasks changing |
+
+**One item (`ItemStreams`).** The job, draft and run streams exist only while somebody has that item open. An item that does not
+exist is a 404. When it is deleted the stream sends `gone` and closes, and the client does not reconnect. The page draws each
+state with `reconcile()` (`frontend/src/dom.ts`): only the parts whose data changed are drawn again, in place, so typed text, focus
+and scroll stay. A job file that changes while its text is being edited is not overwritten: the page says that it changed.
+Tests: `ItemStreamsTest`, `frontend/e2e/job-live.spec.ts`.
 
 **The Home card follows the overview stream.** The Home card on the overview has no stream of its own: it renders the `home`
 events of the overview's subscription on the shared client (`frontend/src/stream.ts`). The backend sends one at once on

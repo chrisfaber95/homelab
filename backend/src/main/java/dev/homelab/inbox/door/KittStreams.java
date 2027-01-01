@@ -252,6 +252,11 @@ public class KittStreams {
         each(ChatStream.class, s -> sender.execute(s::workChanged));
     }
 
+    /** An idea run started or ended (H-038): every open chat stream gets {@code update {idea}}. */
+    public void ideaChanged() {
+        each(ChatStream.class, s -> sender.execute(s::ideaChanged));
+    }
+
     /**
      * One progress event of a voice turn (H-033) to every open chat stream, as {@code event: voice}. It goes through
      * the same sender thread as the conversation entries, so kitt sees the transcript, the stages and the answer in the

@@ -59,12 +59,12 @@ public class Announcer {
     private volatile Briefings briefings;
     private volatile Predicate<String> resultPosted = id -> false;
 
-    public Announcer(BoxEvents events, AnnounceStore store, AnnounceSettings settings, VoiceSettings voice,
-                     ConversationStore conversation, Clock clock, String kittUrl, long windowSeconds) {
+    public Announcer(BoxEvents events, AnnounceStore store, SpeakSettings speak, ConversationStore conversation,
+                     Clock clock, String kittUrl, long windowSeconds) {
         this.events = events;
         this.store = store;
-        this.settings = settings;
-        this.voice = voice;
+        this.settings = speak.announce();
+        this.voice = speak.voice();
         this.clock = clock;
         this.visits = new Visits(events, store, settings, voice, conversation, clock, () -> briefings);
         this.presence = visits.presence();

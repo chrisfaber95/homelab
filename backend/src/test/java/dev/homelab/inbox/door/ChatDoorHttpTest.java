@@ -104,8 +104,8 @@ class ChatDoorHttpTest {
         @Bean
         @Primary
         DoorSettings tokenSettings() {
-            return new DoorSettings(300, 10, "http://homelab:8105", "homelab-app-kitt", "http://127.0.0.1:8122", "", 8121,
-                    TOKENS, ZoneId.of("UTC"));
+            return new DoorSettings(300, 10, "http://homelab:8105", "homelab-app-kitt", TOKENS, ZoneId.of("UTC"),
+                    new DoorSettings.Gate("http://127.0.0.1:8122", "", 8121, "", ""));
         }
     }
 

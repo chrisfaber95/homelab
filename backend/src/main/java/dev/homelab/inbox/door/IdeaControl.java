@@ -13,4 +13,7 @@ public interface IdeaControl {
 
     /** {@code {stopped: bool, say: text, idea: {...}}}: {@code stopped} is false when no run was running. A stopped run delivers no result. */
     Map<String, Object> stop();
+
+    /** Calls {@code listener} whenever {@link #state()} changed: a run started or ended, however it ended (any thread). */
+    void onChange(Runnable listener);
 }

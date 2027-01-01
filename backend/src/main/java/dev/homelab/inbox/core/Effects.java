@@ -259,7 +259,13 @@ public final class Effects {
     }
 
     /** The outcome of one Claude call without tools (planner, reviewer): ok, the text, or why not. */
-    public record ClaudeAnswer(boolean ok, String text, String detail) {}
+    public record ClaudeAnswer(boolean ok, String text, String detail) {
+        /** Why it failed, for the page: the last 300 characters of the text, or of the detail without a text. */
+        String failure() {
+            String why = text == null || text.isEmpty() ? String.valueOf(detail) : text;
+            return "Claude: " + (why.length() > 300 ? why.substring(why.length() - 300) : why);
+        }
+    }
 
     /** The Claude calls of the briefs: the files in {@code share/} are written by the implementation, not by the core. */
     public interface BriefClaude {

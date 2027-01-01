@@ -32,6 +32,9 @@ public class Briefs {
         }
     }
 
+    /** The effects the briefs use. */
+    public record Outside(ProductRepo product, BriefGitHub github, Repos repos, NewRepos newRepos) {}
+
     /** {@code config.ACCEPTABLE}: statuses of a task that ended badly (the user may accept them). */
     static final Set<String> ACCEPTABLE = Set.of("failed", "cancelled", "capped", "refused", "closed");
     private static final Duration CACHE_AGE = Duration.ofSeconds(60);
@@ -49,13 +52,12 @@ public class Briefs {
     private Instant loadedAt;
     private List<Brief> cached = List.of();
 
-    public Briefs(TaskStore store, ProductRepo product, BriefGitHub github, Repos repos, NewRepos newRepos,
-                  TaskLog taskLog, Settings settings, Clock clock) {
+    public Briefs(TaskStore store, Outside outside, TaskLog taskLog, Settings settings, Clock clock) {
         this.store = store;
-        this.product = product;
-        this.github = github;
-        this.repos = repos;
-        this.newRepos = newRepos;
+        this.product = outside.product();
+        this.github = outside.github();
+        this.repos = outside.repos();
+        this.newRepos = outside.newRepos();
         this.taskLog = taskLog;
         this.settings = settings;
         this.clock = clock;

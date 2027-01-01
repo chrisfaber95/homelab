@@ -1,11 +1,15 @@
 package dev.homelab.inbox.door;
 
 import dev.homelab.inbox.conversation.ConversationStore;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 
-/** {@code /api/chat/stream}: the conversation's entries, the working session's state (H-041) and the steps of a voice turn. */
+/**
+ * {@code /api/chat/stream}: the conversation's entries, the working session's state (H-041), the idea run's state
+ * (H-038) and the steps of a voice turn.
+ */
 final class ChatStream extends KittStream {
 
     private final KittDoor door;
@@ -13,8 +17,8 @@ final class ChatStream extends KittStream {
     /** The kitt tab that opened it ({@code ?tab=}, H-037): typed answers are spoken in that tab only. */
     private final String tab;
     private long next;
-    /** The run state last sent as {@code working}, as JSON: an update goes out only when it changed. */
-    private String working;
+    /** The states last sent ({@code working}, {@code idea}), as JSON: an update goes out only when one changed. */
+    private final Map<String, String> sent = new HashMap<>();
 
     ChatStream(Wire wire, KittDoor door, ConversationStore conversation, String tab) {
         super("chat", wire);
@@ -35,14 +39,21 @@ final class ChatStream extends KittStream {
 
     private void snapshot() {
         Result r = door.readConversation(next);
-        Map<String, Object> w = door.working();
-        if (w != null && r.status() == 200) {
-            r.body().put("working", w);  // a reconnect gets it again here
-            working = text(w);
+        if (r.status() == 200) {  // a reconnect gets the states again here
+            addState(r.body(), "working", door.working());
+            addState(r.body(), "idea", door.idea());
         }
         event("snapshot", null, r.body());
         if (r.get("cursor") instanceof Number n) {
             next = n.longValue();
+        }
+    }
+
+    /** {@code state} is null when that part is not wired: then there is no field. */
+    private void addState(Map<String, Object> snapshot, String field, Map<String, Object> state) {
+        if (state != null) {
+            snapshot.put(field, state);
+            sent.put(field, text(state));
         }
     }
 
@@ -58,7 +69,8 @@ final class ChatStream extends KittStream {
         guarded(() -> {
             if (sendEntries()) {
                 // an entry often comes with a new state ("Paused ...", the answer): check it, in order
-                workChanged();
+                sendState("working", door.working());
+                sendState("idea", door.idea());
             }
         });
     }
@@ -81,19 +93,25 @@ final class ChatStream extends KittStream {
     }
 
     void workChanged() {
-        if (!mayRead()) {
+        if (mayRead()) {
+            guarded(() -> sendState("working", door.working()));
+        }
+    }
+
+    void ideaChanged() {
+        if (mayRead()) {
+            guarded(() -> sendState("idea", door.idea()));
+        }
+    }
+
+    private void sendState(String field, Map<String, Object> state) {
+        if (state == null) {
             return;
         }
-        guarded(() -> {
-            Map<String, Object> w = door.working();
-            if (w == null) {
-                return;
-            }
-            String now = text(w);
-            if (!now.equals(working) && event("update", null, Map.of("working", w))) {
-                working = now;
-            }
-        });
+        String now = text(state);
+        if (!now.equals(sent.get(field)) && event("update", null, Map.of(field, state))) {
+            sent.put(field, now);
+        }
     }
 
     /** One step of a voice turn (H-033); a stream without its snapshot misses it and reads the outcome in the conversation. */

@@ -48,7 +48,7 @@ public class AnnounceConfig {
                         ConversationStore conversation, Clock clock, ChangeBus bus, KittDoor door, KittStreams streams,
                         Settings conf, @Value("${announce.window-seconds:120}") long windowSeconds,
                         @Value("${announce.tick-seconds:5}") long tickSeconds) {
-        Announcer a = new Announcer(events, store, settings, voice, conversation, clock,
+        Announcer a = new Announcer(events, store, new SpeakSettings(settings, voice), conversation, clock,
                 conf.conf("KITT_PUBLIC_URL", "https://homelab.tail4eb878.ts.net:8121"), windowSeconds);
         bus.listen(a::onChange);
         streams.attachAnnouncer(a);
@@ -78,14 +78,14 @@ public class AnnounceConfig {
     MorningBriefing morningBriefing(Announcer announcer, AnnounceSettings settings, AnnounceStore store, BoxEvents events,
                                     RouteClaude claude, Briefs briefs, Forge forge, Clock clock,
                                     @Value("${announce.tick-seconds:5}") long tickSeconds) {
-        MorningBriefing b = new MorningBriefing(announcer, settings, store, events, claude, () -> briefs.load().stream()
+        MorningBriefing b = new MorningBriefing(announcer, settings, store, new BriefingSources(events, () -> briefs.load().stream()
                 .filter(x -> "draft".equals(x.status())).map(x -> x.id() + " " + x.title()).toList(), () -> {
                     var s = forge.status();
                     return s.map(m -> new MorningBriefing.ForgeStatus(true, Boolean.TRUE.equals(m.get("running")),
                             Boolean.TRUE.equals(m.get("paused")), m.get("step") == null ? null : String.valueOf(m.get("step")),
                             m.get("project") == null ? null : String.valueOf(m.get("project"))))
                             .orElse(new MorningBriefing.ForgeStatus(false, false, false, null, null));
-                }, clock);
+                }), claude, clock);
         announcer.briefings(b);
         timer.scheduleWithFixedDelay(() -> {
             try {

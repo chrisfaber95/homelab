@@ -3,7 +3,6 @@ package dev.homelab.inbox.announce;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.events.BoxEvent;
-import dev.homelab.inbox.events.BoxEvents;
 import dev.homelab.inbox.events.EventKind;
 import dev.homelab.inbox.read.Cron;
 import java.time.Clock;
@@ -16,7 +15,6 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,21 +47,17 @@ public class MorningBriefing implements Briefings {
     private final Announcer announcer;
     private final AnnounceSettings settings;
     private final AnnounceStore store;
-    private final BoxEvents events;
+    private final BriefingSources sources;
     private final RouteClaude claude;
-    private final Supplier<List<String>> waiting;
-    private final Supplier<ForgeStatus> forge;
     private final Clock clock;
 
-    public MorningBriefing(Announcer announcer, AnnounceSettings settings, AnnounceStore store, BoxEvents events,
-                           RouteClaude claude, Supplier<List<String>> waiting, Supplier<ForgeStatus> forge, Clock clock) {
+    public MorningBriefing(Announcer announcer, AnnounceSettings settings, AnnounceStore store, BriefingSources sources,
+                           RouteClaude claude, Clock clock) {
         this.announcer = announcer;
         this.settings = settings;
         this.store = store;
-        this.events = events;
+        this.sources = sources;
         this.claude = claude;
-        this.waiting = waiting;
-        this.forge = forge;
         this.clock = clock;
     }
 
@@ -129,25 +123,25 @@ public class MorningBriefing implements Briefings {
     Facts facts(String lang) {
         Instant from = Instant.now(clock).minus(Duration.ofHours(OVERNIGHT_HOURS));
         List<BoxEvent> overnight = new ArrayList<>();
-        for (BoxEvent e : events.recent(300)) {
+        for (BoxEvent e : sources.events().recent(300)) {
             if (!e.test() && Instant.from(OffsetDateTime.parse(e.at())).isAfter(from)) {
                 overnight.add(e);
             }
         }
         List<String> w;
         try {
-            w = waiting.get();
+            w = sources.waiting().get();
         } catch (RuntimeException e) {
             LOG.warn("briefing: could not read the briefs waiting: {}", e.toString());
             w = List.of();
         }
         ForgeStatus fs;
         try {
-            fs = forge.get();
+            fs = sources.forge().get();
         } catch (RuntimeException e) {
             fs = new ForgeStatus(false, false, false, null, null);
         }
-        return new Facts(overnight, w, events.state("health").orElse(null), fs);
+        return new Facts(overnight, w, sources.events().state("health").orElse(null), fs);
     }
 
     // ---- Claude: at most once a day ----

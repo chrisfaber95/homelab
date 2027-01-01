@@ -72,8 +72,9 @@ class MealConfig {
         chat.attachPlan(planChat);
         kitt.attachPlan(flow);
         evening = new EveningJob(flow, stock, history, new KvPersist((ConnectionSource) db::open, EveningJob.KEY),
-                () -> conf.conf("MEAL_EVENING_TIME", EveningJob.DEFAULT_TIME), conf.tz(), clock,
-                (text, ref) -> conversation.append("box", "meal", "notification", text, null, ref), announcer::speakPlanReady);
+                new EveningTime(() -> conf.conf("MEAL_EVENING_TIME", EveningJob.DEFAULT_TIME), conf.tz(), clock),
+                new EveningQuestion((text, ref) -> conversation.append("box", "meal", "notification", text, null, ref),
+                        announcer::speakPlanReady));
         flow.attachEvening(evening);
         planChat.withEvening(evening);
         return flow;

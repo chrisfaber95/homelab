@@ -49,7 +49,7 @@ class SessionsConfig {
         List<String> script = cmd == null || cmd.isBlank()
                 ? List.of("sudo", "-n", "-u", "claude", Path.of(runner).resolveSibling("bin").resolve("homelab-kitt-session").toString())
                 : List.of(cmd.strip().split("\\s+"));
-        SessionControl.ContinueRun continuer = (session, prompt, act, conversationId) -> coreExecutor.execute(() -> {
+        KittRuns.ContinueRun continuer = (session, prompt, act, conversationId) -> coreExecutor.execute(() -> {
             RouteClaude c = claude.getIfAvailable();
             String said;
             try {
@@ -64,13 +64,16 @@ class SessionsConfig {
             }
             notes.note("box", "kitt", "notification", said, null, null);
         });
-        SessionControl control = new SessionControl(sessions, runs, commands, script, SessionControl::procOwner,
-                conf.conf("KITT_ASSIST_USER", "claude"), () -> conversation.switchOn(ConversationStore.KITT_ASSIST_ACTS),
-                text -> notes.note("box", "sessions", "notification", text, null, "session-stop"), continuer,
-                () -> {
+        SessionControl control = new SessionControl(sessions,
+                new KittRuns(runs, continuer, () -> {
                     dev.homelab.inbox.voice.IdeaRuns i = ideas.getIfAvailable();
                     return i == null ? Map.of() : i.control().stop();
-                }, conf.runnerHome().resolve("session-control-audit.jsonl"), clock);
+                }),
+                new SessionScript(commands, script),
+                new SessionUser(conf.conf("KITT_ASSIST_USER", "claude"), SessionUser::procOwner),
+                () -> conversation.switchOn(ConversationStore.KITT_ASSIST_ACTS),
+                text -> notes.note("box", "sessions", "notification", text, null, "session-stop"),
+                new SessionAudit(conf.runnerHome().resolve("session-control-audit.jsonl"), clock));
         kitt.attachControl(control);
         chat.attachControl(control);
         return control;

@@ -48,7 +48,7 @@ class ShadowDoorTest {
             // even asked to, the shadow gate does not take the tailnet address of the Python gate
             assertThat(gate.listen("100.85.70.34", 8121)).isEmpty();
             assertThat(gate.isListening()).isFalse();
-            assertThat(ctx.getBean(DoorSettings.class).gatePort()).isEqualTo(8121);
+            assertThat(ctx.getBean(DoorSettings.class).gate().port()).isEqualTo(8121);
             assertThat(ctx.getBean(DoorSettings.class).kittAccount()).isEqualTo("homelab-app-kitt");
         }
     }

@@ -33,10 +33,12 @@ class TaskActionsTest {
         cancellations = new Cancellations();
     }
 
-    private TaskActions actions(boolean schedulerOn) {
-        CoreSettings s = CoreSettings.shadowDefaults().withSchedulerEnabled(schedulerOn);
-        return new TaskActions(store, s, cancellations, fakes, fakes, fakes, fakes, fakes, Runnable::run, clock,
-                "http://homelab:8105");
+    private TaskActions actions() {
+        return new TaskActions(store, fakes, fakes, fakes, CoreFixture.telling(fakes), cancellations, Runnable::run);
+    }
+
+    private CappedSweep sweep(boolean schedulerOn, ShadowEffects fx) {
+        return new CappedSweep(store, CoreSettings.shadowDefaults().withSchedulerEnabled(schedulerOn), fx, fx, clock);
     }
 
     private Task task(long id) {
@@ -49,7 +51,7 @@ class TaskActionsTest {
     @Test
     void anAnswerQueuesTheWaitingTaskAgainWithTheReplyAndNotesItInTheConversation() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "waiting", "question", "Which?");
-        assertThat(actions(false).answer(task(1), "the second one", "discord")).isTrue();
+        assertThat(actions().answer(task(1), "the second one", "discord")).isTrue();
         Task t = task(1);
         assertThat(t.status()).isEqualTo("queued");
         assertThat(t.str("pending_input")).contains("the second one").contains("MEMORY: preference");
@@ -64,8 +66,8 @@ class TaskActionsTest {
     void anAnswerToATaskThatIsNotWaitingOrAnsweredIsNotTaken() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "queued");
         CoreFixture.insert(db, 2, "homelab", "waiting");
-        assertThat(actions(false).answer(task(1), "x", null)).isFalse();
-        assertThat(actions(false).answer(task(2), "   ", null)).isFalse();
+        assertThat(actions().answer(task(1), "x", null)).isFalse();
+        assertThat(actions().answer(task(2), "   ", null)).isFalse();
         assertThat(task(1).status()).isEqualTo("queued");
         assertThat(fakes.calls()).isEmpty();
     }
@@ -75,8 +77,8 @@ class TaskActionsTest {
     void aReactionToAnAnswerQueuesItWithANewWorkingCopyButNotForAJob() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "answered", "answer", "the plan", "ended", "2026-10-31T19:00:00+00:00");
         CoreFixture.insert(db, 2, "homelab", "answered", "answer", "report", "job", "daily");
-        assertThat(actions(false).answer(task(2), "more", null)).isFalse();
-        assertThat(actions(false).answer(task(1), "more", null)).isTrue();
+        assertThat(actions().answer(task(2), "more", null)).isFalse();
+        assertThat(actions().answer(task(1), "more", null)).isTrue();
         Task t = task(1);
         assertThat(t.status()).isEqualTo("queued");
         assertThat(t.str("question")).isEqualTo("the plan");
@@ -99,7 +101,7 @@ class TaskActionsTest {
         followupsFixture();
         store.update(74, TaskStore.fields("rounds", 1, "summary", "mag niet: F-019"));
         fakes.workingCopy = false;
-        actions(false).retry(task(74), "  it is fine: Chris said so  ");
+        actions().retry(task(74), "  it is fine: Chris said so  ");
         Task t = task(74);
         assertThat(t.status()).isEqualTo("queued");
         assertThat(t.num("reprepare")).isEqualTo(1);
@@ -113,7 +115,7 @@ class TaskActionsTest {
     @Test
     void continueOfACappedTaskKeepsItsWorkingCopy() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "capped", "rounds", "1", "note", "stopped at 80 turns");
-        actions(false).retry(task(1), "");
+        actions().retry(task(1), "");
         Task t = task(1);
         assertThat(List.of(t.status(), String.valueOf(t.num("reprepare")))).containsExactly("queued", "0");
         assertThat(t.str("pending_input")).contains("asked to continue it. Your working copy is as you left it")
@@ -127,7 +129,7 @@ class TaskActionsTest {
         CoreFixture.insert(db, 1, "homelab", "failed", "rounds", "2");
         fakes.workingCopy = false;
         fakes.pushed = true;
-        actions(false).retry(task(1), "");
+        actions().retry(task(1), "");
         assertThat(task(1).str("pending_input")).contains("rebuilt from your commits on inbox/1");
         assertThat(task(1).num("reprepare")).isEqualTo(1);
     }
@@ -137,7 +139,7 @@ class TaskActionsTest {
     void retryClearsTheAcceptedMarkTheRestartsAndTheNote() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "failed", "rounds", "1", "accepted", "1", "restarts", "2", "note", "boom",
                 "ended", "2026-10-31T19:00:00+00:00");
-        actions(false).retry(task(1), "");
+        actions().retry(task(1), "");
         Task t = task(1);
         assertThat(t.num("accepted")).isZero();
         assertThat(t.num("restarts")).isZero();
@@ -149,7 +151,7 @@ class TaskActionsTest {
     @Test
     void theNoteOfATaskThatNeverRanGoesInItsText() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "failed");
-        actions(false).retry(task(1), "try again");
+        actions().retry(task(1), "try again");
         assertThat(task(1).str("text")).endsWith("try again").startsWith("text 1");
         assertThat(task(1).status()).isEqualTo("queued");
     }
@@ -159,7 +161,7 @@ class TaskActionsTest {
     @Test
     void cancellingARunningTaskAsksItsRoundToStop() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "running");
-        actions(false).cancel(task(1));
+        actions().cancel(task(1));
         assertThat(cancellations.requested(1)).isTrue();
         assertThat(task(1).status()).isEqualTo("running");
         assertThat(fakes.calls()).containsExactly("stop 1");
@@ -170,7 +172,7 @@ class TaskActionsTest {
         CoreFixture.insert(db, 1, "homelab", "waiting");
         CoreFixture.insert(db, 2, "homelab", "waiting", "pr_number", "5");
         CoreFixture.insert(db, 3, "homelab", "queued");
-        TaskActions a = actions(false);
+        TaskActions a = actions();
         a.cancel(task(1));
         a.cancel(task(2));
         a.cancel(task(3));
@@ -188,7 +190,7 @@ class TaskActionsTest {
         CoreFixture.insert(db, 74, "homelab", "capped", "ended", old);
         CoreFixture.insert(db, 75, "homelab", "capped", "ended", recent);
         CoreFixture.insert(db, 76, "homelab", "failed", "ended", old);
-        TaskActions a = actions(true);
+        CappedSweep a = sweep(true, fakes);
         a.sweepCapped();
         a.sweepCapped();
         assertThat(fakes.calls()).containsExactly("has 74", "cleanup 74", "log t74 info working copy removed: not continued since it stopped at the limit");
@@ -200,14 +202,14 @@ class TaskActionsTest {
         CoreFixture.insert(db, 1, "homelab", "capped", "ended", old, "pr_number", "3");
         CoreFixture.insert(db, 2, "homelab", "capped", "ended", old);
         fakes.workingCopy = false;
-        actions(true).sweepCapped();
+        sweep(true, fakes).sweepCapped();
         assertThat(fakes.calls()).containsExactly("has 2");
     }
 
     @Test
     void theSweepKeepsTheCopyForAWeek() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "capped", "ended", "2026-11-11T10:00:01+00:00"); // 6 days 23:59:59 ago
-        actions(true).sweepCapped();
+        sweep(true, fakes).sweepCapped();
         clock.advance(Duration.ofSeconds(1));
         assertThat(fakes.calls()).isEmpty();
     }
@@ -215,7 +217,7 @@ class TaskActionsTest {
     @Test
     void theSweepDoesNothingWithTheSchedulerOff() throws Exception {
         CoreFixture.insert(db, 1, "homelab", "capped", "ended", "2026-01-01T10:00:00+00:00");
-        actions(false).sweepCapped();
+        sweep(false, fakes).sweepCapped();
         assertThat(fakes.calls()).isEmpty();
     }
 
@@ -230,8 +232,7 @@ class TaskActionsTest {
                 store.update(taskId, TaskStore.fields("status", "queued"));
             }
         };
-        new TaskActions(store, CoreSettings.shadowDefaults().withSchedulerEnabled(true), cancellations, racing, racing,
-                racing, racing, racing, Runnable::run, clock, "http://h").sweepCapped();
+        sweep(true, racing).sweepCapped();
         assertThat(task(1).num("reprepare")).isEqualTo(1);
     }
 }

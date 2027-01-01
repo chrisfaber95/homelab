@@ -12,22 +12,11 @@ import java.time.ZoneId;
  * sends kitt's adapter, so the adapter can tell the gate from another local account), {@code CHAT_TOKEN_DIR} (the folder
  * with {@code chat-<client>-token}).
  */
-public record DoorSettings(int confirmTtlSeconds, int defaultTasksPerDay, String pageBase, String kittAccount,
-                           String kittUpstream, String gateHost, int gatePort, Path tokenDir, ZoneId tz, String gateTlsDir,
-                           String gateSecretFile) {
+public record DoorSettings(int confirmTtlSeconds, int defaultTasksPerDay, String pageBase, String kittAccount, Path tokenDir,
+                           ZoneId tz, Gate gate) {
 
-    /** Without a gate secret file. */
-    public DoorSettings(int confirmTtlSeconds, int defaultTasksPerDay, String pageBase, String kittAccount,
-                        String kittUpstream, String gateHost, int gatePort, Path tokenDir, ZoneId tz, String gateTlsDir) {
-        this(confirmTtlSeconds, defaultTasksPerDay, pageBase, kittAccount, kittUpstream, gateHost, gatePort, tokenDir, tz,
-                gateTlsDir, "");
-    }
-
-    /** Without a certificate directory: a plain HTTP gate (tests). */
-    public DoorSettings(int confirmTtlSeconds, int defaultTasksPerDay, String pageBase, String kittAccount,
-                        String kittUpstream, String gateHost, int gatePort, Path tokenDir, ZoneId tz) {
-        this(confirmTtlSeconds, defaultTasksPerDay, pageBase, kittAccount, kittUpstream, gateHost, gatePort, tokenDir, tz, "");
-    }
+    /** Kitt's gate: where it listens and what it forwards to. Without {@code tlsDir} it is a plain HTTP gate (tests). */
+    public record Gate(String upstream, String host, int port, String tlsDir, String secretFile) {}
 
     /** The homelab page, or a task on it; null for the page itself. */
     String pageUrl(Long taskId) {
@@ -38,9 +27,10 @@ public record DoorSettings(int confirmTtlSeconds, int defaultTasksPerDay, String
         String tokens = s.env("CHAT_TOKEN_DIR");
         return new DoorSettings(s.confInt("CONFIRM_TTL_SECONDS", 300), s.confInt("CLIENT_TASKS_PER_DAY", 10),
                 "http://" + s.conf("TAILNET_NAME", "homelab") + ":" + s.conf("INBOX_PORT", "8105"),
-                s.conf("KITT_ACCOUNT", "homelab-app-kitt"), s.conf("KITT_UPSTREAM", "http://127.0.0.1:8122"),
-                s.conf("KITT_GATE_HOST", ""), s.confInt("KITT_GATE_PORT", 8121),
+                s.conf("KITT_ACCOUNT", "homelab-app-kitt"),
                 Path.of(tokens == null || tokens.isEmpty() ? "/etc/homelab" : tokens), s.tz(),
-                s.conf("KITT_GATE_TLS_DIR", ""), s.conf("KITT_GATE_SECRET_FILE", ""));
+                new Gate(s.conf("KITT_UPSTREAM", "http://127.0.0.1:8122"), s.conf("KITT_GATE_HOST", ""),
+                        s.confInt("KITT_GATE_PORT", 8121), s.conf("KITT_GATE_TLS_DIR", ""),
+                        s.conf("KITT_GATE_SECRET_FILE", "")));
     }
 }

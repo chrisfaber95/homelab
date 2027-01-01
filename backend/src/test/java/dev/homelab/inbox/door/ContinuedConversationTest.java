@@ -6,6 +6,7 @@ import dev.homelab.inbox.conversation.ConversationSessions;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.voice.ClaudeVoiceAnswerer;
+import dev.homelab.inbox.voice.ConversationMemory;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -80,7 +81,8 @@ class ContinuedConversationTest {
                 return new RouteAnswer("Looked it up.", false, "");
             }
         };
-        answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true, sessions);
+        answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true,
+                new ConversationMemory(sessions, q -> ""));
         f.chat.attachAnswerer((q, lookingUp) -> answerer.answer(q, lookingUp, false));
     }
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.homelab.inbox.announce.AnnounceSettings;
 import dev.homelab.inbox.announce.AnnounceStore;
 import dev.homelab.inbox.announce.Announcer;
+import dev.homelab.inbox.announce.SpeakSettings;
 import dev.homelab.inbox.conversation.ConversationSessions;
 import dev.homelab.inbox.conversation.ConversationSummaries;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
@@ -13,6 +14,7 @@ import dev.homelab.inbox.door.KittStreams.Prepared;
 import dev.homelab.inbox.events.BoxEvents;
 import dev.homelab.inbox.push.ChangeBus;
 import dev.homelab.inbox.voice.ClaudeVoiceAnswerer;
+import dev.homelab.inbox.voice.ConversationMemory;
 import dev.homelab.inbox.voice.IdeaDelivery;
 import dev.homelab.inbox.voice.IdeaDelivery.End;
 import dev.homelab.inbox.voice.VoiceSettings;
@@ -73,7 +75,8 @@ class IdeaDeliveryTest {
         AnnounceStore store = new AnnounceStore(f.db);
         settings = new AnnounceSettings(f.store, store, f.clock, ZoneId.of("UTC"));
         voice = new VoiceSettings(f.store);
-        announcer = new Announcer(events, store, settings, voice, f.store, f.clock, "https://kitt.example", 120);
+        announcer = new Announcer(events, store, new SpeakSettings(settings, voice), f.store, f.clock,
+                "https://kitt.example", 120);
         streams = new KittStreams(bus, f.kitt, f.store, new KittStreamsTest.FakeFeed(), DoorFixture.JSON, 0);
         streams.attachAnnouncer(announcer);
         f.kitt.attachAnnouncer(announcer);
@@ -106,8 +109,8 @@ class IdeaDeliveryTest {
             }
         }, () -> claude, null, Runnable::run, inbox);
         sessions.addListener(summaries);
-        answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true, sessions,
-                summaries::promptBlock);
+        answerer = new ClaudeVoiceAnswerer(claude, () -> Map.of(), f.chat, f.search, () -> "en", () -> true,
+                new ConversationMemory(sessions, summaries::promptBlock));
         delivery = new IdeaDelivery(f.store, announcer, answerer::shorten, () -> "en");
     }
 

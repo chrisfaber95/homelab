@@ -1,8 +1,6 @@
 package dev.homelab.inbox.results;
 
 import dev.homelab.inbox.announce.AnnounceTexts;
-import dev.homelab.inbox.ci.CiState;
-import dev.homelab.inbox.ci.CommitChecks;
 import dev.homelab.inbox.conversation.ConversationStore;
 import dev.homelab.inbox.core.ConnectionSource;
 import dev.homelab.inbox.core.Effects.GitHubReads;
@@ -11,21 +9,11 @@ import dev.homelab.inbox.events.BoxEvent;
 import dev.homelab.inbox.events.BoxEvents;
 import dev.homelab.inbox.events.EventKind;
 import dev.homelab.inbox.push.ChangeBus;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -35,7 +23,6 @@ import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import tools.jackson.databind.JsonNode;
 
 /**
  * Posts the outcome of work kitt started back into the conversation it came from, without Chris asking (H-041,
@@ -58,38 +45,34 @@ import tools.jackson.databind.JsonNode;
 public class ResultFollowups {
 
     private static final Logger LOG = LoggerFactory.getLogger(ResultFollowups.class);
-    static final String CLAIM = "result:";
-    static final String CLOSED = "ci-closed:";
-    /** A linked PR is watched for CI this long after the link was made. */
-    static final Duration WATCH = Duration.ofDays(3);
+    private static final String CLAIM = "result:";
     private static final Set<EventKind> RESULTS = Set.of(EventKind.TASK_DONE, EventKind.TASK_FAILED, EventKind.PR_OPENED,
             EventKind.CI_GREEN, EventKind.CI_RED);
-    private static final String OWNER = "chrisfaber95";
 
-    private final ConnectionSource db;
+    /** The work kitt started: a task by its id, and the conversation it came from. */
+    public record KittWork(Function<Long, Optional<Task>> tasks, LongFunction<OptionalLong> conversationOfTask) {}
+
+    /** The repos to watch ({@code repos.conf}) and how GitHub is read; {@code reads} is null in shadow. */
+    public record GitHub(Path reposConf, GitHubReads reads) {}
+
     private final BoxEvents events;
     private final ConversationStore conversation;
-    private final Function<Long, Optional<Task>> tasks;
-    private final LongFunction<OptionalLong> conversationOfTask;
+    private final KittWork work;
     private final Supplier<String> language;
-    private final Path reposConf;
-    private final GitHubReads github;
-    private final CommitChecks checks;
+    private final WatchedRepos repos;
+    private final ResultClaims claims;
+    private final CiResults ci;
     private final Clock clock;
 
-    /** {@code github} may be null (shadow): then {@link #pass()} does nothing. */
-    public ResultFollowups(ConnectionSource db, BoxEvents events, ConversationStore conversation,
-                           Function<Long, Optional<Task>> tasks, LongFunction<OptionalLong> conversationOfTask,
-                           Supplier<String> language, Path reposConf, GitHubReads github, Clock clock) {
-        this.db = db;
+    public ResultFollowups(ConnectionSource db, BoxEvents events, ConversationStore conversation, KittWork work,
+                           Supplier<String> language, GitHub github, Clock clock) {
         this.events = events;
         this.conversation = conversation;
-        this.tasks = tasks;
-        this.conversationOfTask = conversationOfTask;
+        this.work = work;
         this.language = language;
-        this.reposConf = reposConf;
-        this.github = github;
-        this.checks = new CommitChecks(github);
+        this.repos = new WatchedRepos(github.reposConf());
+        this.claims = new ResultClaims(db);
+        this.ci = new CiResults(db, events, claims, repos, github.reads(), clock);
         this.clock = clock;
     }
 
@@ -121,20 +104,20 @@ public class ResultFollowups {
 
     /** Has this event been posted as a result? Used by the announcer so it writes no second entry. */
     public boolean posted(String eventId) {
-        return value(CLAIM + eventId).isPresent();
+        return claims.value(CLAIM + eventId).isPresent();
     }
 
     // ---- PR opened ----
 
     private void prOpened(long id) {
-        Optional<Task> task = tasks.apply(id);
+        Optional<Task> task = work.tasks().apply(id);
         if (task.isEmpty() || !task.get().has("pr_url") || task.get().numOrNull("pr_number") == null) {
             return;
         }
         Task t = task.get();
-        OptionalLong conv = conversationOfTask.apply(id);
-        String slug = slug(t.repo());
-        if (conv.isEmpty() || slug == null || !watched().contains(slug)) {
+        OptionalLong conv = work.conversationOfTask().apply(id);
+        String slug = WatchedRepos.slug(t.repo());
+        if (conv.isEmpty() || slug == null || !repos.slugs().contains(slug)) {
             return;
         }
         int number = t.numOrNull("pr_number");
@@ -155,7 +138,7 @@ public class ResultFollowups {
             return;
         }
         OptionalLong conv = conversationOf(e);
-        if (conv.isEmpty() || !claim(CLAIM + e.id(), conv.getAsLong() + "|" + events.now())) {
+        if (conv.isEmpty() || !claims.claim(CLAIM + e.id(), conv.getAsLong() + "|" + events.now())) {
             return;
         }
         String link = e.payload().get("url") instanceof String u && u.startsWith("https://") ? u
@@ -172,153 +155,19 @@ public class ResultFollowups {
             return OptionalLong.of(n.longValue());
         }
         if ((e.kind() == EventKind.TASK_DONE || e.kind() == EventKind.TASK_FAILED) && e.payload().get("task") instanceof Number t) {
-            return conversationOfTask.apply(t.longValue());
+            return work.conversationOfTask().apply(t.longValue());
         }
         return OptionalLong.empty();
     }
 
     // ---- CI ----
 
-    /** One pass over the linked PRs that are still open: a finished CI run becomes a {@code ci_green} or {@code ci_red} event. */
+    /** One pass over CI of the linked PRs that are still open, see {@link CiResults}; nothing in shadow. */
     public void pass() {
-        if (github == null) {
-            return;
-        }
-        Set<String> allowed = watched();
-        for (Candidate c : candidates()) {
-            if (!allowed.contains(c.slug) || value(CLOSED + c.slug + "#" + c.number).isPresent()) {
-                continue;
-            }
-            try {
-                ci(c);
-            } catch (RuntimeException ex) {
-                LOG.warn("results: CI of {}#{}: {}", c.slug, c.number, ex.toString());
-            }
-        }
-    }
-
-    private void ci(Candidate c) {
-        JsonNode pr = github.get("/repos/" + c.slug + "/pulls/" + c.number);
-        if (pr == null || pr.isMissingNode()) {
-            return;
-        }
-        if (!"open".equals(pr.path("state").asString(""))) {
-            claim(CLOSED + c.slug + "#" + c.number, events.now());  // merged or closed: nothing left to wait for
-            return;
-        }
-        String sha = pr.path("head").path("sha").asString("");
-        // Only a verdict is worth a line, however long it takes: no age, so never "timeout". A cancelled run is none.
-        CiState state = checks.of(c.slug, sha, Duration.ZERO).state();
-        if (state != CiState.GREEN && state != CiState.RED) {
-            return;
-        }
-        Map<String, Object> p = new LinkedHashMap<>();
-        p.put("repo", c.slug);
-        p.put("number", c.number);
-        p.put("title", pr.path("title").asString(""));
-        p.put("url", pr.path("html_url").asString(""));
-        p.put("sha", sha);
-        p.put("conversation", c.conversation);
-        if (c.task != null) {
-            p.put("task", c.task);
-        }
-        events.emit(events.event("ci:" + c.slug + "#" + c.number + ":" + sha,
-                state == CiState.GREEN ? EventKind.CI_GREEN : EventKind.CI_RED, false, p));
-    }
-
-    private record Candidate(String slug, int number, long conversation, Long task) {}
-
-    /** PRs kitt's session opened ({@code pr} links) and PRs of tasks kitt started, linked within {@link #WATCH}. */
-    private List<Candidate> candidates() {
-        String since = Instant.now(clock).minus(WATCH).toString();
-        List<Candidate> out = new ArrayList<>();
-        try (Connection c = db.open()) {
-            try (PreparedStatement st = c.prepareStatement(
-                    "SELECT ref, conversation FROM work_links WHERE kind='pr' AND created >= ? ORDER BY id")) {
-                st.setString(1, since);
-                try (ResultSet rs = st.executeQuery()) {
-                    while (rs.next()) {
-                        String ref = rs.getString(1);
-                        int hash = ref.lastIndexOf('#');
-                        if (hash > 0) {
-                            out.add(new Candidate(ref.substring(0, hash), Integer.parseInt(ref.substring(hash + 1)), rs.getLong(2), null));
-                        }
-                    }
-                }
-            }
-            try (PreparedStatement st = c.prepareStatement(
-                    "SELECT t.id, t.repo, t.pr_number, l.conversation FROM tasks t JOIN work_links l "
-                            + "ON l.kind='task' AND l.ref=CAST(t.id AS text) WHERE t.pr_number IS NOT NULL AND l.created >= ? "
-                            + "ORDER BY t.id")) {
-                st.setString(1, since);
-                try (ResultSet rs = st.executeQuery()) {
-                    while (rs.next()) {
-                        String slug = slug(rs.getString(2));
-                        if (slug != null) {
-                            out.add(new Candidate(slug, rs.getInt(3), rs.getLong(4), rs.getLong(1)));
-                        }
-                    }
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("cannot list the linked PRs: " + e.getMessage(), e);
-        }
-        return out;
-    }
-
-    // ---- repos.conf and the claims ----
-
-    /** Distinct {@code owner/repo} of {@code repos.conf}: results are posted for these repos only. */
-    Set<String> watched() {
-        Set<String> out = new LinkedHashSet<>();
-        try {
-            for (String line : Files.readAllLines(reposConf, StandardCharsets.UTF_8)) {
-                String t = line.strip();
-                if (t.isEmpty() || t.startsWith("#")) {
-                    continue;
-                }
-                String[] w = t.split("\\s+");
-                if (w.length >= 3 && w[1].contains("/")) {
-                    out.add(w[1]);
-                }
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException("cannot read " + reposConf + ": " + e.getMessage(), e);
-        }
-        return out;
-    }
-
-    private static String slug(String repo) {
-        if (repo == null || repo.isBlank()) {
-            return null;
-        }
-        return repo.contains("/") ? repo : OWNER + "/" + repo;
+        ci.pass();
     }
 
     private static String cut(String s, int n) {
         return s == null ? "" : s.length() > n ? s.substring(0, n) : s;
-    }
-
-    private Optional<String> value(String key) {
-        try (Connection c = db.open(); PreparedStatement st = c.prepareStatement("SELECT value FROM kv WHERE key=?")) {
-            st.setString(1, "results:" + key);
-            try (ResultSet rs = st.executeQuery()) {
-                return rs.next() ? Optional.ofNullable(rs.getString(1)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("cannot read results:" + key + ": " + e.getMessage(), e);
-        }
-    }
-
-    /** Inserts once; false when the key was there before (another tab's request, an earlier run, a restart). */
-    private boolean claim(String key, String value) {
-        try (Connection c = db.open(); PreparedStatement st = c.prepareStatement(
-                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING")) {
-            st.setString(1, "results:" + key);
-            st.setString(2, value);
-            return st.executeUpdate() == 1;
-        } catch (SQLException e) {
-            throw new IllegalStateException("cannot claim results:" + key + ": " + e.getMessage(), e);
-        }
     }
 }

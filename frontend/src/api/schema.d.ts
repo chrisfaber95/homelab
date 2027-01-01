@@ -3114,8 +3114,10 @@ export interface paths {
          *
          *     Kitt's stream (H-032) needs `read` and the identity of every kitt call (`GET /api/clients/kitt`); it reads `tab`, not
          *     the cursor. `snapshot` comes first, also after a reconnect: `{entries, cursor}` as `GET /api/conversation` with the
-         *     last 200 entries, and `working` (schema `Working`). Then `update` with one `KittEntry` (its id is the event id) or with
-         *     `{"working": Working}`, and `voice` with a `VoiceEvent`. An event for one tab only goes to the stream opened with that `tab`.
+         *     last 200 entries, `working` (schema `Working`) and `idea` (schema `IdeaState`, as `GET /api/idea`; no field while
+         *     idea runs are not wired). Then `update` with one `KittEntry` (its id is the event id), with `{"working": Working}` or
+         *     with `{"idea": IdeaState}` when an idea run starts or ends, and `voice` with a `VoiceEvent`. An event for one tab only
+         *     goes to the stream opened with that `tab`.
          */
         get: {
             parameters: {
@@ -4637,7 +4639,8 @@ export interface paths {
         };
         /**
          * The idea run that runs now, or the last one (H-038)
-         * @description Needs `read`. `idea` is null when there has been none since the inbox started.
+         * @description Needs `read`. `idea` is null when there has been none since the inbox started. The same state is pushed as `idea`
+         *     on `GET /api/chat/stream`; no client has to ask for it again.
          */
         get: {
             parameters: {
@@ -5787,6 +5790,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/own/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What Home Assistant offers for "Chris is home" (H-036)
+         * @description For the setup of "Kitt acts on its own": persons, device trackers, on/off helpers and the binary sensors that say who is home.
+         *     200 with `reachable: false` and no entities while Home Assistant is down.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["OwnCandidates"];
+                    };
+                };
+                403: components["responses"]["ApiForbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/own/limit": {
         parameters: {
             query?: never;
@@ -6301,6 +6345,115 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch a client's home control on or off (H-019)
+         * @description Only the homelab page has this route. The switch works at once, without a restart, and is logged. `home_control`
+         *     in the answer is what the client may do now: a client whose config does not allow home control stays refused.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Page POST only: the netloc of this header must equal the `Host` header, else 403 'Wrong origin.' (a missing Origin fails too). */
+                    Origin: components["parameters"]["Origin"];
+                    /** @description Mutating /api/* only: the value of `GET /api/session`; missing or wrong gives 403 `{"error": ...}`. */
+                    "X-CSRF-Token": components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description a client of config/clients.json */
+                        client: string;
+                        on: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["HomeSwitched"];
+                    };
+                };
+                /** @description unknown client, or `on` is not true or false */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json; charset=utf-8": components["schemas"]["Error"];
+                    };
+                };
+                403: components["responses"]["ApiForbiddenCsrf"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The home state for one client, pushed (H-019)
+         * @description Server-sent events: one `state` event with the body of `GET /api/home/state?client=` at once on connect, and
+         *     another whenever it changes or an action or a switch was carried out. An unknown client gets one `error` event
+         *     with `{"error": ...}` and the stream ends. The box listens to Home Assistant only while somebody listens here
+         *     or on the overview's stream. No `id`: after a reconnect the first event is the current state.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description a client of config/clients.json */
+                    client?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream stays open. Unlike the other page streams it sends no comment lines. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                403: components["responses"]["ApiForbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7567,6 +7720,7 @@ export interface components {
             /** @description why it failed */
             why: string | null;
         };
+        /** @description The idea run that runs now, or the last one. Also on kitt's chat stream: in the snapshot and, when a run starts or ends, as `update` `{"idea": ...}`. */
         IdeaState: {
             running: boolean;
             idea: components["schemas"]["IdeaRun"] | null;
@@ -7851,6 +8005,16 @@ export interface components {
             usage_limit: components["schemas"]["UsageLimit"];
             may_start_tasks: boolean;
         };
+        OwnCandidates: {
+            reachable: boolean;
+            entities: {
+                id: string;
+                name: string;
+                /** @enum {string} */
+                kind: "person" | "device_tracker" | "binary_sensor" | "input_boolean";
+                state: string;
+            }[];
+        };
         ActsOnItsOwn: {
             enabled: boolean;
         };
@@ -7888,6 +8052,12 @@ export interface components {
             home_control: boolean;
             /** @description only while home control is off */
             home_control_message?: string;
+        };
+        HomeSwitched: {
+            client: string;
+            on: boolean;
+            /** @description what the client may do now */
+            home_control: boolean;
         };
         HomePick: {
             id: string;

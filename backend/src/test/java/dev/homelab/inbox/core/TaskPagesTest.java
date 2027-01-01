@@ -27,7 +27,8 @@ class TaskPagesTest {
         CoreSettings settings = CoreSettings.shadowDefaults();
         FollowupChain chain = new FollowupChain(store, settings, fakes, fakes, fakes, fakes, "http://h");
         ShadowEffects shadow = new ShadowEffects();
-        Briefs briefs = new Briefs(store, shadow, shadow, shadow, shadow, shadow, Briefs.Settings.defaults(), clock);
+        Briefs briefs = new Briefs(store, new Briefs.Outside(shadow, shadow, shadow, shadow), shadow,
+                Briefs.Settings.defaults(), clock);
         pages = new TaskPages(store, chain, briefs, (key, start, limit) -> {
             List<Object> all = logs.getOrDefault(key, List.of());
             int to = Math.min(all.size(), start + limit);

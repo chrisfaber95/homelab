@@ -599,7 +599,7 @@ queue; no route calls this code; the running service never opens a task connecti
   was cut off is reviewed again.
 - `RoundLimits`: the turn limit (`MAX_TURNS`, counted on top of the task's turns, every 5th turn stored), the time limit
   (`MAX_MINUTES`) and cancel of one round, with the reason strings of Python (`N beurten`, `N minuten`, `geannuleerd`).
-- `TaskActions`: `answer`, `cancel`, `retry` (Continue for a capped task) and `sweepCapped` of `queue.py`.
+- `TaskActions`: `answer`, `cancel` and `retry` (Continue for a capped task) of `queue.py`; `CappedSweep`: its `sweepCapped`.
 - `Effects`: everything with a side effect is an interface (`RoundRunner`, `WorkingCopies`, `Notifier`, `GitHubWrites`,
   `TaskLog`, `ConversationNotes`, `Followups`). In shadow they are all `ShadowEffects`, which only records the call.
 
@@ -674,7 +674,7 @@ start `InterruptedRuns` ends the local runs that a restart cut off (`docs/jobs.m
 `askResearch`, `startClaude` and `dispatch` are not called by anything while no route exists (K8/H-027 will).
 
 Left out of K6: the HTTP side of the job pages and `/api/research` (routes, CSRF, JSON errors: K8), the chat permission for
-`research` (K7), the end of a research task (`RoundFinisher.finishResearch`, K2; `JobResearch` is the K6 side of its `Research` hook), the shell script `bin/homelab-inbox-task`
+`research` (K7), the end of a research task (`ResearchFinish`, K2; `JobResearch` is the K6 side of its `Research` hook), the shell script `bin/homelab-inbox-task`
 (read-only tools of a research run, stays as it is), the real `JobIo` (a later task), the job drafts via Claude (`make_draft`,
 a runner process since H-025 R2).
 
@@ -717,7 +717,7 @@ Already Java before K6, with their own tests: `test_inbox_jobs_writes`, `test_in
 Still **nothing switched**: Python's `queue.finish_round` and `run_round` run the tasks; the Java ones are only called by tests
 and (once the scheduler is on, which needs real effects) by K7/H-027.
 
-- `RoundFinisher.finish` ports `finish_round` and `finish_research`: cancelled round, research report (mode and time on
+- `RoundFinisher.finish` ports `finish_round` (the PR: `TaskPr`) and `finish_research` (`ResearchFinish`): cancelled round, research report (mode and time on
   top, `report check:` note), answer, question, refusal, capped (research: nothing pushed; others: the working copy stays
   and the pushed branch is named), no commits = failed, PR opened or updated, brief tasks reviewed instead of notified,
   skill proposal split off and kept only for a `DONE`/`ANSWER` (or Dutch `KLAAR`/`ANTWOORD`) that was not capped. A failing push or PR fails the task
@@ -762,7 +762,7 @@ Still **nothing switched**: Python's `github.py` polls and merges; `GitHubPoller
 
 - `GitHubPoller.poll()` is one cycle of `poll_github`: open PRs of tasks (`pr_open`), then the PRs of tasks of
   `refused/failed/capped/cancelled` that still have blocked follow-ups. `checkPr` ports `check_pr` (closed or merged PR; review
-  comments of the owner, `OWNER_LOGIN` or `OWNER_GITHUB`, send the task back; `mergeable=false` goes to `onConflict`, with the
+  comments of the owner, `OWNER_LOGIN` or `OWNER_GITHUB`, send the task back: `ReviewComments`; `mergeable=false` goes to `MainConflicts`, with the
   `CONFLICT_ROUNDS` limit and one handling per head sha; otherwise `autoMerge`). The CI state comes from `ci/CommitChecks` (check runs,
   the Actions runs when the token gets a 403, the commit status), judged by `ci/CiRules` (HL-8): the same rule as
   `python/homelab_shared/ci_rules.py`, and both run the cases of `tests/ci_cases.json`. `mergesItself` ports `helpers.merges_itself` (brief task, parent is a build without me, not `homelab`,
@@ -798,7 +798,7 @@ The briefs of `bin/homelab_inbox/briefs.py` exist in Java with the same behaviou
 |---|---|---|
 | `BriefParsing` | `split_frontmatter`, `load_briefs` (one file), `task_limit`, `parse_plan`, `parse_review`, `REVIEW_SKIP`, the status edits of `set_brief_status` and `handoff` | Pure text and JSON handling, no I/O |
 | `Briefs` | `load_briefs`, `builds`, `build_left_nothing`, `live_build`, `set_brief_status`, `start_build`, `add_new_repo`, `merge_setup_pr`, `helpers.merges_itself` | Brief intake and the builds |
-| `BriefRounds` | `plan_task`, `review_pr`, `review_diff`, `handoff`, `settle_briefs` | Planning into tasks or a question back to the user, the PR review with one rework round, the handoff PR |
+| `BriefRounds` (`BriefPlanner`, `BriefReviewer`, `BriefHandoff`) | `plan_task`, `review_pr`, `review_diff`, `handoff`, `settle_briefs` | Planning into tasks or a question back to the user, the PR review with one rework round, the handoff PR |
 | `BriefPages` | `overview.briefs_data`, `brief_data`, `brief_view`, `build_view` | The data of the Briefs page; no route uses it |
 
 Everything outside the task store goes through new interfaces in `Effects` (`ProductRepo`, `BriefGitHub`, `BriefClaude`,
@@ -1002,7 +1002,7 @@ Starting a draft (`POST /jobs/draft`) and the job routes are W3a (below). Tests:
 
 `core/TaskController` serves what `server.py` serves for tasks: `GET /api/tasks`, `GET /api/tasks/{id}`, `GET /taken`,
 `GET /task/{id}`, `POST /tasks` and `POST /task/{id}/(accept|answer|cancel|attended|retry)`, with the same status codes, JSON
-and Dutch texts (`TaskPages` for the data, `TaskActions` and `FollowupChain` for the actions). The page routes answer
+and Dutch texts (`TaskPages` for the data, `TaskPageActions` for the actions). The page routes answer
 `frontend/dist/index.html` (`FRONTEND_DIST`, default `frontend/dist` beside the config directory) or the 503 page while the
 build is missing. The controller does no check itself: Origin and the CSRF token are the front door's
 (`frontdoor/FrontDoorFilter`, `inbox.front-door.enabled=true`) or, while Python faces the tailnet, its facade's. Through the

@@ -102,6 +102,11 @@ class CoreConfig {
     }
 
     @Bean
+    Telling telling(Notifier notifier, ConversationNotes notes, TaskLog log, Settings conf) {
+        return new Telling(notifier, notes, log, pageBase(conf));
+    }
+
+    @Bean
     Cancellations cancellations() {
         return new Cancellations();
     }
@@ -116,6 +121,12 @@ class CoreConfig {
     }
 
     @Bean
+    CoreRuntime coreRuntime(Cancellations cancellations, java.util.concurrent.ExecutorService coreExecutor, Clock clock,
+                            Settings conf) {
+        return new CoreRuntime(cancellations, coreExecutor, clock, pageBase(conf));
+    }
+
+    @Bean
     Scheduler scheduler(TaskStore store, CoreSettings settings, RoundRunner runner, TaskLog log,
                         java.util.concurrent.ExecutorService coreExecutor, ClaudeLimit limit) {
         return new Scheduler(store, settings, runner, log, (Executor) coreExecutor, () -> limit.now().reached());
@@ -127,11 +138,15 @@ class CoreConfig {
     }
 
     @Bean
-    TaskActions taskActions(TaskStore store, CoreSettings settings, Cancellations cancellations, RoundRunner runner,
-                            WorkingCopies copies, TaskLog log, ConversationNotes notes, FollowupChain followups,
-                            java.util.concurrent.ExecutorService coreExecutor, Clock clock, Settings conf) {
-        return new TaskActions(store, settings, cancellations, runner, copies, log, notes, followups, coreExecutor,
-                clock, pageBase(conf));
+    TaskActions taskActions(TaskStore store, RoundRunner runner, WorkingCopies copies, FollowupChain followups,
+                            Telling telling, Cancellations cancellations,
+                            java.util.concurrent.ExecutorService coreExecutor) {
+        return new TaskActions(store, runner, copies, followups, telling, cancellations, coreExecutor);
+    }
+
+    @Bean
+    CappedSweep cappedSweep(TaskStore store, CoreSettings settings, WorkingCopies copies, TaskLog log, Clock clock) {
+        return new CappedSweep(store, settings, copies, log, clock);
     }
 
     /** The follow-up chain and the router (K3). */
@@ -143,9 +158,8 @@ class CoreConfig {
 
     @Bean
     Router router(TaskStore store, Repos repos, Effects.RepoProfiles profiles, Effects.RouteClaude claude,
-                  Notifier notifier, ConversationNotes notes, TaskLog log, Cancellations cancellations, Settings conf) {
-        return new Router(store, repos, profiles, claude, notifier, notes, log, cancellations,
-                conf.confInt("ROUTE_MAX_CHILDREN", 3), pageBase(conf));
+                  Telling telling, Cancellations cancellations, Settings conf) {
+        return new Router(store, repos, profiles, claude, telling, cancellations, conf.confInt("ROUTE_MAX_CHILDREN", 3));
     }
 
     @Bean
@@ -203,20 +217,21 @@ class CoreConfig {
     }
 
     @Bean
-    RoundFinisher roundFinisher(TaskStore store, WorkingCopies copies, Notifier notifier, ConversationNotes notes,
-                                Pushes pushes, PullRequests pullRequests, Research research, AfterEffects after,
-                                Repos repos, java.util.concurrent.ExecutorService coreExecutor, Clock clock,
-                                Settings conf) {
-        return new RoundFinisher(store, copies, notifier, notes, pushes, pullRequests, research, after, repos,
-                coreExecutor, clock, pageBase(conf));
+    TaskPr taskPr(TaskStore store, Repos repos, Pushes pushes, PullRequests pullRequests, Research research) {
+        return new TaskPr(store, repos, pushes, pullRequests, research);
     }
 
     @Bean
-    RoundFlow roundFlow(TaskStore store, Repos repos, MemorySteps memory, TaskCommands commands, WorkingCopies copies,
-                        Sessions sessions, CatchUp catchUp, RoundFinisher finisher, TaskLog log, Notifier notifier,
-                        Settings conf) {
-        return new RoundFlow(store, repos, memory, commands, copies, sessions, catchUp, finisher, log, notifier,
-                pageBase(conf));
+    RoundFinisher roundFinisher(TaskStore store, WorkingCopies copies, Research research, TaskPr taskPr,
+                                AfterEffects after, Telling telling, CoreRuntime runtime) {
+        return new RoundFinisher(store, copies, research, taskPr, after, telling, runtime);
+    }
+
+    @Bean
+    RoundFlow roundFlow(TaskStore store, Repos repos, TaskCommands commands, WorkingCopies copies, Sessions sessions,
+                        MemorySteps memory, CatchUp catchUp, RoundFinisher finisher, Telling telling) {
+        return new RoundFlow(store, new RoundFlow.Outside(repos, commands, copies, sessions, memory), catchUp, finisher,
+                telling);
     }
 
     @Bean
@@ -227,7 +242,7 @@ class CoreConfig {
                 conf.conf("OWNER_GITHUB", "chrisfaber95"), conf.confInt("PLAN_MAX_TASKS", 6),
                 conf.confInt("MAX_TURNS", 80), conf.confInt("MAX_MINUTES", 30), conf.confInt("REVIEW_MAX_DIFF", 60000),
                 conf.confInt("REVIEW_REWORK_ROUNDS", 1));
-        Briefs briefs = new Briefs(store, product, github, repos, newRepos, log, s, clock);
+        Briefs briefs = new Briefs(store, new Briefs.Outside(product, github, repos, newRepos), log, s, clock);
         briefs.changes(changes);
         return briefs;
     }
@@ -236,10 +251,9 @@ class CoreConfig {
     @Bean
     BriefRounds briefRounds(TaskStore store, Briefs briefs, Repos repos, Effects.RepoProfiles profiles,
                             Effects.BriefClaude claude, Effects.Diffs diffs, Effects.BriefGitHub github,
-                            PullRequests pullRequests, Notifier notifier, ConversationNotes notes, TaskLog log,
-                            Cancellations cancellations, Settings conf) {
-        return new BriefRounds(store, briefs, repos, profiles, claude, diffs, github, pullRequests, notifier, notes, log,
-                cancellations, pageBase(conf));
+                            PullRequests pullRequests, Telling telling, Cancellations cancellations) {
+        return new BriefRounds(store, briefs,
+                new BriefRounds.Outside(repos, profiles, claude, diffs, github, pullRequests), telling, cancellations);
     }
 
     @Bean
@@ -251,18 +265,24 @@ class CoreConfig {
 
     @Bean
     AutoMerge autoMerge(TaskStore store, Effects.GitHubReads reads, Effects.GitHubWrites writes, CiRepair repair,
-                        Repos repos, Research research, Notifier notifier, TaskLog log, Clock clock) {
-        return new AutoMerge(store, reads, writes, repair, repos, research, notifier, log, clock);
+                        Repos repos, Research research, Telling telling, Clock clock) {
+        return new AutoMerge(store, new AutoMerge.GitHub(reads, writes), repair, repos, research, telling, clock);
     }
 
     @Bean
-    GitHubPoller gitHubPoller(TaskStore store, CoreSettings settings, Effects.GitHubReads reads, Notifier notifier,
-                              TaskLog log, WorkingCopies copies, Effects.TaskHistory history, FollowupChain followups,
-                              Repos repos, TaskCommands commands, Pushes pushes, AutoMerge autoMerge, Settings conf) {
+    MainConflicts mainConflicts(TaskStore store, Repos repos, TaskCommands commands, Pushes pushes, Telling telling,
+                                Settings conf) {
+        return new MainConflicts(store, repos, commands, pushes, telling, conf.confInt("CONFLICT_ROUNDS", 2));
+    }
+
+    @Bean
+    GitHubPoller gitHubPoller(TaskStore store, CoreSettings settings, Effects.GitHubReads reads, Repos repos,
+                              WorkingCopies copies, Effects.TaskHistory history, FollowupChain followups,
+                              MainConflicts conflicts, AutoMerge autoMerge, Settings conf) {
         String owner = System.getenv("OWNER_LOGIN") != null ? System.getenv("OWNER_LOGIN")
                 : conf.conf("OWNER_GITHUB", "chrisfaber95");
-        return new GitHubPoller(store, settings, new GitHubPoller.GitHubSettings(owner, conf.confInt("CONFLICT_ROUNDS", 2)),
-                reads, notifier, log, copies, history, followups, repos, commands, pushes, autoMerge, pageBase(conf));
+        return new GitHubPoller(store, settings, owner, new GitHubPoller.Outside(reads, repos, copies, history), followups,
+                conflicts, autoMerge);
     }
 
     /** The data of the task pages (H-028 W2a): read through the store, the follow-up chain and the briefs. */
@@ -273,6 +293,11 @@ class CoreConfig {
             Jobs.Job job = jobs.load().get(name);
             return job == null ? null : job.kind();
         }, settings, conf.tz().toString());
+    }
+
+    @Bean
+    TaskPageActions taskPageActions(TaskStore store, TaskActions actions, FollowupChain chain, Telling telling) {
+        return new TaskPageActions(store, actions, chain, telling);
     }
 
     /** The data of the Briefs pages (H-028 W2c). */

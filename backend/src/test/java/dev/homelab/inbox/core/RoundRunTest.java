@@ -172,8 +172,7 @@ class RoundRunTest extends RoundFixture {
         // The default wiring: a plain ShadowEffects does no push, no PR, no merge, no notification of its own.
         running(40);
         ShadowEffects shadow = new ShadowEffects();
-        new RoundFinisher(store, shadow, shadow, shadow, shadow, shadow, shadow, shadow, shadow, Runnable::run, clock, "")
-                .finish(40, "/c", "KLAAR: x", 0, null);
+        CoreFixture.finisher(store, shadow, clock).finish(40, "/c", "KLAAR: x", 0, null);
         assertThat(task(40).status()).isEqualTo("failed"); // the shadow push finds no commits
         assertThat(shadow.calls()).noneMatch(c -> c.startsWith("merge") || c.startsWith("open pr"));
     }

@@ -119,14 +119,18 @@ class GitHubPollerTest {
 
     private GitHubPoller poller(boolean schedulerOn) {
         CoreSettings s = CoreSettings.shadowDefaults().withSchedulerEnabled(schedulerOn);
-        return new GitHubPoller(store, s, new GitHubPoller.GitHubSettings("chris", 2), hub, hub, hub, hub, hub,
-                chain(), hub, hub, hub, merges(hub), "http://h");
+        return new GitHubPoller(store, s, "chris", new GitHubPoller.Outside(hub, hub, hub, hub), chain(),
+                conflicts(hub, hub), merges(hub));
     }
 
     /** {@code hub} is a ShadowEffects too, so every effect of the merge and the repair goes through it. */
     private AutoMerge merges(ShadowEffects fx) {
         CiRepair repair = new CiRepair(store, fx, fx, fx, () -> limitReached, 2);
-        return new AutoMerge(store, fx, fx, repair, hub, fx, fx, fx, clock);
+        return new AutoMerge(store, new AutoMerge.GitHub(fx, fx), repair, hub, fx, CoreFixture.telling(fx), clock);
+    }
+
+    private MainConflicts conflicts(Hub repos, ShadowEffects fx) {
+        return new MainConflicts(store, repos, fx, fx, CoreFixture.telling(fx), 2);
     }
 
     private FollowupChain chain() {
@@ -526,8 +530,8 @@ class GitHubPollerTest {
         shadow.merge("o/r", 1, "abc", "t");
         assertThat(shadow.calls()).containsExactly("github GET /repos/o/r/pulls/1", "merge o/r#1");
         GitHubPoller p = new GitHubPoller(store, CoreSettings.shadowDefaults().withSchedulerEnabled(true),
-                new GitHubPoller.GitHubSettings("chris", 2), shadow, shadow, shadow, shadow, shadow, chain(),
-                hub, shadow, shadow, merges(shadow), "http://h");
+                "chris", new GitHubPoller.Outside(shadow, hub, shadow, shadow), chain(),
+                conflicts(hub, shadow), merges(shadow));
         p.poll(); // the shadow repo list is the Hub's; every answer of GitHub is "nothing": nothing is merged
         assertThat(shadow.calls()).noneMatch(c -> c.startsWith("merge o/r#13") || c.startsWith("notify"));
         assertThat(t(42).status()).isEqualTo("pr_open");

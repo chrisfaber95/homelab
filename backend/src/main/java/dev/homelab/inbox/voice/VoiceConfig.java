@@ -45,7 +45,8 @@ class VoiceConfig {
                                 dev.homelab.inbox.conversation.ConversationSessions sessions,
                                 dev.homelab.inbox.conversation.ConversationSummaries summaries) {
         return new ClaudeVoiceAnswerer(claude, health, chat, search, () -> announce.effectiveLanguage(null),
-                () -> conversation.switchOn(dev.homelab.inbox.conversation.ConversationStore.KITT_ASSIST_ACTS), sessions, summaries::promptBlock);
+                () -> conversation.switchOn(dev.homelab.inbox.conversation.ConversationStore.KITT_ASSIST_ACTS),
+                new ConversationMemory(sessions, summaries::promptBlock));
     }
 
     /** The real idea run only with {@code core.effects=live}; in shadow (tests, staging) a run fails saying there is none. */
@@ -106,8 +107,8 @@ class VoiceConfig {
             t.setDaemon(true);
             return t;
         });
-        VoiceTurns turns = new VoiceTurns(client, settings, answerer, chat, conversation, notes, coreExecutor, timers, clock,
-                streams::progress, audio);
+        VoiceTurns turns = new VoiceTurns(client, settings, answerer, new TurnTalk(chat, conversation, notes),
+                new TurnTiming(coreExecutor, timers, clock), streams::progress, audio);
         turns.attachTyped(streams::progressTo, () -> !announceSettings.speaksUp() || announceSettings.quiet());
         return turns;
     }

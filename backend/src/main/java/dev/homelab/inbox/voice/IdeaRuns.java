@@ -84,6 +84,7 @@ public class IdeaRuns {
     private final IdeaContext context;
     private final Consumer<String> kittSays;
     private final List<Consumer<Status>> listeners = new CopyOnWriteArrayList<>();
+    private final List<Runnable> changeListeners = new CopyOnWriteArrayList<>();
     private long counter;
     private Run current;
     private Status last;
@@ -170,6 +171,7 @@ public class IdeaRuns {
             run.cancelTimer = timer.after(budget, () -> finish(started, State.CUT_SHORT, null, null));
         }
         Run started = run;
+        changed();
         executor.execute(() -> work(started));
         return new Started(true, "Going into idea mode. It will take about " + minutes(run.budget)
                 + "; you can keep talking to me meanwhile, and stop it whenever you like.", running());
@@ -205,6 +207,11 @@ public class IdeaRuns {
                 m.put("say", s != null ? "The idea run is stopped. No result will come from it." : "No idea run is running.");
                 m.put("idea", s == null ? null : s.toMap());
                 return m;
+            }
+
+            @Override
+            public void onChange(Runnable listener) {
+                runs.changeListeners.add(listener);
             }
         };
     }
@@ -299,6 +306,7 @@ public class IdeaRuns {
                 current = null;
             }
         }
+        changed();
         if (to == State.FAILED) {
             try {
                 kittSays.accept("The idea run failed: " + why + (why.endsWith(".") ? "" : "."));
@@ -314,6 +322,17 @@ public class IdeaRuns {
             }
         }
         return s;
+    }
+
+    /** {@link #current()} changed: a run started or ended. */
+    private void changed() {
+        for (Runnable l : changeListeners) {
+            try {
+                l.run();
+            } catch (RuntimeException e) {
+                LOG.warn("idea run: a change listener failed: {}", e.toString());
+            }
+        }
     }
 
     private Status status(Run r, State state, String result, String why) {

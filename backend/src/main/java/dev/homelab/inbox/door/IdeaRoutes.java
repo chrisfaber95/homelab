@@ -25,6 +25,12 @@ class IdeaRoutes implements DoorArea {
                 Route.post("/api/idea/stop", c -> withIdeas("write", IdeaControl::stop)));
     }
 
+    /** The answer of {@code GET /api/idea} as the chat stream carries it, {@code idea}; null when idea runs are not wired. */
+    Map<String, Object> state() {
+        IdeaControl c = ideas;
+        return c == null ? null : c.state();
+    }
+
     private Result withIdeas(String action, Function<IdeaControl, Map<String, Object>> then) {
         Result r = access.need(action);
         if (r != null) {

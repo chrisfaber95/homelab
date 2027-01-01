@@ -200,7 +200,9 @@ Contract kitt relies on:
   a Home item whose state changed (an entry of `items`, including a light switched in Home Assistant's own page); a new
   chat message (one entry of `entries`, including one written in Discord; its `id` is the SSE `id`); a new log line
   (`{log, line}`, the line as a string in the format of `lines`). The chat stream also carries the working session's run state (H-041): `working:
-  {state, busy, paused, resets_at}` in its `snapshot` and an `update {working}` whenever it changes (`docs/kitt-work.md`). If something changes that is not one item (Home
+  {state, busy, paused, resets_at}` in its `snapshot` and an `update {working}` whenever it changes (`docs/kitt-work.md`), and in the same way the idea run's state (H-038): `idea:
+  {running, idea}`, exactly the answer of `GET /api/idea`, in its `snapshot` and an `update {idea}` when a run starts, is stopped, is
+  done, is cut short or fails. If something changes that is not one item (Home
   Assistant unreachable or back, kitt's home switch, an item ticked or unticked) Home's stream sends a new `snapshot`
   instead: a client replaces everything it has when it gets one.
 - The announcement stream (`/api/announcements/stream`, `docs/announcer.md`), which every tab of kitt holds open, also carries
@@ -444,7 +446,8 @@ answered as usual. The Claude call is an `IdeaModel` (tests use a fake; `LiveIde
 - **Failure.** A failed run says why in kitt's chat ("The idea run failed: ...").
 - **Stop.** After a stop the state is `stopped`, no result is delivered, a late result is dropped.
   - kitt (loopback, kitt's door, needs `write`): `POST /api/idea/stop` answers `{stopped, say, idea}`; `GET /api/idea`
-    answers `{running, idea}` (the running run, else the last one; needs `read`). The kitt frontend calls these.
+    answers `{running, idea}` (the running run, else the last one; needs `read`), and the chat stream
+    pushes that same state as `idea` ("Live streams"), so nothing has to ask for it on a timer.
   - Discord: the chat action `idea_stop` (needs `write`), as the bot command `!stop`.
   Nothing new listens: both ride the existing loopback doors.
 

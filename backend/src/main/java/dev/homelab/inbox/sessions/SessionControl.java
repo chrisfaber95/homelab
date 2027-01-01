@@ -1,28 +1,15 @@
 package dev.homelab.inbox.sessions;
 
-import dev.homelab.inbox.core.CommandRunner;
-import dev.homelab.inbox.core.CommandRunner.Command;
 import dev.homelab.inbox.core.CommandRunner.Finished;
 import dev.homelab.inbox.core.RunRecords;
 import dev.homelab.inbox.sessions.Sessions.Target;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.time.Clock;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.function.LongFunction;
-import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Stop and resume of Claude sessions of user {@code claude} (H-040, docs/kitt-session-control.md). The rules, in the
@@ -63,63 +50,31 @@ public final class SessionControl {
         }
     }
 
-    /** Continues a kitt run as a new kitt run (fresh limit); returns at once, the run goes on in the background. */
-    public interface ContinueRun {
-        void start(String sessionId, String prompt, boolean act, String conversation);
-    }
-
     static final String DEFAULT_CONTINUE = "Continue where you stopped: the previous run was cut off.";
     private static final Logger LOG = LoggerFactory.getLogger(SessionControl.class);
-    private static final Duration SCRIPT_LIMIT = Duration.ofSeconds(20);
     private static final int MAX_PROMPT = 64 * 1024;
 
     private final Sessions sessions;
-    private final RunRecords runs;
-    private final CommandRunner commands;
-    private final List<String> script;
-    private final LongFunction<String> owner;
-    private final String user;
+    private final KittRuns kitt;
+    private final SessionScript script;
+    private final SessionUser user;
     private final BooleanSupplier lookupMayAct;
     private final Consumer<String> discord;
-    private final ContinueRun continuer;
-    private final Supplier<Map<String, Object>> stopIdea;
-    private final Path audit;
-    private final Clock clock;
-    private final JsonMapper json = JsonMapper.builder().build();
+    private final SessionAudit audit;
 
     /**
-     * @param script       the command that runs {@code homelab-kitt-session} as {@code claude} (the sudo line)
-     * @param owner        the user that owns a pid ({@code null} if it is gone), read from the kernel
-     * @param user         the user whose sessions may be controlled ({@code claude})
      * @param lookupMayAct the switch "Kitt's lookup may act"
      * @param discord      posts a warning for Discord
-     * @param stopIdea     stops the running idea run (it has no session file to find a process by)
-     * @param audit        the audit file (one JSON object per line)
      */
-    public SessionControl(Sessions sessions, RunRecords runs, CommandRunner commands, List<String> script,
-                          LongFunction<String> owner, String user, BooleanSupplier lookupMayAct, Consumer<String> discord,
-                          ContinueRun continuer, Supplier<Map<String, Object>> stopIdea, Path audit, Clock clock) {
+    public SessionControl(Sessions sessions, KittRuns kitt, SessionScript script, SessionUser user,
+                          BooleanSupplier lookupMayAct, Consumer<String> discord, SessionAudit audit) {
         this.sessions = sessions;
-        this.runs = runs;
-        this.commands = commands;
-        this.script = List.copyOf(script);
-        this.owner = owner;
+        this.kitt = kitt;
+        this.script = script;
         this.user = user;
         this.lookupMayAct = lookupMayAct;
         this.discord = discord;
-        this.continuer = continuer;
-        this.stopIdea = stopIdea;
         this.audit = audit;
-        this.clock = clock;
-    }
-
-    /** The owner of a pid from {@code /proc}, or null. */
-    public static String procOwner(long pid) {
-        try {
-            return Files.getOwner(Path.of("/proc", String.valueOf(pid))).getName();
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
     }
 
     /** The sessions as kitt's list shows them, for the lookup run to find the one Chris names. */
@@ -144,7 +99,7 @@ public final class SessionControl {
         }
         Reply bad = ownedByClaude(t);
         if (bad != null) {
-            return done(caller, "stop", id, t, "refused", bad, "not a session of user " + user);
+            return done(caller, "stop", id, t, "refused", bad, "not a session of user " + user.name());
         }
         if (!t.live()) {
             return done(caller, "stop", id, t, "refused", Reply.error(409, "that session is not running"), "not running");
@@ -160,10 +115,9 @@ public final class SessionControl {
                     "the session's process is not known yet; try again in a moment"), "no process yet");
         }
         if (idea) {
-            stopIdea.get();
+            kitt.stopIdea().get();
         } else {
-            Finished f = commands.run(Command.of(withArgs("stop", String.valueOf(t.pid()),
-                    t.procStart() == null ? "" : t.procStart())).withTimeout(SCRIPT_LIMIT));
+            Finished f = script.stop(t.pid(), t.procStart());
             if (f.code() != 0) {
                 String why = f.stderr().strip().isEmpty() ? "exit " + f.code() : f.stderr().strip();
                 LOG.warn("stopping session {} failed: {}", id, why);
@@ -173,7 +127,7 @@ public final class SessionControl {
             }
         }
         if (t.run() != null && RunRecords.RUNNING.equals(t.run().outcome())) {
-            runs.markOutcome(t.run().id(), RunRecords.STOPPED);
+            kitt.records().markOutcome(t.run().id(), RunRecords.STOPPED);
         }
         if ("interactive".equals(t.kind()) && "claude".equals(t.source())) {
             discord.accept("The interactive Claude session " + id + " in " + (t.folder() == null ? "an unknown folder" : t.folder())
@@ -196,7 +150,7 @@ public final class SessionControl {
         }
         Reply bad = ownedByClaude(t);
         if (bad != null) {
-            return done(caller, "resume", id, t, "refused", bad, "not a session of user " + user);
+            return done(caller, "resume", id, t, "refused", bad, "not a session of user " + user.name());
         }
         if (t.live()) {
             return done(caller, "resume", id, t, "refused", Reply.error(409, "that session is still running"), "still running");
@@ -216,14 +170,14 @@ public final class SessionControl {
                     "no transcript");
         }
         if (run != null) {  // a kitt run continues as a new kitt run, with a fresh limit
-            continuer.start(id, text.isEmpty() ? DEFAULT_CONTINUE : text, "act".equals(run.mode()) && lookupMayAct.getAsBoolean(),
+            kitt.continuer().start(id, text.isEmpty() ? DEFAULT_CONTINUE : text, "act".equals(run.mode()) && lookupMayAct.getAsBoolean(),
                     run.conversation());
             return done(caller, "resume", id, t, "ok", Reply.of(202, "session", id, "resumed", true, "as", "kitt run"), null);
         }
         if (t.folder() == null) {
             return done(caller, "resume", id, t, "refused", Reply.error(409, "the session's folder is not known"), "no folder");
         }
-        Finished f = commands.run(Command.of(withArgs("resume", id, t.folder())).withStdin(text).withTimeout(SCRIPT_LIMIT));
+        Finished f = script.resume(id, t.folder(), text);
         if (f.code() != 0) {
             String why = f.stderr().strip().isEmpty() ? "exit " + f.code() : f.stderr().strip();
             LOG.warn("resuming session {} failed: {}", id, why);
@@ -251,47 +205,17 @@ public final class SessionControl {
 
     /** Refuses a session that isn't user claude's: by where it was found and by the real owner of its process. */
     private Reply ownedByClaude(Target t) {
-        if (!user.equals(t.user()) || "inbox".equals(t.source())) {
-            return Reply.error(403, "refused: that is not a session of user " + user);
+        if (!user.name().equals(t.user()) || "inbox".equals(t.source())) {
+            return Reply.error(403, "refused: that is not a session of user " + user.name());
         }
-        if (t.live() && t.pid() != null && !user.equals(owner.apply(t.pid()))) {
-            return Reply.error(403, "refused: that is not a session of user " + user);
+        if (t.live() && t.pid() != null && !user.owns(t.pid())) {
+            return Reply.error(403, "refused: that is not a session of user " + user.name());
         }
         return null;
     }
 
-    private List<String> withArgs(String... more) {
-        List<String> all = new ArrayList<>(script);
-        all.addAll(List.of(more));
-        return all;
-    }
-
     private Reply done(Caller caller, String action, String id, Target t, String result, Reply reply, String detail) {
-        Map<String, Object> line = new LinkedHashMap<>();
-        line.put("at", clock.instant().toString());
-        line.put("who", caller == null ? "unknown" : caller.label());
-        line.put("action", action);
-        line.put("session", id == null ? "" : id.length() > 64 ? id.substring(0, 64) : id);
-        line.put("result", result);
-        if (t != null) {
-            line.put("user", t.user());
-            line.put("folder", t.folder());
-        }
-        if (detail != null) {
-            line.put("detail", detail);
-        }
-        audit(line);
+        audit.write(caller, action, id, t, result, detail);
         return reply;
-    }
-
-    private synchronized void audit(Map<String, Object> line) {
-        try {
-            Files.createDirectories(audit.getParent());
-            Files.writeString(audit, json.writeValueAsString(line) + "\n", StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        } catch (IOException | RuntimeException e) {
-            LOG.warn("session audit line not written: {} ({})", e.toString(), line);
-        }
-        LOG.info("session control: {}", line);
     }
 }

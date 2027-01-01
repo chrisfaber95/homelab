@@ -3,7 +3,7 @@
 > **H-028 X2:** the Python inbox (`bin/homelab-inbox`, `bin/homelab_inbox/`, `web/`, the unit `homelab-inbox.service`, the Python
 > facade and the import scripts `conversation-import.sh`, `memory-import.sh`, `jobs-import.sh`) has been removed; the backend is the
 > inbox and owns 8105 and 8121. Paragraphs below that speak of "the Python inbox", its modules or those scripts describe how the
-> migration ran (H-023 to H-027) and are history. The stylesheet and fonts are built by the frontend (`frontend/src/styles/`, H-029).
+> migration ran (H-023 to H-027) and are history. So are the commands that read the old SQLite `inbox.db`: HL-20 removed them from the jar. The stylesheet and fonts are built by the frontend (`frontend/src/styles/`, H-029).
 
 The Spring Boot backend (`backend/`, task B1) runs on the box beside the old Python inbox, as the systemd service
 `homelab-inbox-backend`. It answers `GET /api/backend/health` and, since H-024 M1 and M2, the overview, live, log, skills and memory reads
@@ -25,10 +25,11 @@ Installer: `scripts/27-backend.sh` (root, idempotent,
 | Jar | root checks the build output (plain file, valid zip, contains the backend's classes) and copies it to `/usr/local/lib/homelab/inbox-backend/inbox-backend.jar` (root-owned, 644); root never runs it |
 | Unit | `systemd/homelab-inbox-backend.service` → `/etc/systemd/system/`, enabled and started; restarted when the jar or the unit changed |
 | Account | `inbox-runner` (the account of the old inbox): the PostgreSQL role `inbox_app` trusts that name through peer authentication, a `DynamicUser` would be refused |
-| Network | binds `127.0.0.1:8130` (`BACKEND_HOST`, `BACKEND_PORT`; the port is also in `config/inbox.conf`). Listens on loopback only; since M5 outgoing traffic is not limited (git push to GitHub, see "Memory writes (M5)"). No ufw rule, nothing on the tailnet |
+| Settings | all in the unit: the front door, live effects, the scheduler and the kitt gate are on. Until January 2027 they were only in two drop-ins that `changes/0011-inbox-java-cutover` had written, which a rebuilt box would not have had; `scripts/27-backend.sh` removes those files |
+| Network | `127.0.0.1:8105` for the doors, and only on the tailnet address the page (8105) and the kitt gate (8121). Inside the ufw rule `8100:8199` on `tailscale0`; the script opens nothing. The port is `INBOX_PORT` in `config/inbox.conf`. Outgoing traffic is not limited (git push to GitHub) |
 | Database | `SPRING_DATASOURCE_URL=jdbc:postgresql://localhost/inbox?socketFactory=org.newsclub.net.unix.AFUNIXSocketFactory$FactoryArg&socketFactoryArg=/var/run/postgresql/.s.PGSQL.5432`, user `inbox_app`, no password. pgjdbc reaches the socket through junixsocket (`junixsocket-core` 2.11.1, pinned in `backend/pom.xml`). The datasource and Flyway stay switched off in `application.properties` until B4 adds the schema, so for now the service does not open a connection |
-| Heap | `-Xms64m -Xmx256m`, `-XX:MaxMetaspaceSize=128m`, `-XX:MaxDirectMemorySize=64m`, serial GC (one small service, few threads), `-XX:+ExitOnOutOfMemoryError`; the unit has `MemoryMax=640M` as a ceiling for everything else (metaspace, code cache, thread stacks, junixsocket's native library) |
-| Hardening | `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernel*`, `ProtectControlGroups`, `ProtectClock`, `RestrictNamespaces`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, empty capability set. No `MemoryDenyWriteExecute`: the JVM's JIT needs it |
+| Heap | `-Xms64m -Xmx256m`, `-XX:MaxMetaspaceSize=128m`, `-XX:MaxDirectMemorySize=64m`, serial GC (one small service, few threads), `-XX:+ExitOnOutOfMemoryError`; the unit has no `MemoryMax`: tasks run in its cgroup and a ceiling would kill them |
+| Hardening | `ProtectKernel*`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `RestrictRealtime`, `RestrictAddressFamilies`, and only the capabilities `sudo -u inbox` needs. Not `NoNewPrivileges`, `ProtectSystem` or `PrivateTmp`: it starts the runners through `sudo` and writes their files. No `MemoryDenyWriteExecute`: the JVM's JIT needs it |
 
 ## The facade: forwarding from the Python server (B6)
 
@@ -108,15 +109,14 @@ handlers answer again at once.
 
 1. B2 is in place: account `inbox-runner`, PostgreSQL running, database `inbox` exists.
 2. JDK 21 at `/usr/lib/jvm/java-21-openjdk-amd64`; the Maven build succeeds and leaves exactly one jar.
-3. `GET http://127.0.0.1:8130/api/backend/health` answers `"status":"ok"` (45 tries, 2 s apart).
-4. The main process runs as `inbox-runner`; every TCP listener of that process is on loopback, and `127.0.0.1:8130`
-   is one of them.
+3. `GET http://127.0.0.1:8105/api/backend/health` answers `"status":"ok"` (45 tries, 2 s apart).
+4. The main process runs as `inbox-runner` and listens on exactly three addresses: `127.0.0.1:8105`, and 8105 and 8121 on
+   the tailnet address.
 5. PostgreSQL still has an empty `listen_addresses`.
-6. The facade secret file exists (0600, `inbox-runner`); a request without it gets 403, with it not 403.
+6. The secret of the internal routes exists (0600, `inbox-runner`).
 
-`bin/homelab-exposure` checks the same from the repo side (the unit sets `BACKEND_HOST=127.0.0.1`, the port agrees with
-`config/inbox.conf`, `ReadWritePaths` is only the memory clone, `server.address` defaults to loopback, the script touches no ufw) and, on the
-box, that port 8130 listens on `127.0.0.1` only. The `exposure-checker` agent knows about it through that script.
+`bin/homelab-exposure` checks the same from the repo side (loopback as the main address, `tailscale0` for the page, one
+port, no ufw in the script) and, on the box, who listens on 8105.
 
 ## Measuring the heap on the box
 
@@ -177,18 +177,18 @@ sudo /var/lib/homelab/repo/bin/homelab-backend-heap --gc      # path of root's c
 ```
 
 **Shadow mode, against a copy of the data.** The backend is in shadow when `CORE_SCHEDULER_ENABLED` is unset or `false`
-(the default: no scheduler, no real task, merge or notification). To measure it against a copy and not the live data, do
-the import into a scratch database and start a second instance on another loopback port, then measure that one by pid:
+(the default: no scheduler, no real task, merge or notification). To measure it against a copy and not the live data, copy
+the data into a scratch database and start a second instance on another loopback port, then measure that one by pid:
 
 ```sh
 sudo -u postgres createdb -O inbox_app inbox_copy      # scratch copy; drop it afterwards: dropdb inbox_copy
+sudo -u postgres pg_dump inbox | sudo -u postgres psql -q inbox_copy
 sudo -u inbox-runner env BACKEND_PORT=8131 CORE_SCHEDULER_ENABLED=false \
   SPRING_DATASOURCE_URL='jdbc:postgresql://localhost/inbox_copy?socketFactory=org.newsclub.net.unix.AFUNIXSocketFactory$FactoryArg&socketFactoryArg=/var/run/postgresql/.s.PGSQL.5432' \
   SPRING_DATASOURCE_USERNAME=inbox_app BACKEND_SECRET_FILE=/var/lib/homelab-inbox/backend-secret \
   INBOX_CONFIG_DIR=/usr/local/lib/homelab/config \
   /usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=64m \
   -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -jar /usr/local/lib/homelab/inbox-backend/inbox-backend.jar &
-# import the data into inbox_copy as in "The import" of the sections above, then:
 sudo /var/lib/homelab/repo/bin/homelab-backend-heap --gc <pid of that java>
 ```
 
@@ -214,9 +214,8 @@ The JDK package and the database may stay. The old inbox is not touched by any o
 ## Parity runs (B7)
 
 `backend/parity/parity.py` sends the same GET requests to the Python inbox and to the Java backend and compares status,
-media type and normalized body. It never writes: it only sends GET. Run it after `import-sqlite` (B5), so both sides
-read the same data (Python on `inbox.db`, Java on PostgreSQL `inbox`); a parity run against a database that was not
-freshly imported compares stale data and means nothing.
+media type and normalized body. It never writes: it only sends GET. It was run right after an import of the old data, so that both sides
+read the same rows.
 
 - **Routes.** The GET operations of `backend/openapi.yaml` (the H-020 C1 contract; needs `python3-yaml`).
   `backend/parity/parity.json` adds what the spec cannot say: `examples` (a real id for each `{param}` path; without one
@@ -261,8 +260,7 @@ Other keys under `/api/log/` are 404 `{"error": "Not found."}`; a `from` that is
 (read half) and `jobs.parse_job`/`Cron`, with the same Dutch sentences.
 
 **Where it reads.** Tasks, job runs and skill proposals come from the PostgreSQL `inbox` database (`InboxDb`, over the datasource of the
-conversation store), where the Java inbox has written them since the cut-over. The old SQLite `inbox.db` is frozen and is not read any more
-(reading it left "Running now" empty); `LiveFromPostgresTest` fails if `/api/live` reads tasks from it. If the database is unreachable the
+conversation store), where the Java inbox has written them since the cut-over (`LiveFromPostgresTest`). If the database is unreachable the
 read routes answer with an error instead of an empty list. The files `logs/`, `jobs-repo/jobs/*.md`, `repos/homelab/skills/`,
 `new-repos.json`, the monitor and deploy state, `changes.jsonl` and `backup.json` are read from the same paths as Python,
 and forge (`FORGE_URL`) and the LLM helper (`LLM_URL`) are asked over HTTP with the same timeouts. Settings come from the installed
@@ -338,8 +336,7 @@ move are needed:** Java wrote nothing, and Python never stopped being the only w
 
 The store behind `/api/chat/*` moved to Java: PostgreSQL tables `conversation` and `conversation_refusals`, and the `switch:*`
 keys of `kv`. **From the merge on the Java backend is the only writer.** Code: `backend/src/main/java/dev/homelab/inbox/conversation/`
-(`ConversationStore`, `ConversationController`, `Clients`), the import in `.../db/ConversationImporter.java` and
-`ConversationCommand.java`. The Python side is a client: `bin/homelab_inbox/conversation.py` keeps its function names
+(`ConversationStore`, `ConversationController`, `Clients`). The Python side is a client: `bin/homelab_inbox/conversation.py` keeps its function names
 (`append`, `note`, `read`, `allowed`, `switch`, ...) and calls the backend on loopback with the facade secret, so the queue, the kitt
 door, notifications and the overview did not change.
 
@@ -367,50 +364,16 @@ Internal routes for the rest of the Python inbox (secret required, not reachable
 
 ### Failure behaviour (fail closed)
 
-The Java store answers 503 until the import has run (marker row `store:conversation` in `kv`) or while PostgreSQL is down. Python then:
+The Java store answers 503 while PostgreSQL is down. (Until HL-20 also until the import had run, which the row `store:conversation`
+in `kv` showed; a new box now starts with an empty conversation.) The Python inbox then:
 the chat door answers 503; `note()` (notifications, task rounds) logs and gives up; `allowed()` says no; `switch()` reads as on; `read()` and
 `append()` raise. Nothing is written to SQLite as a fallback: that would be a second writer.
 
 ### The import (the switch)
 
-`scripts/conversation-import.sh` does it, called by `scripts/21-inbox.sh` (after it installs the Python code) and by
-`scripts/27-backend.sh` (after it installs the jar). It **skips unless both are installed** (the Python code has `conversation.door`, the
-jar has `ConversationCommand`) and `inbox.db` exists, so whichever of the two scripts runs last does the import, in either order.
-It then stops `homelab-inbox` (no process of the old or the new code runs), runs, as `inbox-runner`:
-
-```sh
-sudo -u inbox-runner /usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar /usr/local/lib/homelab/inbox-backend/inbox-backend.jar \
-  import-conversation --sqlite /var/lib/homelab-inbox/inbox.db --if-not-imported
-```
-
-and starts `homelab-inbox` again. One PostgreSQL transaction: the old Java rows are replaced by the SQLite `conversation`,
-`conversation_refusals` and `kv switch:*` rows (ids kept, sequences reset, counts compared), and the marker is written last.
-`--if-not-imported` makes a re-run a no-op once Java owns the store, so it never overwrites what Java wrote after the switch. The other
-`kv` keys stay in SQLite. Without the flag a second import refuses (exit 2); `--replace` redoes it and is only for before the switch.
-
-**One writer at every moment.** Until the import the old Python code is the only writer. The import only runs when the Python code on
-disk is the M4 code, and it stops the service first, so the old code is no longer running when SQLite is read, and the M4 code never writes
-SQLite. From the marker on Java is the only writer. What can be lost is only availability, not data from the old store: while the new
-Python code runs but the import has not happened yet (a few minutes while the backend builds), the chat door answers 503 and
-notifications are not stored (logged); nothing is written anywhere else.
-
-### Rollback (revert the PR, then re-import into the Python store)
-
-Java must hand its data back to SQLite **with the jar of this PR, before the revert is installed** (the revert removes the command). With the
-Python inbox stopped, nothing writes either store:
-
-```sh
-sudo systemctl stop homelab-inbox
-sudo -u inbox-runner /usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar /usr/local/lib/homelab/inbox-backend/inbox-backend.jar \
-  export-conversation --sqlite /var/lib/homelab-inbox/inbox.db      # prints: export ok: conversation=N conversation_refusals=M switches=K (counts equal)
-# then merge the revert PR of this change; homelab-admin reruns 21-inbox.sh and 27-backend.sh (old Python code, old jar)
-sudo systemctl start homelab-inbox     # if the rerun did not already start it
-```
-
-`export-conversation` replaces `conversation`, `conversation_refusals` and the `switch:*` keys in `inbox.db` in one transaction (ids kept)
-and leaves every other table alone. Afterwards check `sqlite3 /var/lib/homelab-inbox/inbox.db 'select count(*), max(id) from conversation'`
-against the export line. The PostgreSQL copy stays as it is. If the revert was already installed, build this PR's jar from its merge commit
-and run the command above with it.
+Done in November 2026: the old `conversation`, `conversation_refusals` and `switch:*` rows were copied once, in one transaction,
+with the Python inbox stopped. From then on Java was the only writer. The import command, and the export that could hand the data
+back to the Python inbox, went with that inbox and its SQLite file (HL-20).
 
 ### After the merge: what to check
 
@@ -424,8 +387,8 @@ and run the command above with it.
 `python3 -m unittest tests.test_inbox_m4_parity` (needs the jar and PostgreSQL binaries): the reference inbox (old in-process store) and
 the inbox in front of Java get the same scripted requests with the tokens and permissions of `config/clients.json`, and must answer the same;
 then the same checks run against the Java base URL with the facade secret and `X-Inbox-Client` (per client of `clients.json`, plus the
-no-secret cases). Known difference: the wording of a JSON parse error (`bad request: ...`). Java: `ConversationStoreTest`,
-`ConversationImporterTest` (throwaway PostgreSQL). The other Python tests use `tests/conversation_fake.py`, an in-process stand-in for the store.
+no-secret cases). Known difference: the wording of a JSON parse error (`bad request: ...`). Java: `ConversationStoreTest`
+(throwaway PostgreSQL). The other Python tests use `tests/conversation_fake.py`, an in-process stand-in for the store.
 
 ## Memory writes (M5, H-024)
 
@@ -706,6 +669,8 @@ and owns `job_runs`, `job_state` and the `kv` keys of jobs; no route calls this 
   starting it is the K1 scheduler, which is off.
 
 **Switch:** the same `core.scheduler.enabled`. Off: `tick` and `releaseHeld` return without reading or writing anything.
+On (as on the box since the cut-over): `JobLoop` calls `tick` every `core.jobs.tick-seconds` (30), on its own thread, and at the
+start `InterruptedRuns` ends the local runs that a restart cut off (`docs/jobs.md`, "When a job starts").
 `askResearch`, `startClaude` and `dispatch` are not called by anything while no route exists (K8/H-027 will).
 
 Left out of K6: the HTTP side of the job pages and `/api/research` (routes, CSRF, JSON errors: K8), the chat permission for
@@ -768,7 +733,7 @@ and (once the scheduler is on, which needs real effects) by K7/H-027.
   merges nothing and notifies nobody, and only records the call. `CoreConfig` wires `CatchUp`, `RoundFinisher` and `RoundFlow`
   on those shadow effects.
 
-| Java test (`RoundFinishTest`) | Python test it ports |
+| Java test (`RoundFinishTest`; main merged in and the round itself: `RoundRunTest`) | Python test it ports |
 |---|---|
 | `aQuestionIsKeptInFullInTheConversationAndNotNotifiedTwice` | `test_inbox_events.test_questions_of_a_task_are_stored_in_full` |
 | `aCappedRoundKeepsItsWorkingCopyAndContinueCarriesOn` | `test_inbox_followups.test_capped_round_keeps_its_working_copy_for_continue` |
@@ -849,7 +814,8 @@ Jackson (non-ASCII is not escaped, as `json.dumps` does by default).
 
 ### Which Python test each Java test covers
 
-All Java tests are in `BriefsTest`; "new" marks behaviour of `briefs.py` that no Python test covers.
+The Java tests are in `BriefBuildsTest`, `BriefListTest`, `BriefPlannerTest`, `BriefContractsTest`, `BriefPrReviewTest` and
+`BriefHandoffTest` (shared: `BriefsFixture`); "new" marks behaviour of `briefs.py` that no Python test covers.
 
 | Java test | Python test |
 |---|---|
@@ -892,7 +858,7 @@ the Python gate still listens on 8121.
 |---|---|---|
 | `ChatActions` | `chat.py` | start task (daily cap from local midnight), answer, state, jobs, run job, research, drafts, two-step approval (token in `approvals`, one use, expires) |
 | `ChatDoor` | `server.py chat_door/chat_action` | `POST /api/chat/action`: loopback only, bearer token from `chat-<name>-token`, switches, forbidden actions. `entries` and `state` stay the conversation controller's. Over HTTP since H-028 W4a: `ChatDoorController` (`POST` and `GET /api/chat/action`); `FrontDoorFilter` and `FacadeSecretFilter` (front door on) let this one path through, because its checks are the door's own (peer address must be loopback, bearer token per client) and not the owner and CSRF checks. Tests: `ChatDoorHttpTest` |
-| `KittDoor` | `kitt.py`, `server.py kitt_door` | the peer check (`identify`: client header, socket owner = kitt's account, owner login from the gate) and all kitt routes. Over HTTP since H-028 W4b (front door on): `KittDoorFilter`, a servlet filter before `FrontDoorFilter`, answers every GET and POST that has an `X-Homelab-Client` header (a filter and not a controller, because `/api/jobs*` and `/api/log*` are also page routes); a call without the header goes on to the normal checks. Tests: `KittDoorHttpTest` (real `ProcPeers` on the kernel's table, another account, wrong owner, non-loopback addresses refused) |
+| `KittDoor` | `kitt.py`, `server.py kitt_door` | the peer check (`identify`: client header, socket owner = kitt's account, owner login from the gate) and all kitt routes, one class per area (`*Routes`). Over HTTP since H-028 W4b (front door on): `KittDoorFilter`, a servlet filter before `FrontDoorFilter`, answers every GET and POST that has an `X-Homelab-Client` header (a filter and not a controller, because `/api/jobs*` and `/api/log*` are also page routes); a call without the header goes on to the normal checks. Tests: `KittDoorHttpTest` (real `ProcPeers` on the kernel's table, another account, wrong owner, non-loopback addresses refused) |
 | `ProcPeers` | `peer_uid`, `account_uid` | owner of the loopback socket from `/proc/net/tcp(6)`, account from passwd; a non-loopback address has no peer uid, so the kitt door refuses it (403) |
 | `KittGate` | `gate.py` | owner check, identity headers set, forged ones dropped, 502 when kitt is down. `listen` refuses a wildcard host, and unless exposed (W5c) every non-loopback host; exposed, only loopback or `100.64.0.0/10` |
 | `TailscaleOwner` | `access.py Access` | `tailscale status/whois`, cached 5 min; no allow-all switch |
@@ -948,8 +914,8 @@ goes through `Sessions.route`, whose real implementation, a `Router.routeTask` c
 ## Real effects: `core.effects` and `LiveEffects` (H-028 W1)
 
 **The switch:** `core.effects` (env `CORE_EFFECTS`) is `shadow` (default) or `live`; any other value stops the start.
-`shadow` wires `ShadowEffects` (nothing leaves the process). `live` wires `LiveEffects`, a port of what `bin/homelab_inbox/`
-does outside the process. **The loops** (`SchedulerLoop`, `GitHubPollLoop`) start only with `core.effects=live` **and**
+`shadow` wires `ShadowEffects` (nothing leaves the process). `live` wires the real ones (`LiveConfig`: one class per group of
+effects, so a method nobody wrote does not compile), a port of what `bin/homelab_inbox/` did outside the process. **The loops** (`SchedulerLoop`, `GitHubPollLoop`) start only with `core.effects=live` **and**
 `core.scheduler.enabled=true`; with shadow effects and the scheduler on, the start fails ("needs a real RoundRunner");
 with the scheduler off there is no loop in either mode. `EffectsSwitchTest` covers every combination.
 
@@ -960,20 +926,45 @@ can never start the real Claude, `gh`, `git` or ntfy, even by mistake.
 
 | Effect | Class | How |
 |---|---|---|
-| Round | `LiveEffects` | `python3 -I $RUNNER_DIR/round.py <id> <session> <new\|resume> [research]` (env `TASK_CMD`), NDJSON read as `rounds.stream_claude`: turns, limits, cancel, 0-turn failure; prompt files in `share/<id>/` with the memory part of the system prompt |
-| Working copies: `prepare`, `sync`, `has`, `cleanup`, `kill`, `session`, `behind` | `LiveEffects` | `homelab-inbox-task` (`TASK_CMD`) |
-| Push of `inbox/<id>`, the service's copies, repo list | `LiveEffects`, `ServiceGit` | bundle, `git fetch`, `git push --force origin refs/inbox/<id>:refs/heads/inbox/<id>`, never main; `git clone/fetch/checkout` of `repos/<name>` with the token through a credential helper |
-| PR open, merge, reads | `Gh` | `gh pr create`, `gh pr merge --merge --match-head-commit`, `gh api` (token from `/etc/homelab/inbox-github-token` as `GH_TOKEN`) |
+| Round | `LiveSessions`, `ClaudeRound`, `RoundPrompts` | `python3 -I $RUNNER_DIR/round.py <id> <session> <new\|resume> [research]` (env `TASK_CMD`), NDJSON read as `rounds.stream_claude`: turns, limits, cancel, 0-turn failure; prompt files in `share/<id>/` with the memory part of the system prompt |
+| Working copies: `prepare`, `sync`, `has`, `cleanup`, `kill`, `session`, `behind` | `LiveCopies`, `InboxTaskCli` | `homelab-inbox-task` (`TASK_CMD`) |
+| Push of `inbox/<id>`, the service's copies, repo list | `LiveCopies`, `LiveEffects`, `ServiceGit` | bundle, `git fetch`, `git push --force origin refs/inbox/<id>:refs/heads/inbox/<id>`, never main; `git clone/fetch/checkout` of `repos/<name>` with the token through a credential helper |
+| PR open, merge, reads | `LiveEffects`, `Gh` | `gh pr create`, `gh pr merge --merge --match-head-commit`, `gh api` (token from `/etc/homelab/inbox-github-token` as `GH_TOKEN`) |
 | Router, planner, reviewer | `LiveClaude` | `runner/route.py`, `homelab-inbox-task plan r<id>`, `runner/review.py`; `share/r<id>` and `share/v<id>` written and removed |
 | Briefs: product repo, setup/handoff PRs, review comment, diff, repo profiles, new repos | `LiveBriefs` | git in `repos/product` (commit to main, handoff branch), `gh api` |
 | Jobs: box overview, pages, GitHub, scripts, local model | `LiveJobIo` | `homelab-overview`, `curl`, `gh api`, `homelab-inbox-task script`, `curl` to the LLM helper |
 | Memory steps, history | `LiveMemory` + `MemoryDoor` | the Java memory store (`MemoryRepo`, `MemoryWriter`, `MemoryReader`) |
 | Skill proposals | `LiveSkills` | branch `skill/<name>-<id>`, `gh pr create`, row in `skill_prs` |
-| Notifications | `LiveEffects` | `curl` to ntfy (token through a curl config on stdin), conversation entry first; `NTFY_FAKE=1` only logs |
-| Task log | `LiveEffects` | `logs/<key>.log`, secrets hidden |
+| Notifications | `Notifications`, `NtfyPush` | `curl` to ntfy (token through a curl config on stdin), conversation entry first; `NTFY_FAKE=1` only logs |
+| Task log | `LiveTaskLog` | `logs/<key>.log`, secrets hidden |
 
-The round flow, the router, the planner, the reviewer and the research lookups are beans of the core that call these
-effects; `LiveEffects` gets them late (`LiveEffects.Late`) to avoid a cycle.
+The round flow and the reviewer are beans of the core that call these effects; `LiveEffects` looks them up when it uses them,
+to avoid a cycle.
+
+## The Claude usage limit (HL-7)
+
+One place knows whether Chris's Claude usage limit is reached: `limit/LimitMemory` (`kv` key `claude:limit`, so it survives a
+restart). Everything that runs Claude reports to it, so a limit that one part hits is known to all others at once.
+
+| Who reports | How |
+|---|---|
+| Inbox tasks and jobs, the task router, the brief planner and reviewer, job drafts, kitt's lookups, idea runs | `limit/LimitWatch`, around the one `CommandRunner` |
+| Kitt's working session | `work/WorkingSessions`, on Claude's events |
+| The LLM router | `POST /api/local/limit` |
+
+- **States.** `reached`: until the reset time Claude gave, else for an hour. `not_reached`: Claude answered in the last half
+  hour. `unknown`: anything else, also once a reset time has passed. `reached` in the JSON is then `null`, never `false`.
+- **The words** the CLI uses, and the reset times in them, are only in `limit/LimitMessage`. A new wording goes there, with
+  a line in `LimitMessageTest`. A "rate limit" is not the usage limit: it is over within a minute.
+- **Who reads it.** The scheduler (no queued task starts while it is reached), idea runs, the CI repair, kitt
+  (`GET /api/own` and `/api/own/limit`) and the homelab page, which gets changes over `GET /api/stream/overview`.
+- **`/api/local/limit`** is for the box's own services: `GET` gives the state, `POST` reports
+  (`{"source", "answered": true}` or `{"source", "stdout", "stderr", "exit"}`) and answers the state plus `limit`, whether that
+  run failed on the limit. Only loopback connections that are owned by an account in `limit.accounts` (default `claude,forge`)
+  get in, by the kernel's socket table. Every process of those accounts can report; a wrong report only delays work, and
+  the next answer of Claude corrects it.
+- **Asking costs nothing.** Only `POST /api/own/limit/check` and the start of an idea run may spend one tiny Claude call,
+  through the router's `POST /v1/limit/check`, and only when no recent answer says how it is.
 
 ## Job routes in Java (H-028 W3a)
 
@@ -995,7 +986,7 @@ called `research` takes the name, then it is the 404 page), `POST /research/ask`
 makes a ready draft and redirects to it; an unknown or broken agent is the 404 page "Onbekende of kapotte agent.") and
 `POST /discord/(discord|discord_approvals|kitt)/(on|off)` (`ConversationStore.setSwitch`, 303 to `/#discord` or `/#kitt`).
 A question starts Claude through `JobEngine`, so in shadow nothing runs. Origin and CSRF are the front door's. Tests:
-`JobControllerTest`.
+`ResearchRoutesTest`.
 
 ## Draft and run routes in Java (H-028 W2b)
 
@@ -1048,7 +1039,7 @@ and puts `frontend/dist` in the jar under `ui/dist/`; the stylesheet and fonts a
 (`/usr/local/lib/homelab/`, where `scripts/21-inbox.sh` installs them) when they have a build, else the copy inside the
 jar (unpacked once to a temp directory; the unit has `PrivateTmp`).
 
-**Cut-over (X1b):** the unit gets a drop-in with `BACKEND_PORT=8105` on loopback and `INBOX_PUBLIC_PORT=8105` on the tailnet address; the public port may equal the main port only when `server.address` is a loopback address, and `PublicPortGuard` then tells the connectors apart by the address the request came in on (`docs/inbox.md`, "Cut-over to the Java inbox").
+**Two listeners on 8105:** `BACKEND_PORT` on loopback and `INBOX_PUBLIC_PORT` on the tailnet address. They may be equal only when `server.address` is a loopback address; `PublicPortGuard` then tells the connectors apart by the address the request came in on.
 
 **Host and port** come from `BACKEND_HOST` (default `127.0.0.1`) and `BACKEND_PORT` (default `8130`), as before.
 The second tailnet connector is described below (W5b); the kitt gate is described under "Kitt gate connector (W5c)".

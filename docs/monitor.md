@@ -13,7 +13,7 @@
 | `llm` | de LLM-helper (F-017) antwoordt |
 | `deploy` | de sync-lus van F-018 loopt en geen sync of deploy faalt |
 | `svc:<naam>` | elke gedeployde service of compose-repo draait (compose: alle containers `running`, niet `unhealthy`), and gives a good answer on its address in `config/health-urls.conf` (HL-5): a running process that answers with an error is FAIL |
-| `forge` | WARN when forge is paused and its log has nothing new for more than `FORGE_PAUSED_MAX_HOURS` (24), with the reason forge gives |
+| `forge` | WARN when forge is paused and its log has nothing new for more than `FORGE_PAUSED_MAX_HOURS` (24), with the reason forge gives; WARN at once when forge reports a `fault` (something only you can solve) |
 | `webhook` | the GitHub webhook receiver (`homelab-webhook.service`, H-030) runs; FAIL when it is stopped, WARN when it is not installed |
 | `webhook-miss` | WARN when a repo got a new `main` commit that only the 10-minute poll of `homelab-deploy` found: no webhook hint at or after the moment of the find (`last_found` and `last_hint_at` in the repo's state file, `docs/projects.md`). Clears when a later commit is announced by a webhook |
 | `voice` | the last run of `bin/homelab-voice-check` (H-034), started after every homelab deploy, after a start of the box and daily (`homelab-voice-check.timer`): OK when every call passed, FAIL with the calls that failed, WARN when it has not run yet or its result is older than `VOICE_MAX_AGE_HOURS` (48). Details in `docs/voice.md` ("Deployed check") |
@@ -57,7 +57,7 @@ zijn alleen voor root: Claude kan ze niet lezen.
 
 **Wat erin zit** (`config/backup.list`): de Tailscale-identiteit, de SSH-hostkeys, de logins van Claude Code en `gh`
 (en Claudes geheugen), de tokens in `/etc/homelab` (deploy, ntfy, heartbeat), de ntfy-gebruikers, de gegevens van de
-claude-dashboard (gekoppelde apparaten), het LLM-gebruikslog, het logboek van machinewijzigingen en de staat van
+claude-dashboard (gekoppelde apparaten), het logboek van machinewijzigingen en de staat van
 `homelab-admin`. SQLite-bestanden worden met de backup-API gekopieerd, zodat ze heel zijn.
 Also the Obsidian second-brain vault (`/srv/obsidian/second-brain`, with its git history). After a restore, link its
 nightly timer again as `claude`: see "Nightly sync" in the vault's `CLAUDE.md`. The code map (`/srv/obsidian/code-map`)
@@ -71,11 +71,13 @@ same mode (`0600`, folder `0700`) and same retention as the tar.gz (14 days, the
 database does not exist yet it is listed under `missing` in the status; a failing `pg_dump` makes the status fail, so
 the health check notices, and the other databases still get their dump. `homelab-backup list` shows the dumps too.
 
-The two games are in it the same way (HL-23):
+The LLM logs (`pg_dump: llm`, HL-18, `docs/router.md`) and the two games (HL-23) are in it the same way:
 
 | Database | Line in `config/backup.list` | Where it runs |
 | --- | --- | --- |
+| `llm` (LLM router and helper) | `pg_dump: llm` | The box's own PostgreSQL |
 | `ashfall` (ashfall-world) | `pg_dump: ashfall` | The box's own PostgreSQL |
+| `sdlc_studio` (sdlc-studio) | `pg_dump: sdlc_studio` | The box's own PostgreSQL |
 | `pixelquest` (pixel-quest) | `docker_pg_dump: pixel-quest db pixelquest pixelquest` | The project's container, in the rootless Docker of `deploy` |
 
 A container that does not run is an error, not a missing database: its data exists and got no dump.
@@ -101,8 +103,8 @@ sudo homelab-backup run         # nu een backup
 3. `sudo homelab-backup restore <bestand>`: stopt Tailscale, ntfy, de LLM-helper, homelab-admin en de dashboard,
    zet de bestanden terug (met eigenaar en rechten), start ze weer en herstart `ssh` (voor de oude hostkeys).
 4. Controle: `tailscale status` toont de box als `homelab` met het oude adres (haal een dubbele `homelab-1` weg in
-   de Tailscale-admin); `ssh homelab` vanaf Windows geeft geen hostkey-waarschuwing; `claude` en `gh auth status` zijn ingelogd; `llm usage` en `homelab-admin changes` tonen de
-   oude geschiedenis; `homelab-health` slaagt.
+   de Tailscale-admin); `ssh homelab` vanaf Windows geeft geen hostkey-waarschuwing; `claude` en `gh auth status` zijn ingelogd; `homelab-admin changes` toont de
+   oude geschiedenis; `homelab-health` slaagt. `llm usage` shows the old calls after the dump of `llm` is restored (below).
 
 Het is een gewone tar.gz: zonder het script kan het ook met `sudo tar -xzpf <bestand> -C /` (diensten eerst stoppen).
 
@@ -132,6 +134,17 @@ sudo runuser -u postgres -- dropdb inbox_restore_test
 **Real restore after a rebuild**: run `scripts/28-inbox-db.sh` (empty `inbox` and role), stop the backend, then
 `pg_restore --clean --if-exists --no-owner --role inbox_app --dbname inbox "$D"` as `postgres`, start the backend again.
 Flyway sees its own history table in the dump and does not run `V1` twice.
+
+### Restore the LLM logs
+
+Run `scripts/17-llm.sh` first: it makes the roles and the empty database. Then stop `llm-router` and `llm-helper`, and as
+`postgres`: `pg_restore --clean --if-exists --dbname llm "$D"` with the `.llm.dump` (its tables belong to `postgres`, so no
+`--no-owner` or `--role`). Start both services again.
+
+### Restore sdlc-studio
+
+Run `scripts/34-sdlc-studio.sh` (account, role and empty database), stop `homelab-app-sdlc-studio`, and as `postgres`:
+`pg_restore --clean --if-exists --no-owner --role sdlc_studio --dbname sdlc_studio "$D"`. Start the service again.
 
 ### Restore one of the games
 

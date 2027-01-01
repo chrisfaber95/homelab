@@ -45,8 +45,8 @@ class JobEngineTest {
     }
 
     private JobEngine engine(JobSettings settings, CoreSettings core) {
-        return new JobEngine(runs, store, core, settings, () -> jobs, fx, fx, fx, fx, fx, cancelled, Runnable::run, clock,
-                "http://h:8105");
+        return new JobEngine(runs, store, core, settings, () -> jobs, new JobEngine.Outside(fx, fx, fx, fx),
+                new CoreRuntime(cancelled, Runnable::run, clock, "http://h:8105"));
     }
 
     private Map<String, Object> run(long id) {

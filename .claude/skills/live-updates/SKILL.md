@@ -50,7 +50,7 @@ in the tab's one stream.
   `GET /api/log/<key>?from=<next>`; the stream needs an equivalent resume position.
 - A finished task shows its final state without a reload.
 - Conversation: the entry `id` is the cursor (`docs/conversation.md`). The bot's cursor moves only after an entry is
-  delivered (`Bot.relay_once` in `discord-bot/bot_core.py`), so a failure retries it and a restart skips what arrived.
+  delivered (`Relay` in `discord-bot/bot_relay.py`), so a failure retries it and a restart skips what arrived.
   Keep that: after a reconnect or bot restart each entry reaches Discord once. On first start history is not replayed,
   and the bot's own echoes stay unrepeated.
 

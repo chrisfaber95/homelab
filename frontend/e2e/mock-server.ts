@@ -1,7 +1,7 @@
 // A mock of the backend that can hold a stream open, go silent, drop connections and be stopped and started again, which
 // a fulfilled `page.route` cannot (it sends one body and ends). It serves the built frontend, the JSON of fixtures.ts
-// and the push streams of docs/dashboard.md ("Push streams"): /api/stream/overview, /api/stream/log/<key> and the
-// page streams /api/stream/tasks, /jobs and /briefs.
+// and the push streams of docs/dashboard.md ("Push streams"): /api/stream/overview, /api/stream/log/<key>, the page
+// streams /api/stream/tasks, /jobs, /briefs and /research, and the item streams /api/stream/{job,draft,run}/<key>.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import type { Socket } from "node:net";
@@ -19,10 +19,17 @@ export const MEASURE_AFTER = 300; // ms
 
 export interface LiveItem { key: string; title: string; what: string; repo: string; model: string; url: string; cancel: string | null; started: string }
 interface LogLine { at: string; kind: string; text: string }
+/** `key` is set on a log stream, `page` (the API path whose body each `state` event carries) on a page or item stream. */
 interface Conn { res: ServerResponse; key?: string | undefined; page?: string | undefined; muted: boolean }
 
-/** The page streams of the tasks, jobs and briefs pages: stream name -> the API path whose body each `state` event carries. */
-const PAGE_STREAMS: Record<string, string> = { tasks: "/api/tasks", jobs: "/api/jobs-page", briefs: "/api/briefs" };
+/** The page streams: stream name -> API path. */
+const PAGE_STREAMS: Record<string, string> = { tasks: "/api/tasks", jobs: "/api/jobs-page", briefs: "/api/briefs", research: "/api/research" };
+
+/** The API path behind a page or item stream; undefined for the overview and the logs. */
+function pagePath(stream: string): string | undefined {
+  const name = stream.slice("/api/stream/".length);
+  return PAGE_STREAMS[name] ?? (/^(job|draft|run)\/[\w-]+$/.test(name) ? `/api/${name}` : undefined);
+}
 
 const liveItem = (n: number, what: string): LiveItem => ({
   key: `t${n}`, title: `inbox #${n}`, what, repo: "homelab", model: "claude-sonnet-5-5", url: `/task/${n}`,
@@ -36,14 +43,14 @@ export class MockServer {
   private readonly conns = new Set<Conn>();
   private port = 0;
   /** The `/api/live` body, and what a new overview stream starts with. */
-  live = { items: [liveItem(274, "Add a visual regression baseline")], queued: 1, activity: "Claude is working" };
+  live: { items: ReturnType<typeof liveItem>[]; queued: number; activity: string; usage_limit?: object } = { items: [liveItem(274, "Add a visual regression baseline")], queued: 1, activity: "Claude is working" };
   /** The Home card's state: what a new overview stream starts with, sent as the `home` event. */
   home: Record<string, unknown> = HOME_STATE;
   /** Log lines by key ("t270"), and the keys that are finished. */
   readonly logs = new Map<string, LogLine[]>();
   readonly finished = new Set<string>();
   task: Record<string, unknown> = { ...(API["/api/tasks/270"] as object), refresh: true, status: "running", status_text: "running", log: undefined };
-  /** The bodies of the page streams (tasks, jobs, briefs), by API path; change one with `setPage`. */
+  /** The bodies of the page and item streams, by API path; change one with `setPage`. An item without a body is a 404. */
   readonly pages = new Map<string, unknown>(Object.values(PAGE_STREAMS).map((p) => [p, structuredClone(API[p])]));
   /** Stream requests answered with 503 while true (a backend that is down but whose port answers). */
   refuse = false;
@@ -87,10 +94,16 @@ export class MockServer {
     for (const c of this.conns) if (!c.muted && !c.key && !c.page) this.sse(c, "state", live);
   }
 
-  /** Change a page's data (`/api/tasks`, `/api/jobs-page` or `/api/briefs`) and push it to the open streams of that page. */
+  /** Change the data of a page or item (by API path) and push it to its open streams. */
   setPage(path: string, body: unknown): void {
     this.pages.set(path, body);
-    for (const c of this.conns) if (!c.muted && c.page && PAGE_STREAMS[c.page] === path) this.sse(c, "state", body);
+    for (const c of this.conns) if (!c.muted && c.page === path) this.sse(c, "state", body);
+  }
+
+  /** An item is deleted: its streams get `gone` and close. */
+  deletePage(path: string): void {
+    this.pages.delete(path);
+    for (const c of [...this.conns]) if (c.page === path) { this.sse(c, "gone", {}); c.res.end(); }
   }
 
   /** The home state changes: every open overview stream gets a `home` event (and no `state` event). */
@@ -111,13 +124,16 @@ export class MockServer {
     for (const c of this.conns) if (!c.muted && c.key === key) this.sse(c, "lines", { lines: [lines[lines.length - 1]], next: lines.length }, lines.length);
   }
 
-  /** The task ends: the page data changes, `done` goes out and the streams close. */
+  /** The data of the task or run a log belongs to: the `detail` of its `done` event. */
+  private detail(key: string): unknown { return key.startsWith("r") ? this.pages.get(`/api/run/${key.slice(1)}`) : this.task; }
+
+  /** The task (or the run, whose final data is set with `setPage`) ends: `done` goes out and the log streams close. */
   finish(key: string): void {
     this.finished.add(key);
-    this.task = { ...this.task, status: "done", status_text: "done", refresh: false, ended: new Date().toISOString() };
+    if (key.startsWith("t")) this.task = { ...this.task, status: "done", status_text: "done", refresh: false, ended: new Date().toISOString() };
     for (const c of [...this.conns]) {
       if (c.key !== key || c.muted) continue;
-      this.sse(c, "done", { next: this.log(key).length, done: true, detail: this.task }, this.log(key).length);
+      this.sse(c, "done", { next: this.log(key).length, done: true, detail: this.detail(key) }, this.log(key).length);
       c.res.end();
     }
   }
@@ -149,9 +165,10 @@ export class MockServer {
   private stream(path: string, req: IncomingMessage, res: ServerResponse): void {
     this.attempts += 1;
     if (this.refuse) { res.writeHead(503).end(); return; }
+    const page = pagePath(path);
+    if (page && !this.pages.has(page)) { res.writeHead(404).end(); return; }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     const log = /^\/api\/stream\/log\/([tr]\d+)$/.exec(path);
-    const page = /^\/api\/stream\/(tasks|jobs|briefs)$/.exec(path)?.[1];
     const conn: Conn = { res, key: log?.[1], page, muted: false };
     this.conns.add(conn);
     res.on("close", () => this.conns.delete(conn));
@@ -163,11 +180,11 @@ export class MockServer {
       const lines = this.log(key);
       if (lines.length > from) this.sse(conn, "lines", { lines: lines.slice(from), next: lines.length }, lines.length);
       if (this.finished.has(key)) {
-        this.sse(conn, "done", { next: lines.length, done: true, detail: this.task }, lines.length);
+        this.sse(conn, "done", { next: lines.length, done: true, detail: this.detail(key) }, lines.length);
         res.end();
       }
     } else if (page) {
-      this.sse(conn, "state", this.pages.get(PAGE_STREAMS[page] as string));
+      this.sse(conn, "state", this.pages.get(page));
     } else if (path === "/api/stream/overview") {
       this.sse(conn, "home", this.home);
       this.sse(conn, "state", this.live);

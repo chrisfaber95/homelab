@@ -174,34 +174,10 @@ A retry never resumes a session that does not exist (inbox 235): if a round was 
 
 ## Cut-over to the Java backend: the data step (H-027 X1a)
 
-`scripts/inbox_cutover.py` moves the last data of the old Python inbox (`inbox.db`) to PostgreSQL right before the switch.
-It does not switch anything: no port, no unit is enabled, disabled or changed (another task does that). Run it as root from
-root's clone, only when H-023 to H-026 are merged and installed:
-
-```sh
-sudo python3 /var/lib/homelab/repo/scripts/inbox_cutover.py
-```
-
-In this order:
-
-1. **Guard.** Any task with status `running` in `inbox.db` means: exit 1 with `REFUSED ... task(s) running`, nothing changed.
-   Wait for the task or cancel it, then run again. The check is repeated after step 2 (a task that started in between).
-2. **Stop** `homelab-inbox`, so nothing writes `inbox.db` any more.
-3. **Final import**: a consistent snapshot of `inbox.db` (SQLite backup API, WAL included), then `import-sqlite` of the jar
-   (`backend/README.md`, "One-off import") as `inbox-runner`.
-4. **Row counts** per table, snapshot against PostgreSQL: `tasks`, `job_runs`, `job_state`, `drafts`, `skill_prs`. (`conversation`,
-   `conversation_refusals`, `approvals` and the `switch:*` keys are Java's since H-024 M4, so they are not compared.) Any
-   difference: exit 1, and `homelab-inbox` is started again if it was running: the old inbox stays in place.
-5. **Keep the copies** in `/var/backups/homelab/inbox-cutover-<YYYY-MM-DD>/` (0700): `inbox.db` (the final copy) and
-   `inbox.dump` (a fresh `pg_dump --format=custom` of `inbox`). Both paths are printed. Keep them for one release; X2 removes
-   them. `homelab-backup` does not prune this directory. To roll back after the switch, restore from them (Q9: data written
-   since the switch is lost).
-
-On success `homelab-inbox` stays stopped, ready for the switch. Safe to rerun: the import refuses a non-empty database, so a
-marker `cutover-import.json` next to `inbox.db` records the hash of the imported snapshot; the same `inbox.db` skips the import
-and only compares and backs up again. A changed `inbox.db` with already filled tables aborts: empty the tables first
-(`backend/README.md`). Options (flags or `CUTOVER_*` environment variables): `--inbox-db`, `--jar`, `--java`, `--backup-root`,
-`--runner`, `--pg-run`, `--unit`, `--database`. Tests: `python3 -m unittest tests.test_inbox_cutover`.
+Done on 2026-11-28: `scripts/inbox_cutover.py` copied the last data of the old Python inbox (`inbox.db`) to PostgreSQL, with equal
+row counts per table, and kept `inbox.db` and a `pg_dump` in `/var/backups/homelab/inbox-cutover-<date>/`. HL-20 removed the
+script, after the cut-over was final; commit `a7ff5c8` still has it. `changes/0010` and `changes/0011` below called it. They have
+run, and now stop at their first checks when they are started again.
 
 ## Staging the Java inbox (H-028 S1)
 
@@ -235,10 +211,10 @@ runs **from such a device** (the phone, or a laptop on the tailnet), not from th
    must print `403` (the box is not one of the owner's devices). `apply.sh` does this itself. `ss -ltnp | grep 8125` must show
    only `100.85.70.34:8125`.
 2. **Contract tests.** From an owner device with a clone of the repo:
-   `INBOX_CONTRACT_BASE_URL=<staging> python3 tests/test_inbox_contract.py`. Every case that arranges state inside the Python
-   process skips. The door cases (`ChatDoor`, `KittDoor`) are loopback-only by design and answer 403 on 8125; run those on the box
-   against the loopback port: `INBOX_CONTRACT_BASE_URL=http://127.0.0.1:8131 INBOX_CONTRACT_CHAT_TOKEN=<token of a client with read>
-   python3 -m unittest tests.test_inbox_contract.ChatDoor`. The POST cases write to staging's database only.
+   `INBOX_CONTRACT_BASE_URL=<staging> python3 tests/test_inbox_contract.py`. The cases only read.
+   The chat door (`ChatDoor`) is loopback-only by design and answers 403 on 8125; run those cases on the box against the
+   loopback port: `INBOX_CONTRACT_BASE_URL=http://127.0.0.1:8131 INBOX_CONTRACT_CHAT_TOKEN=<token of a client with read>
+   python3 -m unittest tests.test_inbox_contract.ChatDoor`.
 3. **`/api/tasks` against 8105.** From the same device, at a moment when no task changes:
    `curl -s http://homelab.tail4eb878.ts.net:8105/api/tasks | python3 -m json.tool --sort-keys > py.json`, the same for
    `<staging>/api/tasks` into `java.json`, then `diff py.json java.json`. The copy was taken when `apply.sh` ran: tasks
@@ -320,6 +296,8 @@ memory, search, forge, SSH); a small test task runs through to a PR; a Discord m
 `journalctl -u homelab-inbox-backend` is not readable for `claude`; ask Chris, or look at the task logs on the page.
 
 ### Rollback (Q9)
+
+History: since January 2027 the live settings are in the unit itself, and there is nothing left to roll back to.
 
 Revert the PR, then enable the old unit. In this order, so the files still exist:
 

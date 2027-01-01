@@ -121,7 +121,7 @@ Getest met `openai` 3.37 voor Python.
 
 ## Usage-log
 
-Elke call, ook een mislukte, staat in `/var/lib/llm-helper/usage.db` (SQLite, tabel `calls`): tijd (UTC), caller,
+Elke call, ook een mislukte, staat in de PostgreSQL-database `llm`, tabel `calls` (`docs/router.md`, "Where the log lives"): tijd (UTC), caller,
 apparaat, job, model, duur, gelukt of niet, foutmelding, tokens en het deel van het model dat op de GPU zat.
 `llm usage --days N` toont de totalen per caller en per job, en per model het laagste GPU-aandeel. Op de desktop hoort
 dat 100% te zijn; is het lager, dan past het model met zijn context niet in het VRAM: kies een kleiner model of een

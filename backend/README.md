@@ -1,22 +1,18 @@
 # backend
 
-Spring Boot backend of the homelab inbox (brief H-023, plan `docs/architecture/inbox-split.md`). It runs beside the
-Python inbox. It has `GET /api/backend/health` and, since H-024 M1, the read routes `GET /api/overview`, `GET /api/live`
-and `GET /api/log/{key}` (package `dev.homelab.inbox.read`; see `docs/inbox-backend.md`). Nothing else is switched over.
+Spring Boot backend of the homelab inbox (brief H-023, plan `docs/architecture/inbox-split.md`): since H-028 it is the
+inbox. What is where: `docs/inbox-backend.md` and the map in `CLAUDE.md`.
 
 - Java 21, Spring Boot 4.1.2 (the parent POM pins all plugin and dependency versions), Maven 3.9.16 through the
   wrapper (`mvnw`, version and checksum in `.mvn/wrapper/maven-wrapper.properties`).
 - Dependencies: web, JDBC, Flyway (with its PostgreSQL module), pgjdbc, junixsocket (pgjdbc over the Unix socket; the
-  database has no TCP listener), sqlite-jdbc (only for the one-off import) and the test starter. The datasource and Flyway auto-configuration are still switched
-  off in `application.properties`: the running service has no database connection until the install and import tasks
-  (B3) add it. The migrations below are exercised by the tests and by `import-sqlite`.
+  database has no TCP listener) and the test starter. The datasource and Flyway auto-configuration are switched off in
+  `application.properties`: `ConversationDb` opens the connections and applies the migrations below on first use.
 
 ## Read routes (H-024 M1)
 
-`GET /api/overview`, `/api/live` and `/api/log/{key}` live in `src/main/java/dev/homelab/inbox/read/`. They read the Python
-inbox's files read-only (`inbox.db` through sqlite-jdbc, logs, job files, monitor state), so the tests build the same
-state for both servers: `python3 -m unittest tests.test_inbox_m1_parity` from the repo root (needs `./mvnw package` first;
-CI runs it). Details and the rollback: `docs/inbox-backend.md`.
+`GET /api/overview`, `/api/live` and `/api/log/{key}` live in `src/main/java/dev/homelab/inbox/read/`. They read the
+PostgreSQL database `inbox` and, read-only, the logs, the job files and the monitor state. Details: `docs/inbox-backend.md`.
 
 ## Build and test
 
@@ -41,51 +37,16 @@ Flyway migrations are in `src/main/resources/db/migration/`.
   `skill_prs`, `kv`, `conversation`, `conversation_refusals`, `approvals`): same table and column names, matching types
   (TEXT to `text`, INTEGER to `integer`, REAL to `double precision`), the same primary keys and NOT NULL/DEFAULT rules.
   SQLite has no other indexes, so there are none. Integer ids that SQLite assigns itself are identity columns that also
-  accept explicit values, so the import (B5) can keep the old ids; it must reset the sequences afterwards.
+  accept explicit values, so the import of 2026-11-28 could keep the old ids.
 - **`V1` is never edited.** Every later schema change is a new migration (`V2__<what>.sql`, `V3__...`), also a fix to
   a mistake in an earlier one. Flyway refuses to start when an applied migration changed (checksum).
 - `BaselineMigrationTest` runs the migrations on a throwaway cluster and checks the 9 tables and their columns.
 
-## One-off import of `inbox.db` (B5)
+## The old SQLite data
 
-`import-sqlite` loads the old SQLite database into the PostgreSQL database `inbox`. It is a command mode of the jar
-(no Spring context, no web server), run by hand on the box. It does not run on its own and nothing calls it.
-
-```sh
-# as inbox-runner (the only account the database lets in as inbox_app, see docs/inbox-db.md)
-sudo -u inbox-runner java -jar /usr/local/lib/homelab/inbox-backend/inbox-backend.jar import-sqlite --sqlite /var/lib/homelab-inbox/inbox.db
-```
-
-Options: `--socket-dir` (default `/var/run/postgresql`), `--port` (`5432`), `--database` (`inbox`), `--user`
-(`inbox_app`), or `--url <jdbc url>` to replace the first three, and `--mode full|final` (default `full`).
-
-`--mode final` is the cut-over's last import (`scripts/inbox_cutover.py`, H-028 X1b), for a database where Java already
-owns the conversation, the refusals, the approvals and the `switch:*` keys (H-024 M4). It loads only `tasks`, `job_runs`,
-`job_state`, `drafts` and `skill_prs` (all five must be empty in PostgreSQL, else exit 2) and the `kv` rows that are not
-Java's (`switch:*` and `store:*` are skipped). Those other keys were Python's until the cut-over, so SQLite's value replaces
-one PostgreSQL already has, and the command lists the keys it replaced. It refuses (exit 1) unless the conversation store
-was moved first (`store:conversation` in `kv`). `inbox.db` may lack the Java-owned tables; any other unknown table or
-column still fails. The Java-owned tables are not touched.
-
-Behaviour of the full mode:
-
-- Applies the Flyway migrations first (a no-op when `V1` is there), then opens `inbox.db` **read-only**
-  (`SQLITE_OPEN_READONLY`) in one read transaction: one consistent snapshot, no write lock, the file is not changed.
-  A database in WAL mode is read through the `-wal` and `-shm` files next to it, so the account needs access to them.
-- Locks the nine tables in PostgreSQL and **refuses (exit 2, nothing written)** when any of them has a row.
-- Copies all nine tables in **one PostgreSQL transaction**, keeping the old ids, then compares the row count of every
-  table (SQLite snapshot against PostgreSQL). On any difference it prints `MISMATCH <table>: sqlite=<n> postgres=<m>`,
-  rolls back and exits 1. Any other error (a value that does not fit its column, a SQLite table or column PostgreSQL
-  lacks, a lost connection) also rolls back and exits 1.
-- Resets every identity sequence to `max(id) + 1` just before the commit (a sequence change is not transactional, so
-  this is the last step), then commits and prints the counts; exit 0.
-
-After a failure the database is empty again, so re-run the command after fixing the cause. To start over after a
-successful import, empty the nine tables by hand first (or drop and re-create the database with
-`scripts/28-inbox-db.sh`); the command never deletes anything itself. Exit codes: 0 done, 1 failed or count mismatch,
-2 target not empty or bad usage.
-
-Tested by `SqliteImporterTest` on a small SQLite fixture and the throwaway cluster, including a forced count mismatch.
+`inbox.db` was imported on 2026-11-28, at the cut-over to this backend (H-028 X1b). The importers and the SQLite driver were
+removed afterwards (HL-20), so the jar has no import command for it any more; git history has them. A new box gets its data
+from the database dump in the backup, or starts empty: the migrations make the tables on first use.
 
 ## Run
 
@@ -95,8 +56,7 @@ curl http://127.0.0.1:8130/api/backend/health
 # {"status":"ok","service":"homelab-inbox-backend"}
 ```
 
-It binds to loopback only. `BACKEND_HOST` (default `127.0.0.1`) and `BACKEND_PORT` (default `8130`) override this; the
-port is also in `config/inbox.conf` (`BACKEND_PORT`). Never set `BACKEND_HOST` to anything but a loopback
+It binds to loopback only. `BACKEND_HOST` (default `127.0.0.1`) and `BACKEND_PORT` (default `8130`; 8105 on the box) override this. Never set `BACKEND_HOST` to anything but a loopback
 address.
 
 ## On the box

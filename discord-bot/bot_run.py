@@ -1,15 +1,18 @@
-"""Connects core.Bot to Discord (discord.py). Only connects outward: no server, no listening port.
+"""Connects bot_core.Bot and bot_relay.Relay to Discord (discord.py). Only connects outward: no server, no listening port.
 Settings come from the environment (systemd: docs/discord.md); the two tokens come from systemd credentials."""
 import io
 import logging
 import os
 import sys
+import time
 
 import discord
 from discord import app_commands
 
 from bot_client import Api
-from bot_core import Bot, Cursor, Ctx, in_place
+from bot_core import Bot
+from bot_ctx import Ctx, in_place
+from bot_relay import Cursor, Relay
 from bot_scrub import scrub
 
 log = logging.getLogger("discord-bot")
@@ -64,14 +67,14 @@ class DiscordCtx(Ctx):
 
 
 class DiscordBot(discord.Client):
-    def __init__(self, bot, owner_id, channel_id=None):
+    def __init__(self, bot, relay, owner_id, channel_id=None):
         intents = discord.Intents.default()  # DMs carry their text without the message-content intent
         if channel_id:
             # A server channel does not: without this privileged intent (switched on in the Developer Portal too,
             # docs/discord.md) a plain message arrives empty.
             intents.message_content = True
         super().__init__(intents=intents)
-        self.core, self.owner_id, self.tree = bot, owner_id, app_commands.CommandTree(self)
+        self.core, self.relay, self.owner_id, self.tree = bot, relay, owner_id, app_commands.CommandTree(self)
         self.channel_id, self.place = channel_id, None
         self._commands()
 
@@ -125,7 +128,7 @@ class DiscordBot(discord.Client):
 
     async def setup_hook(self):
         await self.tree.sync()
-        self.loop.create_task(self.relay_loop())  # one long-lived stream, see Bot.run_stream
+        self.loop.create_task(self.relay_loop())  # one long-lived stream, see Relay.run
 
     async def on_message(self, message):
         if message.author.id == self.user.id:
@@ -156,7 +159,7 @@ class DiscordBot(discord.Client):
         await self.wait_until_ready()
         # Not a poll: the inbox pushes each entry over one open stream. The only wait in the loop is the delay before
         # a reconnect (1 s growing to 30 s). Push is impossible for it: with no connection there is nothing to push on.
-        await self.core.run_stream(self.send_place, stop=self.is_closed)
+        await self.relay.run(self.send_place, stop=self.is_closed)
 
 
 class TokenFilter(logging.Filter):
@@ -197,7 +200,7 @@ def main():
     state = os.path.join(os.environ.get("STATE_DIRECTORY", "."), "cursor.json")
     api = Api(os.environ.get("INBOX_URL", "http://127.0.0.1:8105"), chat_token,
               os.environ.get("SEARCH_URL", "http://127.0.0.1:8019"))
-    DiscordBot(Bot(api, owner, Cursor(state)), owner, channel).run(token, log_handler=None)
+    DiscordBot(Bot(api, owner, time.monotonic), Relay(api, Cursor(state)), owner, channel).run(token, log_handler=None)
 
 
 if __name__ == "__main__":

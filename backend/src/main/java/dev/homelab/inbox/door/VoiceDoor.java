@@ -5,8 +5,8 @@ import dev.homelab.inbox.voice.VoiceTurns;
 import dev.homelab.inbox.proxy.Upstream.Answer;
 import dev.homelab.inbox.proxy.VoiceController;
 import java.nio.charset.StandardCharsets;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.List;
+import java.util.Optional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -31,8 +31,6 @@ public class VoiceDoor {
 
     /** What the voice service accepts (8 MB). */
     public static final int MAX_AUDIO = 8 * 1024 * 1024;
-    private static final Pattern SAMPLE_PATH = Pattern.compile("/api/voice/voices/([A-Za-z0-9_-]{1,60})/sample");
-    private static final Pattern AUDIO_PATH = Pattern.compile("/api/voice/audio/([0-9]+)/([0-9]+)");
 
     /** An answer that is not always JSON: a WAV goes out as it is. */
     public record Reply(int status, String contentType, byte[] body) {}
@@ -63,55 +61,88 @@ public class VoiceDoor {
         return handle(method, path, body, contentType, null);
     }
 
+    /** One call to a voice route: the values of the path's parts, the body as it came and the query's language. */
+    private record VoiceCall(List<String> parts, byte[] body, String contentType, String language) {}
+
+    private interface Handler {
+        /** Null when it is not wired, which is answered as an unknown call. */
+        Reply answer(VoiceCall call);
+    }
+
+    private final List<Route<Handler>> routes = List.of(
+            Route.post("/api/voice/turn", this::turn),
+            Route.post("/api/voice/speak", c -> json(speak(c.body()))),
+            Route.get("/api/voice/state", c -> state()),
+            Route.get("/api/voice/voices", c -> voices()),
+            Route.get("/api/voice/voices/{id}/sample", c -> sample(c.parts().get(0)), "[A-Za-z0-9_-]{1,60}"),
+            Route.get("/api/voice/audio/{turn}/{n}", c -> audio(c.parts().get(0), c.parts().get(1)), "[0-9]+", "[0-9]+"));
+
+    List<? extends Route<?>> routes() {
+        return routes;
+    }
+
     /** {@code language}: the {@code ?language=} of a voice turn (en, nl or auto), null for the service's default. */
     public Reply handle(String method, String path, byte[] body, String contentType, String language) {
-        boolean get = method.equals("GET");
-        if (path.equals("/api/voice/turn") && method.equals("POST")) {
-            if (body.length > MAX_AUDIO) {
-                return json(Result.error(413, "the recording is over " + MAX_AUDIO / (1024 * 1024) + " MB"));
+        for (Route<Handler> r : routes) {
+            Optional<List<String>> parts = r.match(method, path);
+            Reply reply = parts.isEmpty() ? null : r.handler().answer(new VoiceCall(parts.get(), body, contentType, language));
+            if (reply != null) {
+                return reply;
             }
-            return json(turns.accept(body, contentType, language));
-        }
-        if (path.equals("/api/voice/speak") && method.equals("POST")) {
-            return json(speak(body));
-        }
-        if (path.equals("/api/voice/state") && get) {
-            Result r = door.need("read");
-            return json(r != null ? r : new Result(200, settings.state()));
-        }
-        if (catalogue != null && get) {
-            // the voice list and a sample per voice, GET only, for the deployed check (never the choice)
-            Matcher v = SAMPLE_PATH.matcher(path);
-            if (path.equals("/api/voice/voices") || v.matches()) {
-                Result r = door.need("read");
-                if (r != null) {
-                    return json(r);
-                }
-                if (!v.matches()) {
-                    Answer a = catalogue.state();
-                    return new Reply(a.status(), "application/json; charset=utf-8", a.json().getBytes(StandardCharsets.UTF_8));
-                }
-                VoiceController.Sample s = catalogue.sampleOf(v.group(1));
-                return s.audio() != null ? new Reply(200, "audio/wav", s.audio())
-                        : json(Result.error(s.status(), s.error()));
-            }
-        }
-        Matcher m = AUDIO_PATH.matcher(path);
-        if (m.matches() && get) {
-            Result r = door.need("ask");
-            if (r != null) {
-                return json(r);
-            }
-            byte[] wav;
-            try {
-                wav = turns.audio().get(Long.parseLong(m.group(1)), Integer.parseInt(m.group(2)));
-            } catch (NumberFormatException e) {
-                wav = null;
-            }
-            return wav == null ? json(Result.error(404, "no such audio (it is kept for five minutes)"))
-                    : new Reply(200, "audio/wav", wav);
         }
         return json(Result.error(404, "not a call kitt may make"));
+    }
+
+    private Reply turn(VoiceCall c) {
+        if (c.body().length > MAX_AUDIO) {
+            return json(Result.error(413, "the recording is over " + MAX_AUDIO / (1024 * 1024) + " MB"));
+        }
+        return json(turns.accept(c.body(), c.contentType(), c.language()));
+    }
+
+    private Reply state() {
+        Result r = door.need("read");
+        return json(r != null ? r : new Result(200, settings.state()));
+    }
+
+    /** The voice list as the homelab page gets it, for the deployed check (never the choice). */
+    private Reply voices() {
+        if (catalogue == null) {
+            return null;
+        }
+        Result r = door.need("read");
+        if (r != null) {
+            return json(r);
+        }
+        Answer a = catalogue.state();
+        return new Reply(a.status(), "application/json; charset=utf-8", a.json().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private Reply sample(String id) {
+        if (catalogue == null) {
+            return null;
+        }
+        Result r = door.need("read");
+        if (r != null) {
+            return json(r);
+        }
+        VoiceController.Sample s = catalogue.sampleOf(id);
+        return s.audio() != null ? new Reply(200, "audio/wav", s.audio()) : json(Result.error(s.status(), s.error()));
+    }
+
+    private Reply audio(String turn, String n) {
+        Result r = door.need("ask");
+        if (r != null) {
+            return json(r);
+        }
+        byte[] wav;
+        try {
+            wav = turns.audio().get(Long.parseLong(turn), Integer.parseInt(n));
+        } catch (NumberFormatException e) {
+            wav = null;
+        }
+        return wav == null ? json(Result.error(404, "no such audio (it is kept for five minutes)"))
+                : new Reply(200, "audio/wav", wav);
     }
 
     private Result speak(byte[] body) {
@@ -121,6 +152,10 @@ public class VoiceDoor {
         }
         if (!settings.enabled()) {
             return Result.error(403, "voice is off for kitt");
+        }
+        Result tooLarge = Req.refusedBody(body);
+        if (tooLarge != null) {
+            return tooLarge;
         }
         String text;
         String language;

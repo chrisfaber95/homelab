@@ -1,10 +1,11 @@
 # Inbox database (H-023, task B2)
 
-PostgreSQL database `inbox` for the Spring Boot backend that will run beside the old inbox
-([`docs/architecture/inbox-split.md`](architecture/inbox-split.md)). Nothing uses it yet and the old SQLite inbox
-(`inbox.db`) is not touched: this script only prepares an empty database.
+PostgreSQL database `inbox` of the Spring Boot backend, which is the inbox
+([`docs/architecture/inbox-split.md`](architecture/inbox-split.md)). The script only prepares an empty database; the
+backend makes its tables (Flyway).
 
-Installer: `scripts/28-inbox-db.sh` (root, idempotent, `# homelab-rerun: root scripts/28-inbox-db.sh`).
+Installer: `scripts/28-inbox-db.sh` (root, idempotent, runs again when it or `scripts/lib/postgres.sh` changes; the LLM logs
+use the same library).
 Run it from root's clone: `sudo bash /var/lib/homelab/repo/scripts/28-inbox-db.sh`.
 
 ## What it sets up
@@ -39,7 +40,5 @@ Revert the commit. The empty database and role may stay (nothing uses them); to 
 
 ## Loading the old data (H-023, task B5)
 
-The one-off `import-sqlite` command of `backend/` fills the empty tables from `inbox.db` (read-only, one
-transaction, row counts compared, rolled back on a mismatch). How to run it and its exit codes: `backend/README.md`,
-section "One-off import of `inbox.db`". It needs this script (B2), the installed backend jar (B3) and the Flyway
-baseline (B4), and must run as `inbox-runner`.
+Done on 2026-11-28, at the cut-over to the Java backend: the rows of the old `inbox.db` (SQLite) were copied in one
+transaction and the counts compared. The command that did it was removed afterwards (HL-20).

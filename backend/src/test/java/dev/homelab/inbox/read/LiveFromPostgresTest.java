@@ -25,28 +25,19 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code GET /api/live} reads the running tasks from PostgreSQL, where the inbox writes them, and never from the old
- * SQLite {@code inbox.db}. The home of the runner holds a stale {@code inbox.db} with a running task of its own: it must
- * not show up, while a task started (and later finished) in PostgreSQL does.
+ * {@code GET /api/live} reads the running tasks from PostgreSQL, where the inbox writes them: a task shows up when it
+ * starts and leaves when it is finished.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "backend.secret=test-secret")
 class LiveFromPostgresTest {
 
     static final Path DIR;
-    static final long STALE_SQLITE_ID = 9100;
 
     static {
         try {
             DIR = Files.createTempDirectory("live-pg");
             Files.writeString(DIR.resolve("inbox.conf"), "RUNNER_HOME=\"" + DIR.resolve("home") + "\"\n");
             Files.createDirectories(DIR.resolve("home/logs"));
-            try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + DIR.resolve("home/inbox.db"));
-                    Statement s = c.createStatement()) {
-                s.execute("CREATE TABLE tasks (id INTEGER PRIMARY KEY, repo TEXT, text TEXT, status TEXT, created TEXT,"
-                        + " started TEXT, job TEXT, model TEXT)");
-                s.execute("INSERT INTO tasks (id, repo, text, status, created, started) VALUES (" + STALE_SQLITE_ID
-                        + ", 'homelab', 'stale sqlite task', 'running', '2026-11-01T10:00:00+00:00', '2026-11-01T10:00:00+00:00')");
-            }
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
@@ -82,7 +73,7 @@ class LiveFromPostgresTest {
 
     @AfterEach
     void clean() throws Exception {
-        sql("DELETE FROM tasks WHERE id IN (9001, 9002)");
+        sql("DELETE FROM tasks WHERE id = 9001");
     }
 
     private void sql(String statement) throws Exception {
@@ -118,11 +109,5 @@ class LiveFromPostgresTest {
 
         sql("UPDATE tasks SET status='merged', ended='2026-12-01T10:05:00+00:00' WHERE id=9001");
         assertThat(liveKeys()).doesNotContain("t9001");
-    }
-
-    @Test
-    void aRunningTaskInTheOldSqliteFileIsNotShown() throws Exception {
-        task(9002, "running");
-        assertThat(liveKeys()).contains("t9002").doesNotContain("t" + STALE_SQLITE_ID);
     }
 }

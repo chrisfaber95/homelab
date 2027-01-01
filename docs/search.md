@@ -79,7 +79,7 @@ OpenAI-style keys, GitHub tokens, AWS keys, Slack tokens, JWTs, bearer tokens, p
 asks for a rebuild (below), so old chunks are scrubbed again from their sources. Scrubbing is pattern-based: a secret
 in a shape no pattern knows is not caught, so don't put one in a note.
 `tests/test_search_index.py` plants a fake key, password, `.env` value and private key in a test transcript and
-checks the database file bytes, the embedder's input and the results of a query for each secret.
+checks every stored value, the embedder's input and the results of a query for each secret.
 
 ## Incremental behaviour
 
@@ -93,16 +93,19 @@ checks the database file bytes, the embedder's input and the results of a query 
 - A **sync never re-indexes everything.** If the embedding model, `CHUNKER_VERSION`, `doc_prefix` or a scrub pattern
   changed since the index was built, `sync` stops with exit code 3 and asks for `rebuild`; it does not start a
   multi-hour full pass on its own.
-- `rebuild` (`homelab-search rebuild`, or `sudo bash /var/lib/homelab/repo/scripts/24-search.sh --rebuild`) builds
-  `index.db.new` from the sources and swaps it in at the end; the old index serves until then. On a rebuilt box
-  `24-search.sh` builds the index when there is none.
+- `rebuild` (`homelab-search rebuild` as `claude`, or
+  `sudo bash /var/lib/homelab/repo/scripts/24-search.sh --rebuild`) builds a complete new index from the sources in
+  the schema `building` and makes it `live` at the end, in one transaction. Searches use the old index until then. A
+  rebuild that fails or is stopped leaves the old index in use. On a rebuilt box `24-search.sh` builds the index when
+  it is empty.
+- One sync or rebuild runs at a time (an advisory lock in the database); a second one stops with a message.
 
 ## Nightly sync and install
 
 `systemd/homelab-search-sync.timer` runs `homelab-search sync` at 03:15 (after the deploy at 02:30, before the
-backup at 03:30) as user `claude`, `Nice=10`, with the file system read-only except `/var/lib/homelab-search` (the
-index: `/var/lib/homelab-search/index.db`, state of the unit). `scripts/24-search.sh` (root) installs the programs
-into `/usr/local/lib/homelab`, pulls the embedding model into Ollama, installs the units and builds the first index. It
+backup at 03:30) as user `claude`, `Nice=10`, with the file system read-only: the index is
+in PostgreSQL. `scripts/24-search.sh` (root) installs PostgreSQL's vector extension, makes the database, installs the
+programs into `/usr/local/lib/homelab`, pulls the embedding model into Ollama, installs the units and builds the first index. It
 opens no port: Ollama stays on `127.0.0.1`. `scripts/21-inbox.sh` must also have been re-run for the transcript copy.
 Errors show in `journalctl -u homelab-search-sync` (or `systemctl status`).
 
@@ -134,17 +137,32 @@ and `nvidia-smi --query-gpu=memory.used --format=csv`; fill in here:
 | `llama3.1:8b` only (8192 context) | _to measure_ |
 | plus `nomic-embed-text` | _to measure_ |
 
-## Store and limits
+## The database
 
-SQLite (`index.db`) with tables `files`, `chunks` (text, metadata, `embedding` as a float32 blob) and `meta`. There is
-no vector extension on the box (no `sqlite-vec`, no numpy), so a query pre-filters by project, type or source in SQL
-and ranks the remaining vectors by cosine similarity in Python: fine for tens of thousands of chunks (0.6 s measured at
-8,400). Beyond that, swap the ranking in `Index.query` for `sqlite-vec` or an ANN index; the stored data stays
-the same.
+The index is the database `search` in the box's PostgreSQL (HL-19), over the unix socket only and without passwords:
+the system account decides which role it may use.
+
+| Role | Used by | May |
+| --- | --- | --- |
+| `search_writer` | `claude` (nightly sync, `sync`, `rebuild`) | own and change the index |
+| `search_reader` | `claude`, `inbox`, `chris` (questions, the HTTP and MCP variants) | only read |
+
+- The schema `live` holds `meta`, `files` and `chunks` (`search/sql/001_index.sql`). `chunks.embedding` is a `vector(768)`
+  of the extension `pgvector` (Ubuntu package `postgresql-16-pgvector`).
+- `search/store.py` is the only file with SQL: `ChunkStore` writes, `ChunkReader` reads.
+- A question compares its vector with every chunk that passes the filters, so the answer is exact. There is no
+  approximate index: it could miss results, and this is fast enough. Scores that are equal in four decimals count as
+  equal; then the chunk that was indexed first comes first.
+- Measured on the laptop on 2026-12-31 with a copy of the real index (21,407 chunks, 110 MB): 50 questions gave the same
+  first eight results in the same order as the SQLite index (two scores differ by 0.0001). The database part took 40 ms
+  (median of 150; the slowest 60 ms). Ranking in Python took about 1.5 s, including embedding the question.
+- The index is **not in the backup**: it can be built again from the sources at any time (`config/backup.list`).
+- The old SQLite index was copied on 2026-12-31 and its importer is gone (HL-20). The old file stays in
+  `/var/lib/homelab/search-sqlite` for 30 days. Nothing needs it: an empty database is filled from the sources.
 
 ## Query and answer (H-012, query side)
 
-Everything here is **read-only**: the index is opened with SQLite `mode=ro` (a missing index is an error, never created),
+Everything here is **read-only**: the index is read as `search_reader`, a role that cannot write,
 sources are never opened, and the only thing written anywhere is the router's own usage log. A query against an index
 built with another model, chunker version or scrub patterns is refused (as `sync` is): run `rebuild`.
 

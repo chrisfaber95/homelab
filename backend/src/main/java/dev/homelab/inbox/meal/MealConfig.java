@@ -8,6 +8,7 @@ import dev.homelab.inbox.core.Effects.RouteClaude;
 import dev.homelab.inbox.door.ChatActions;
 import dev.homelab.inbox.door.KittDoor;
 import dev.homelab.inbox.read.Settings;
+import dev.homelab.inbox.stock.KvPersist;
 import dev.homelab.inbox.stock.Stock;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;

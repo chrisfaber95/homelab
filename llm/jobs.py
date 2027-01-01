@@ -1,7 +1,7 @@
 """homelab: the local-model core of the LLM helper (F-017): config, Ollama calls and the summarize/extract jobs.
 
 Used by the router (llm/router.py, the local backend) and by the helper's HTTP shim (llm/helper.py).
-Only stdlib. Settings: config/llm.conf next to llm/; overridable for tests with OLLAMA_URL, LLM_PORT and LLM_DB.
+Only stdlib. Settings: config/llm.conf next to llm/; overridable for tests with OLLAMA_URL and LLM_PORT.
 """
 import json
 import os
@@ -10,6 +10,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from homelab_shared.settings import read_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 JOBS = ("summarize", "extract")
@@ -33,12 +35,7 @@ EXTRACT_PROMPT = (
 
 
 def load_config():
-    conf = {}
-    for line in (ROOT / "config" / "llm.conf").read_text().splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            conf[key.strip()] = value.strip().strip('"')
+    conf = read_settings(ROOT / "config" / "llm.conf", env={})
     return {
         "model": conf["LLM_MODEL"],
         "num_ctx": int(conf["LLM_NUM_CTX"]),
@@ -46,7 +43,6 @@ def load_config():
         "timeout": int(conf["LLM_DEFAULT_TIMEOUT"]),
         "ollama": os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"),
         "router_port": int(os.environ.get("ROUTER_PORT", conf.get("ROUTER_PORT", 8018))),
-        "db": os.environ.get("LLM_DB", str(Path(os.environ.get("STATE_DIRECTORY", ".")) / "usage.db")),
     }
 
 

@@ -25,10 +25,25 @@ class Install(unittest.TestCase):
     def test_installed_programs_find_the_code(self):
         self.assertEqual(self.install().returncode, 0)
         shutil.copytree(self.repo / "config", self.dest / "config")
-        for program in ("homelab-admin", "homelab-deploy"):
+        for program in ("homelab-admin", "homelab-backup", "homelab-deploy", "homelab-monitor"):
             shutil.copy(self.repo / "bin" / program, self.dest / "bin")
             done = subprocess.run(["python3", self.dest / "bin" / program, "--help"], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_installed_search_service_finds_the_code(self):
+        self.assertEqual(self.install().returncode, 0)
+        shutil.copytree(REPO / "search", self.dest / "search")
+        done = subprocess.run(["python3", "-c", "import sys; sys.path[0] = sys.argv[1]; import server", self.dest / "search"],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_installed_llm_services_find_the_code(self):
+        self.assertEqual(self.install().returncode, 0)
+        for folder in ("llm", "config"):
+            shutil.copytree(REPO / folder, self.dest / folder)
+        done = subprocess.run(["python3", "-c", "import sys; sys.path[0] = sys.argv[1]; import helper, router", self.dest / "llm"],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_everyone_can_read_it_and_one_version_stays(self):
         self.install()
@@ -41,9 +56,15 @@ class Install(unittest.TestCase):
     def test_broken_version_is_not_installed(self):
         self.install()
         before = (self.dest / "python").resolve()
-        (self.repo / "python" / "homelab_shared" / "ci_gate.py").write_text("this is not python")
-        self.assertNotEqual(self.install().returncode, 0)
-        self.assertEqual((self.dest / "python").resolve(), before)
+        for module in ("homelab_shared/ci_gate.py", "homelab_admin/daily_summary.py", "homelab_admin/actions/port.py",
+                       "homelab_deploy/kinds/compose.py", "homelab_shared/ntfy.py"):
+            with self.subTest(module=module):
+                file = self.repo / "python" / module
+                good = file.read_text()
+                file.write_text("this is not python")
+                self.assertNotEqual(self.install().returncode, 0)
+                self.assertEqual((self.dest / "python").resolve(), before)
+                file.write_text(good)
         self.assertTrue((before / "homelab_shared" / "ci_gate.py").exists())
 
 

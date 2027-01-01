@@ -32,7 +32,7 @@ import tools.jackson.databind.node.ObjectNode;
  *   <li>{@code /internal/conversation/*}: what the rest of the Python inbox (queue, kitt door, notifications, overview)
  *   needs from the store now that it no longer writes it itself.</li>
  * </ul>
- * {@code /api/chat/action} is ported in shadow (the {@code door} package, K7) and still served by Python until H-027.
+ * {@code /api/chat/action} is the {@code door} package's.
  */
 @RestController
 public class ConversationController {
@@ -256,7 +256,7 @@ public class ConversationController {
         Answer run();
     }
 
-    /** A store that is not imported or whose database is down answers 503 (the Python side then fails closed). */
+    /** A store whose database is down answers 503. */
     private Answer guarded(Handler handler) {
         try {
             return handler.run();

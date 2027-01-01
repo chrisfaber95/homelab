@@ -1,6 +1,6 @@
 {
   "_comment": "Search index (H-012), docs/search.md. Read by bin/homelab-search. Sources are a list: each entry can be switched off with \"enabled\": false (its chunks leave the index at the next sync). kind: markdown (chunk per heading), transcript (per turn), code (per function-sized block), memory (markdown from a git branch). paths: folders (globs allowed; ~ is the service user's home). include/exclude: patterns on the path inside the folder (exclude also matches a folder name). project: name, {root} = folder name; project_rules (first match wins) override it. Indexing only ever reads these sources. query: the query and answer side (docs/search.md): min_score is the cosine similarity a chunk needs for `ask` to use it; links: URL template per source name ({path}, {path_noext}, {repo}, {rest}); a source without a template has no link.",
-  "db": "/var/lib/homelab-search/index.db",
+  "database": "dbname=search",
   "embedding": {
     "model": "nomic-embed-text",
     "url": "http://127.0.0.1:11434",

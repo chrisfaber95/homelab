@@ -377,6 +377,8 @@ Root-stappen schrijft Claude als script in de repo; jij voert ze uit met je eige
 
 - [ ] After the merge, root runs `18-projects.sh` (and `25-forge.sh`). Then, once, by hand as the forge account: install the Claude CLI, `claude` login and `gh auth login` (docs/projects.md, forge). `homelab-deploy status` shows forge; the homelab page shows a Forge block that says Stopped; Start runs it, Stop ends it, and `sudo systemctl restart homelab-app-forge` (via homelab-admin) brings it back Stopped. From Windows with Tailscale off `Test-NetConnection <lan-ip> -Port 8120` is `False`.
 
+- [ ] sdlc-studio on PostgreSQL (HL-21): `18-projects.sh` runs `34-sdlc-studio.sh` (account, role and database) before the unit. `http://homelab:8111` shows the same projects as before.
+- [ ] forge and its login: after the merge of the gitleaks PR, `homelab-health` shows `forge` without a fault and `sudo ls /var/lib/forge-github` shows `hosts.yml` (docs/projects.md, forge).
 - [ ] ashfall-world (forge's world): after the merge `homelab-admin` runs `18-projects.sh` (Rust for deploy, `27-ashfall.sh` for the account and database, the unit). Did that run fail (say rustup could not download), it is not retried by itself: `sudo bash /var/lib/homelab/repo/scripts/18-projects.sh`. Within a few minutes (the first cargo build compiles every dependency) `homelab-deploy status` shows ashfall-world ok; `systemctl is-enabled homelab-app-ashfall-world` says enabled. `http://homelab:8123` opens over Tailscale and shows the map, the date and the chronicle, and the tick goes up. `ss -ltn` shows 8123 only on 100.85.70.34; from Windows with Tailscale off `Test-NetConnection <lan-ip> -Port 8123` is `False`. `bin/homelab-exposure` passes. The next merge forge makes on ashfall-world shows up by itself.
 
 ## H-018: kitt
@@ -404,7 +406,7 @@ Root-stappen schrijft Claude als script in de repo; jij voert ze uit met je eige
       tap a citation, tap **Bad answer** and see it under caller `search` in `llm-route usage`. `bin/homelab-exposure`
       passes on the box (now with the router, search API and page); `Test-NetConnection <lan-ip> -Port 8105` is `False`.
 - [ ] H-016 conversation: after the merge root re-runs `21-inbox.sh` (installs `config/clients.json`). Open a task from
-      the page and see it, its question and the notification in `sqlite3 /var/lib/homelab-inbox/inbox.db 'select id,author,client,kind from conversation'`;
+      the page and see it, its question and the notification in the table `conversation` of the PostgreSQL database `inbox`;
       restart `homelab-inbox` and the rows are still there. A client token (`/etc/homelab/chat-<client>-token`) is only
       needed once the Discord bot exists; test the door with `curl -H "Authorization: Bearer <token>" 'http://127.0.0.1:8105/api/chat/entries?after=0'`.
 - [ ] H-016 Discord bot: create the Discord application and enter the token once (`docs/discord.md`), then

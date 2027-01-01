@@ -59,6 +59,11 @@ public class RoundLimits {
         return false;
     }
 
+    /** The process ran into its own time limit. */
+    public void timedOut() {
+        timedOut = true;
+    }
+
     public int turns() {
         return turns;
     }

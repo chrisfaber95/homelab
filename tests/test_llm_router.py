@@ -3,7 +3,6 @@ Fake backends only: no Ollama, no claude, no network beyond loopback.
 Run: python3 -m unittest discover -s tests"""
 import json
 import os
-import sqlite3
 import stat
 import sys
 import tempfile
@@ -13,13 +12,19 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import llm_box
+
 ROOT = Path(__file__).resolve().parent.parent
 TMP = Path(tempfile.mkdtemp())
-os.environ.update(ROUTER_DB=str(TMP / "router.db"), LLM_DB=str(TMP / "usage.db"), ROUTER_CONFIG=str(TMP / "router.json"))
+os.environ.update(ROUTER_DSN=llm_box.CLOSED, LLM_DSN=llm_box.CLOSED, ROUTER_CONFIG=str(TMP / "router.json"),
+                  ROUTER_LIMIT_URL="http://127.0.0.1:1/")  # never the real database or backend of the box
 sys.path.insert(0, str(ROOT / "llm"))
+import call_log  # noqa: E402
 import helper  # noqa: E402
 import jobs  # noqa: E402
-import netutil  # noqa: E402
+import log_db  # noqa: E402
+import psycopg2.extras  # noqa: E402
+import request_log  # noqa: E402
 import router  # noqa: E402
 
 TABLE = {"tiers": {
@@ -34,10 +39,21 @@ def write_table(table):
     (TMP / "router.json").write_text(json.dumps(table))
 
 
-def rows(where="1"):
-    conn = sqlite3.connect(os.environ["ROUTER_DB"])
-    conn.row_factory = sqlite3.Row
-    return [dict(r) for r in conn.execute(f"SELECT * FROM requests WHERE {where} ORDER BY rowid")]
+def rows(table="requests"):
+    conn = psycopg2.connect(llm_box.dsn("postgres"), cursor_factory=psycopg2.extras.RealDictCursor)
+    try:
+        with conn, conn.cursor() as cursor:
+            cursor.execute(f"SELECT * FROM {table} ORDER BY seq")
+            return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def fresh_logs():
+    """Empty tables in the throwaway database, and the router and the helper logging there as their own roles."""
+    llm_box.new_database()
+    router.LOG = request_log.RequestLog(log_db.LogDatabase(llm_box.dsn("llm_router")))
+    helper.LOG = call_log.CallLog(log_db.LogDatabase(llm_box.dsn("llm_helper")))
 
 
 class Fake:
@@ -58,9 +74,13 @@ def req(**kw):
 
 
 class RouterCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        fresh_logs()
+
     def setUp(self):
         write_table(TABLE)
-        router.db().close()
         self.saved = dict(router.BACKENDS)
         self.local, self.claude = Fake("from local"), Fake("from claude", tokens=(10, 20))
         router.BACKENDS.update(local=self.local, claude=self.claude)
@@ -165,14 +185,6 @@ class Failure(RouterCase):
 
 
 class Log(RouterCase):
-    def test_log_is_append_only(self):
-        router.route(req())
-        conn = sqlite3.connect(os.environ["ROUTER_DB"])
-        for sql in ("UPDATE requests SET caller = 'x'", "DELETE FROM requests"):
-            with self.subTest(sql=sql), self.assertRaises(sqlite3.DatabaseError):
-                conn.execute(sql)
-        conn.close()
-
     def test_usage_view(self):
         self.local.tokens = (None, None)  # a backend that reports no tokens: stored as NULL
         router.route(req(caller="u-a", tier="easy"))
@@ -224,33 +236,11 @@ class Feedback(RouterCase):
             router.add_feedback(cm.exception.request_id)
         self.assertEqual(cm2.exception.code, "no_answer")
 
-    def test_old_log_without_ids_is_migrated(self):
-        old = TMP / "old.db"
-        conn = sqlite3.connect(old)
-        conn.execute("""CREATE TABLE requests (ts TEXT NOT NULL, caller TEXT NOT NULL, tier TEXT NOT NULL,
-            backend TEXT NOT NULL, escalated_from TEXT, outcome TEXT NOT NULL, duration_ms INTEGER NOT NULL,
-            error TEXT, prompt_tokens INTEGER, completion_tokens INTEGER)""")
-        conn.execute("INSERT INTO requests VALUES ('2026-01-01T00:00:00+00:00','a','easy','local',NULL,'ok',1,NULL,1,1)")
-        conn.commit()
-        conn.close()
-        saved = os.environ["ROUTER_DB"]
-        os.environ["ROUTER_DB"] = str(old)
-        try:
-            router.db().close()
-            conn = sqlite3.connect(old)
-            self.assertEqual(conn.execute("SELECT id FROM requests").fetchall(), [(None,)])
-            conn.close()
-            router.route(req())  # new rows get ids
-        finally:
-            os.environ["ROUTER_DB"] = saved
-
 
 class Avoided(RouterCase):
     def fresh(self, table):
         write_table(table)
-        saved = os.environ["ROUTER_DB"]
-        os.environ["ROUTER_DB"] = str(TMP / f"avoided-{len(os.listdir(TMP))}.db")
-        self.addCleanup(os.environ.__setitem__, "ROUTER_DB", saved)
+        fresh_logs()
 
     def test_counts_local_answers_where_the_baseline_is_claude(self):
         self.fresh({"tiers": {"easy": {"backend": "local", "timeout": 5}, "hard": {"backend": "claude", "timeout": 5},
@@ -359,102 +349,6 @@ class ClaudeCli(RouterCase):
         self.assertEqual(cm.exception.code, "invalid_output")
 
 
-class UsageLimit(RouterCase):
-    """H-036: the router learns that Chris's own Claude usage limit is reached, and when it resets."""
-
-    def setUp(self):
-        super().setUp()
-        router.clear_limit()
-        router.BACKENDS["claude"] = self.saved["claude"]
-        self.bin = TMP / "fake-claude-limit"
-        write_table(TABLE | {"claude": {"command": str(self.bin)}})
-        os.utime(TMP / "router.json", ns=(5 * 10**18 + id(self) % 10**9, 5 * 10**18 + id(self) % 10**9))
-
-    def script(self, body):
-        self.bin.write_text(f"#!/bin/sh\ncat >/dev/null\n{body}\n")
-        self.bin.chmod(self.bin.stat().st_mode | stat.S_IXUSR)
-
-    def test_default_is_not_reached(self):
-        self.assertEqual(router.limit_status(), {"reached": False, "resets_at": None, "since": None, "source": "cli"})
-
-    def test_epoch_message_marks_the_limit_with_its_reset(self):
-        self.script("echo 'Claude AI usage limit reached|4102444800'; exit 1")
-        with self.assertRaises(router.RouterError) as cm:
-            router.route(req(tier="hard"))
-        self.assertEqual((cm.exception.status, cm.exception.code), (429, "claude_limit"))
-        st = router.limit_status()
-        self.assertTrue(st["reached"])
-        self.assertEqual(st["resets_at"], "2100-01-01T00:00:00+00:00")
-
-    def test_json_error_and_rejected_rate_limit_event(self):
-        self.script('echo \'{"type":"result","is_error":true,"result":"You\\u0027ve hit your limit"}\'')
-        with self.assertRaises(router.RouterError):
-            router.route(req(tier="hard"))
-        self.assertTrue(router.limit_status()["reached"])  # reset unknown: held for the default hour
-        router.clear_limit()
-        self.script('echo \'[{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":4102444800}},'
-                    '{"type":"result","is_error":true,"result":"nope"}]\'')
-        with self.assertRaises(router.RouterError):
-            router.route(req(tier="hard"))
-        self.assertEqual(router.limit_status()["resets_at"], "2100-01-01T00:00:00+00:00")
-
-    def test_clock_time_reset_in_a_named_zone(self):
-        now = router.datetime(2026, 12, 9, 10, 0, tzinfo=router.timezone.utc)  # 11:00 in Amsterdam
-        reached, at = router.parse_limit("You've hit your limit · resets 3pm (Europe/Amsterdam)", now)
-        self.assertEqual((reached, at), (True, router.datetime(2026, 12, 9, 14, 0, tzinfo=router.timezone.utc)))
-        reached, at = router.parse_limit("You've hit your limit · resets 9am (Europe/Amsterdam)", now)
-        self.assertEqual(at, router.datetime(2026, 12, 10, 8, 0, tzinfo=router.timezone.utc))
-
-    def test_other_errors_and_answers_are_not_a_limit(self):
-        for body in ['echo oops >&2; exit 3', 'echo \'{"is_error":true,"result":"rate limited"}\'',
-                     'echo \'{"is_error":false,"result":"a usage limit reached essay"}\'']:
-            self.script(body)
-            with self.subTest(body=body):
-                try:
-                    router.route(req(tier="hard"))
-                except router.RouterError:
-                    pass
-                self.assertFalse(router.limit_status()["reached"])
-
-    def test_mark_ends_at_reset_hold_or_next_answer(self):
-        now = router.datetime.now(router.timezone.utc)
-        router.note_limit("usage limit reached|%d" % (now.timestamp() + 600), now)
-        self.assertTrue(router.limit_status(now)["reached"])
-        self.assertFalse(router.limit_status(now + router.timedelta(minutes=11))["reached"])
-        router.note_limit("You've hit your limit", now)  # unknown reset: the hold
-        self.assertTrue(router.limit_status(now + router.timedelta(minutes=59))["reached"])
-        self.assertFalse(router.limit_status(now + router.timedelta(minutes=61))["reached"])
-        router.note_limit("You've hit your limit", now)
-        self.script('echo \'{"result":"back","is_error":false}\'')
-        router.route(req(tier="hard"))
-        self.assertFalse(router.limit_status()["reached"])
-
-    def test_check_probes_at_most_once_per_interval_and_never_with_an_api_key(self):
-        os.environ["ANTHROPIC_API_KEY"] = "sk-must-not-leak"
-        self.script('echo "key=${ANTHROPIC_API_KEY-unset}" >> "$ARGS.probe"; echo \'usage limit reached|4102444800\'; exit 1')
-        os.environ["ARGS"] = str(TMP / "limit-args")
-        router._last_probe["at"] = 0.0
-        try:
-            self.assertTrue(router.check_limit()["reached"])
-            router.check_limit()
-        finally:
-            del os.environ["ANTHROPIC_API_KEY"]
-        self.assertEqual((TMP / "limit-args.probe").read_text(), "key=unset\n")
-
-    def test_http_status(self):
-        from http.server import ThreadingHTTPServer
-        server = ThreadingHTTPServer(("127.0.0.1", 0), router.Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            router.note_limit("usage limit reached|4102444800")
-            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/v1/limit") as resp:
-                body = json.load(resp)
-        finally:
-            server.shutdown()
-            server.server_close()
-        self.assertEqual((body["reached"], body["resets_at"]), (True, "2100-01-01T00:00:00+00:00"))
-
-
 class LocalBackend(RouterCase):
     """The real run_local on the F-017 core, with a fake Ollama."""
 
@@ -554,7 +448,7 @@ class Http(RouterCase):
     def test_only_loopback_and_tailnet_clients(self):
         for ip, ok in [("127.0.0.1", True), ("100.85.70.34", True), ("::ffff:100.64.1.1", True),
                        ("192.168.1.20", False), ("8.8.8.8", False)]:
-            self.assertEqual(netutil.client_allowed(ip), ok, ip)
+            self.assertEqual(router.client_allowed(ip), ok, ip)
 
 
 class Shim(unittest.TestCase):

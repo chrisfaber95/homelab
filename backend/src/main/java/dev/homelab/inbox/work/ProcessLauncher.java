@@ -113,12 +113,15 @@ public final class ProcessLauncher implements WorkLauncher {
 
             @Override
             public void kill() {
+                killer.killTree(p, this::closeInput);
+            }
+
+            private void closeInput() {
                 try {
                     in.close();
                 } catch (IOException ignored) {
                     // already closed
                 }
-                killer.killTree(p);
             }
         };
     }

@@ -22,14 +22,14 @@ final class LiveJobIo implements JobIo {
     private final Settings conf;
     private final ServiceGit git;
     private final Gh gh;
-    private final LiveClaude.Runner runner;
+    private final InboxTaskCli cli;
 
-    LiveJobIo(CommandRunner commands, Settings conf, ServiceGit git, Gh gh, LiveClaude.Runner runner) {
+    LiveJobIo(CommandRunner commands, Settings conf, ServiceGit git, Gh gh, InboxTaskCli cli) {
         this.commands = commands;
         this.conf = conf;
         this.git = git;
         this.gh = gh;
-        this.runner = runner;
+        this.cli = cli;
     }
 
     @Override
@@ -74,8 +74,13 @@ final class LiveJobIo implements JobIo {
         List<Object> cmd = new ArrayList<>(List.of("script", "j" + runId, repo, script));
         cmd.addAll(args);
         int minutes = conf.confInt("JOB_SCRIPT_MINUTES", 10);
-        Effects.Result r = runner.taskCmd(Duration.ofMinutes(minutes + 1), cmd.toArray());
+        Effects.Result r = cli.run(Duration.ofMinutes(minutes + 1), cmd.toArray());
         return new ScriptResult(r.code(), r.out());
+    }
+
+    @Override
+    public void killScript(long runId) {
+        cli.kill("j" + runId);
     }
 
     @Override

@@ -7,39 +7,25 @@
   GET  /v1/filters                                                projects, types and sources in the index
   GET  /health
 
-The index is opened read-only per request. Clients: bin/homelab-search-mcp (Claude sessions), the Search tab of the
-homelab page and claude-dashboard. Overridable for tests: SEARCH_CONFIG, SEARCH_DB, SEARCH_PORT, OLLAMA_URL.
+Reads the index with the role that can only read, one connection per request. Clients: bin/homelab-search-mcp (Claude sessions), the Search tab of the
+homelab page and claude-dashboard. Overridable for tests: SEARCH_CONFIG, SEARCH_DSN, SEARCH_PORT, OLLAMA_URL.
 """
-import ipaddress
 import json
 import os
-import socket
 import sys
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "python")]
 import answer  # noqa: E402
 import index  # noqa: E402
+import store  # noqa: E402
+from homelab_shared.tailnet import TailnetServer, client_allowed  # noqa: E402
+from query import SearchQuery  # noqa: E402
 
 MAX_BODY = 16_384
-# Only loopback and the tailnet (same as llm/netutil.py; ufw already blocks the LAN, this is the second layer).
-ALLOWED_NETS = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48")]
-
-
-def client_allowed(ip):
-    addr = ipaddress.ip_address(ip.removeprefix("::ffff:"))
-    return any(addr in net for net in ALLOWED_NETS)
-
-
-class Server(ThreadingHTTPServer):
-    address_family = socket.AF_INET6  # dual-stack: MagicDNS may hand out the IPv6 address
-    daemon_threads = True
-
-    def server_bind(self):
-        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-        super().server_bind()
 
 
 def truthy(v):
@@ -71,8 +57,9 @@ def make_handler(conf, router=None, embedder=None):
         def handle_request(self, path, params):
             if path == "/health":
                 return self.send_json(200, {"ok": True})
-            idx = index.Index(conf, embedder, readonly=True)
+            idx = None
             try:
+                idx = SearchQuery(conf, embedder)
                 if path == "/v1/filters":
                     st = idx.status()
                     return self.send_json(200, {"projects": sorted(st["by_project"]), "types": sorted(st["by_type"]),
@@ -97,12 +84,13 @@ def make_handler(conf, router=None, embedder=None):
                 self.fail(e.status, str(e), e.request_id)
             except index.FingerprintMismatch as e:
                 self.fail(503, str(e))
-            except FileNotFoundError as e:
+            except store.IndexUnavailable as e:
                 self.fail(503, str(e))
             except Exception as e:  # noqa: BLE001  one JSON error instead of a dropped connection
                 self.fail(500, f"{type(e).__name__}: {e}")
             finally:
-                idx.close()
+                if idx:
+                    idx.close()
 
         def allowed(self):
             if client_allowed(self.client_address[0]):
@@ -136,8 +124,8 @@ def make_handler(conf, router=None, embedder=None):
 def main():
     conf = index.load_config()
     port = int(os.environ.get("SEARCH_PORT") or answer.query_conf(conf)["port"])
-    server = Server(("::", port), make_handler(conf))
-    sys.stderr.write(f"homelab-search-api on port {port}, index {conf['db']}\n")
+    server = TailnetServer(("::", port), make_handler(conf))
+    sys.stderr.write(f"homelab-search-api on port {port}, database {store.dsn_name(conf['database'])}\n")
     server.serve_forever()
 
 

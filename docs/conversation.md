@@ -149,7 +149,7 @@ Discord within a second or two (a test checks 2 s). Events: `state` on connect a
 `:keep-alive` comment every 10 s.
 
 - **Cursor**: the id of the last entry delivered, in `cursor.json` in the bot's state directory (`Cursor` in
-  `discord-bot/bot_core.py`), saved after every delivered entry. The bot sends it as `Last-Event-ID` on each connect, so
+  `discord-bot/bot_relay.py`), saved after every delivered entry. The bot sends it as `Last-Event-ID` on each connect, so
   after a reconnect or a restart the server sends exactly the entries above it: none lost, none twice. If Discord
   refuses an entry the connection is dropped and reopened from the last delivered one.
 - **First start**: no cursor, so no `Last-Event-ID`. The first `state` event's `last` becomes the cursor; history is not

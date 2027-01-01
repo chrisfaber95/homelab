@@ -1,13 +1,14 @@
 package dev.homelab.inbox.door;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * What the door needs from parts of the inbox that other H-026 tasks port (briefs: K4, jobs and research: K6, the
- * private search): interfaces, so the door can be tested and run in shadow without any of them. Each has a shadow
- * implementation in {@link ShadowPorts} that starts nothing; the real ones are wired when those tasks land.
+ * What the door needs from other parts of the inbox (briefs, jobs and research, the private search): interfaces, so the
+ * door can be tested without any of them. {@link LivePorts} are the real ones; {@link ShadowPorts} start nothing (tests,
+ * staging).
  */
 public final class Ports {
 
@@ -23,6 +24,11 @@ public final class Ports {
 
         /** All briefs on main. */
         List<Brief> all();
+
+        /** Since when this brief is a draft on main; null when that is not known. */
+        default Instant draftSince(String id) {
+            return null;
+        }
 
         /** Whether a build of this brief still counts ({@code live_build}). */
         boolean liveBuild(String id);

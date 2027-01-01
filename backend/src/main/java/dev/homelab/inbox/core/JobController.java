@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code POST /job/{name}/(run|pause|resume|delete|save|change)}. Same paths, status codes, bodies and Dutch texts as
  * Python. Like {@link TaskController}, the owner, Origin and CSRF checks are the front door's, not this class's. The
  * draft pages and {@code POST /draft/{id}/(confirm|cancel)} are {@link DraftRunController}; the research page and
- * {@code /agents/{name}/on} are the next slice. A new draft starts Claude through {@link Drafts}, so in shadow nothing runs.
+ * {@code /agents/{name}/on} are {@link ResearchController}. A new draft starts Claude through {@link Drafts}.
  */
 @RestController
 public class JobController {

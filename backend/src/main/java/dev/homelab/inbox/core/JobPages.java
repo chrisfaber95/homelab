@@ -19,7 +19,7 @@ import java.util.function.Supplier;
 /**
  * The data behind the job pages (K6), a port of {@code jobs_data}, {@code job_detail}, {@code draft_detail},
  * {@code run_detail}, {@code research_data} and {@code job_facts} of {@code overview.py}: the same keys, the same
- * Dutch texts, as maps for JSON. Only reads; no route serves it yet (that is the front door, K8 and H-027).
+ * Dutch texts, as maps for JSON. Only reads.
  */
 public class JobPages {
 

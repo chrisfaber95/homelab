@@ -16,8 +16,7 @@ import org.slf4j.LoggerFactory;
 /**
  * One round of a task from the queue's side ({@code queue.run_round}, H-026 K2): make or refresh the working copy,
  * merge main in for a task that continues without a PR, write the prompt, run Claude, and hand the result to
- * {@link RoundFinisher}. The router and the brief planner (K3, K4) are behind {@link Sessions}. With the shadow effects
- * nothing runs; the scheduler that calls this is off by default.
+ * {@link RoundFinisher}. The router and the brief planner (K3, K4) are behind {@link Sessions}.
  */
 public class RoundFlow {
 

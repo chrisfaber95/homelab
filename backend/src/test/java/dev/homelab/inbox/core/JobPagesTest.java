@@ -56,9 +56,10 @@ class JobPagesTest {
         CoreFixture.MutableClock clock = new CoreFixture.MutableClock("2026-11-18T10:00:00Z");
         JobRuns runs = new JobRuns(db);
         TaskStore store = new TaskStore(db, clock);
-        JobEngine engine = new JobEngine(runs, store, JobFixture.ON, JobFixture.SETTINGS, () -> jobs, new JobFixture.Recorder(),
-                new JobFixture.Recorder(), new JobFixture.Recorder(), new JobFixture.Recorder(), new JobFixture.Recorder(),
-                new Cancellations(), Runnable::run, clock, "http://h:8105");
+        JobFixture.Recorder fx = new JobFixture.Recorder();
+        JobEngine engine = new JobEngine(runs, store, JobFixture.ON, JobFixture.SETTINGS, () -> jobs,
+                new JobEngine.Outside(fx, fx, fx, fx),
+                new CoreRuntime(new Cancellations(), Runnable::run, clock, "http://h:8105"));
         pages = new JobPages(engine, runs, JobFixture.SETTINGS, () -> jobs, new AgentCatalogue(agents, JobFixture.parser(), runs, store),
                 JobFixture.parser(), clock);
     }

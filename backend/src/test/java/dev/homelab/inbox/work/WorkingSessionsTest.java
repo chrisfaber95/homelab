@@ -125,6 +125,7 @@ class WorkingSessionsTest {
     Path dir;
 
     Tick clock;
+    dev.homelab.inbox.limit.LimitBox limit;
     Chat chat;
     ConversationSessions sessions;
     RunRecords runs;
@@ -144,11 +145,12 @@ class WorkingSessionsTest {
         }
         state = dir.resolve("state");
         clock = new Tick();
+        limit = new dev.homelab.inbox.limit.LimitBox(clock);
         chat = new Chat();
         sessions = new ConversationSessions(chat, clock, () -> 45);
         runs = new RunRecords(dir.resolve("runs"), clock, id -> false);
         work = new WorkingSessions(new ProcessLauncher(List.of("python3", script.toString(), state.toString()), 1), sessions, runs,
-                chat, task -> Thread.ofPlatform().daemon().start(task));
+                chat, task -> Thread.ofPlatform().daemon().start(task), limit.memory);
         work.stopWait(300);
     }
 
@@ -457,6 +459,9 @@ class WorkingSessionsTest {
         answers(1);
         assertThat(chat.answers().get(0)).contains("paused").contains("14:30 UTC").doesNotContain("Exception");
         assertThat(work.state()).containsEntry("state", "paused").containsEntry("resets_at", "14:30 UTC");
+        assertThat(limit.endpoint().path("state").asString()).as("HL-7: the whole box knows").isEqualTo("reached");
+        assertThat(limit.endpoint().path("resets_at").asString()).isEqualTo("2026-12-15T14:30:00Z");
+        assertThat(limit.endpoint().path("source").asString()).isEqualTo("kitt's working session");
         assertThat(work.busy()).as("a paused session still keeps its conversation").isTrue();
         clock.advance(Duration.ofHours(5));  // time passing does not go on by itself
         work.sweep();
@@ -469,6 +474,7 @@ class WorkingSessionsTest {
         answers(2);
         assertThat(chat.answers().get(1)).contains("Continue where you stopped");
         assertThat(work.state()).containsEntry("state", "idle");
+        assertThat(limit.endpoint().path("state").asString()).isEqualTo("not_reached");
     }
 
     @Test

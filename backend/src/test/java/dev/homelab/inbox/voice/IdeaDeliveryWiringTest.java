@@ -77,8 +77,6 @@ class IdeaDeliveryWiringTest {
     @Test
     void aFinishedRunLandsInTheConversation() throws Exception {
         try (var c = CoreFixture.db().open(); var st = c.createStatement()) {
-            st.execute("INSERT INTO kv (key, value) VALUES ('" + ConversationStore.MARKER
-                    + "', 'imported') ON CONFLICT (key) DO NOTHING");
             st.execute("TRUNCATE conversation RESTART IDENTITY");
         }
         assertThat(runs.start("brainstorm something new", null).started()).isTrue();

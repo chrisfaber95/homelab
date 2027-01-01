@@ -63,7 +63,7 @@ class VoiceConfig {
     }
 
     @Bean
-    IdeaRuns ideaRuns(Clock clock, ExecutorService coreExecutor, IdeaModel model, dev.homelab.inbox.own.ClaudeLimit limit,
+    IdeaRuns ideaRuns(Clock clock, ExecutorService coreExecutor, IdeaModel model, dev.homelab.inbox.limit.ClaudeLimit limit,
                       Settings conf, JsonMapper json, ConversationNotes notes) {
         ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "idea-timers");

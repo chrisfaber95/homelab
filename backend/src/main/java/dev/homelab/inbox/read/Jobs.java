@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The job files of the {@code jobs-repo} clone, read the way {@code jobs.load_jobs} reads them (H-024 M1): one
  * {@code jobs/<name>.md} per job, checked by the same rules. Only what the overview needs is kept; a file that breaks a
- * rule is a job with an {@code error}. The clone is only read: syncing it from GitHub stays with the Python inbox.
+ * rule is a job with an {@code error}. The clone is only read here: {@code jobs/JobsRepo} writes it.
  */
 @Component
 public class Jobs {

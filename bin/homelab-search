@@ -23,6 +23,7 @@ for d in (HERE.parent.parent / "search", HERE.parent.parent / "lib" / "search", 
         break
 import answer  # noqa: E402
 import index  # noqa: E402
+from query import SearchQuery  # noqa: E402
 
 
 def main(argv=None):
@@ -49,13 +50,15 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     conf = index.load_config()
-    quiet = lambda *_: None  # noqa: E731
     try:
         if args.cmd == "rebuild":
             print(json.dumps(index.rebuild(conf)))
             return 0
-        if args.cmd in ("query", "ask"):  # read-only: the index is opened without write access
-            idx = index.Index(conf, readonly=True)
+        if args.cmd == "sync":
+            print(json.dumps(index.sync(conf, only=args.source)))
+            return 0
+        idx = SearchQuery(conf)  # with the role that can only read
+        if args.cmd in ("query", "ask"):
             filters = {"project": args.project, "type": args.type, "source": args.source}
             if args.cmd == "query":
                 hits = answer.search(idx, conf, args.text, k=args.k, **filters)
@@ -79,14 +82,10 @@ def main(argv=None):
                 print(f"(tier {r['tier']}, {r['backend']}; request id {r['request_id']}; "
                       f"thumbs-down: llm-route feedback {r['request_id']})")
             return 0
-        idx = index.Index(conf)
-        if args.cmd == "sync":
-            print(json.dumps(idx.sync(only=args.source, log=print)))
-        else:
-            st = idx.status()
-            print(json.dumps(st, indent=2) if args.json else
-                  f"{st['chunks']} chunks, last sync {st['last_sync']}\n" +
-                  "\n".join(f"  {k}: {v}" for part in ("by_source", "by_type", "by_project") for k, v in st[part].items()))
+        st = idx.status()
+        print(json.dumps(st, indent=2) if args.json else
+              f"{st['chunks']} chunks, last sync {st['last_sync']}\n" +
+              "\n".join(f"  {k}: {v}" for part in ("by_source", "by_type", "by_project") for k, v in st[part].items()))
         return 0
     except index.FingerprintMismatch as e:
         print(f"homelab-search: {e}", file=sys.stderr)

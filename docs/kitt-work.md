@@ -48,7 +48,7 @@ and a fake clock) and `WorkRoutingTest`. Only with `core.effects=live`; in shado
   (`kitt_run_work`, kitt card of the homelab page, on by default) gates `homelab-kitt-door task` (the door answers 403 and
   starts nothing; `ConversationStore.switchedOff` for `kitt-assist` + `start_task`) and subagents (`bin/homelab-kitt-work`
   gets `nowork` as 5th argument and passes `--disallowedTools Agent Task`). The prompt of every message repeats the state.
-- **Delegation.** Kitt chooses per request. `ClaudeVoiceAnswerer.delegationRules()` tells the session to say in its first reply
+- **Delegation.** Kitt chooses per request. `AnswerPrompts.delegationRules()` tells the session to say in its first reply
   whether it changes a repo itself or hands it off and why, to reply with the task id within 30 s (the door returns it at once),
   and to stay free: a status question is answered from `homelab-kitt-door state` (the session is busy only while it works).
 - **Where the link is stored.** PostgreSQL table `work_links` (migration `V2__work_links.sql`): `kind` `task` with `ref` the task

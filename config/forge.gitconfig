@@ -1,0 +1,9 @@
+# homelab: git's settings for forge (H-015), installed as /etc/forge/gitconfig by scripts/25-forge.sh and used through
+# GIT_CONFIG_GLOBAL in deploy/forge.service. Root's file, so what forge builds can't change which program gets the login.
+# gh finds the login itself through GH_CONFIG_DIR. No secrets here.
+[user]
+	name = forge
+	email = forge@users.noreply.github.com
+[credential "https://github.com"]
+	helper =
+	helper = !/usr/bin/gh auth git-credential

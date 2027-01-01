@@ -1,5 +1,6 @@
 package dev.homelab.inbox.meal;
 
+import dev.homelab.inbox.stock.KvPersist;
 import dev.homelab.inbox.stock.Stock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

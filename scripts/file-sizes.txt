@@ -1,34 +1,6 @@
 # Files that were too long when the size rule came (HL-14): <lines> <path>. They may only shrink; nothing is added here.
 # scripts/check-file-sizes.py checks this in CI; after a split run it with --update.
-594 backend/src/main/java/dev/homelab/inbox/announce/Announcer.java
-429 backend/src/main/java/dev/homelab/inbox/conversation/ConversationSessions.java
-413 backend/src/main/java/dev/homelab/inbox/conversation/ConversationStore.java
-542 backend/src/main/java/dev/homelab/inbox/conversation/ConversationSummaries.java
-465 backend/src/main/java/dev/homelab/inbox/core/BriefParsing.java
-424 backend/src/main/java/dev/homelab/inbox/core/JobEngine.java
-723 backend/src/main/java/dev/homelab/inbox/core/LiveEffects.java
-458 backend/src/main/java/dev/homelab/inbox/db/SqliteImporter.java
-668 backend/src/main/java/dev/homelab/inbox/door/ChatActions.java
-1322 backend/src/main/java/dev/homelab/inbox/door/KittDoor.java
-627 backend/src/main/java/dev/homelab/inbox/door/KittStreams.java
-552 backend/src/main/java/dev/homelab/inbox/read/OverviewService.java
-419 backend/src/main/java/dev/homelab/inbox/sessions/Sessions.java
-651 backend/src/main/java/dev/homelab/inbox/voice/ClaudeVoiceAnswerer.java
-482 backend/src/main/java/dev/homelab/inbox/voice/VoiceTurns.java
-697 backend/src/main/java/dev/homelab/inbox/work/WorkingSessions.java
-1181 backend/src/test/java/dev/homelab/inbox/core/BriefsTest.java
-616 backend/src/test/java/dev/homelab/inbox/core/JobControllerTest.java
-627 backend/src/test/java/dev/homelab/inbox/core/LiveEffectsTest.java
-601 backend/src/test/java/dev/homelab/inbox/core/RoundFinishTest.java
+667 backend/src/main/java/dev/homelab/inbox/door/ChatActions.java
 646 backend/src/test/java/dev/homelab/inbox/door/AnnouncerTest.java
-612 backend/src/test/java/dev/homelab/inbox/door/IdeaRunsTest.java
-685 backend/src/test/java/dev/homelab/inbox/door/VoiceTurnTest.java
-1199 bin/homelab-admin
-731 bin/homelab-deploy
-422 bin/homelab-voice-bench
-458 discord-bot/bot_core.py
-401 frontend/src/pages/overview.ts
-629 llm/router.py
-718 tests/test_discord_bot.py
-854 tests/test_inbox_contract.py
-626 tests/test_llm_router.py
+611 backend/src/test/java/dev/homelab/inbox/door/IdeaRunsTest.java
+683 backend/src/test/java/dev/homelab/inbox/door/VoiceTurnTest.java

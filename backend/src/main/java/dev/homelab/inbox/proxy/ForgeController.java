@@ -57,6 +57,7 @@ public class ForgeController {
         view.put("paused", Upstream.truthy(data.get("paused")));
         view.set("pause_reason", orNull(data, "pause_reason"));
         view.set("paused_until", orNull(data, "paused_until"));
+        view.set("fault", orNull(data, "fault"));  // why forge can't go on by itself; an older forge has none
         return Upstream.respond(200, view);
     }
 

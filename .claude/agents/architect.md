@@ -12,7 +12,7 @@ you cannot ask the user questions; state your assumption and return the question
 ## Target architecture (decided by the user)
 
 - **Frontend**: TypeScript, in `frontend/`. Static files plus a JSON API client. No HTML rendered by the backend.
-- **Backend**: Java with Spring Boot, in `backend/`. Owns HTTP and the REST API, the queue, the PostgreSQL database (replacing SQLite), GitHub polling, auth and the
+- **Backend**: Java with Spring Boot, in `backend/`. Owns HTTP and the REST API, the queue, the PostgreSQL database, GitHub polling, auth and the
   gate. It starts the Python scripts that run Claude, and nothing else runs Claude.
 - **Python scripts**: in `runner/`. Small, one job each, started by the backend as a child process; they do the
   Claude Code, local-model, search and router work that is already Python (`llm/`, `search/`).

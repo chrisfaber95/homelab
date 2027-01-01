@@ -13,10 +13,8 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /**
- * Read-only access to the PostgreSQL {@code inbox} database for the overview, live and log reads. Tasks, job runs and
- * skill proposals have been written there since the H-028 cut-over; the old SQLite {@code inbox.db} is frozen and must
- * not be read (it made "Running now" empty). One short connection per query, over the same datasource as the
- * conversation store; nothing here writes. When the database is unreachable the call throws
+ * Read-only access to the PostgreSQL {@code inbox} database for the overview, live and log reads. One
+ * short connection per query, over the same datasource as the conversation store; nothing here writes. When the database is unreachable the call throws
  * {@link ConversationDb.Unavailable} (the route answers with an error) instead of showing an empty inbox.
  */
 @Component

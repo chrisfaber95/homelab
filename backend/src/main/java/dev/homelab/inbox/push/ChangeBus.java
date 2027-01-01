@@ -31,7 +31,9 @@ public class ChangeBus {
         /** A client switch ({@code discord}, {@code discord_approvals}, {@code kitt}) was set; the key is its name. */
         SWITCH,
         /** A box event was stored (H-035, {@code events.BoxEvents}); the key is the event id. */
-        EVENT
+        EVENT,
+        /** What the box knows of Claude's usage limit changed (HL-7); the key is the new state. */
+        LIMIT
     }
 
     public record Change(Kind kind, String key) {}

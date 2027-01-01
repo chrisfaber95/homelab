@@ -15,7 +15,7 @@
 #   processed at once by second-brain-ingest --all (kitt's conversation summaries, H-037), with a daily catch-up.
 # - claude/CLAUDE.md as ~/.claude/CLAUDE.md: instructions for every session of claude (second brain, code map).
 # Draai als claude: bash /home/claude/homelab/scripts/18-claude.sh
-# homelab-rerun: claude claude/CLAUDE.md claude/bin claude/skills claude/systemd config/claude.conf
+# homelab-rerun: claude claude/CLAUDE.md claude/bin claude/skills claude/systemd config/claude.conf scripts/lib/gitleaks.sh
 set -euo pipefail
 
 if [[ $(id -un) != claude ]]; then
@@ -111,16 +111,9 @@ with sync_playwright() as p:
 PY
 
 echo "== gitleaks $GITLEAKS_VERSION"
-if [[ $(~/.local/bin/gitleaks version 2>/dev/null) != "$GITLEAKS_VERSION" ]]; then
-  f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-  gl=$(mktemp -d)
-  curl -fsSL -o "$gl/$f" "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$f"
-  echo "$GITLEAKS_SHA256  $gl/$f" | sha256sum -c --quiet -
-  tar -xzf "$gl/$f" -C "$gl" gitleaks
-  install -m 755 "$gl/gitleaks" ~/.local/bin/gitleaks
-  rm -rf "$gl"
-fi
-[[ $(~/.local/bin/gitleaks version) == "$GITLEAKS_VERSION" ]]
+# shellcheck source=lib/gitleaks.sh
+source "$(dirname "$(readlink -f "$0")")/lib/gitleaks.sh"
+install_gitleaks ~/.local/bin "$GITLEAKS_VERSION" "$GITLEAKS_SHA256"
 
 echo "== graphify $GRAPHIFY_VERSION (code map)"
 [[ -x "$GRAPHIFY_VENV/bin/python" ]] || python3 -m venv "$GRAPHIFY_VENV"

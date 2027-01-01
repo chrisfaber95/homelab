@@ -11,7 +11,7 @@ logs and an approval bell for the box, in one app. It keeps no data of its own. 
 | Adapter + built app | repo `kitt`, `service` line in `config/repos.conf`, unit `deploy/kitt.service` (`homelab-app-kitt`) | `npm ci`, `npm run build`, `npm start`; listens on **127.0.0.1:8122** (`KITT_HOST`, `KITT_PORT`), never on a wildcard. Nothing to back up. |
 | Gate | `backend/.../door/KittGate.java`, `KITT_GATE_*` in `config/inbox.conf` | The tailnet listener: **100.85.70.34:8121**, served over **HTTPS** (`https://homelab.tail4eb878.ts.net:8121`, `KITT_GATE_TLS_DIR`). Forwards to the adapter. |
 | Certificate | `bin/homelab-kitt-cert`, `systemd/homelab-kitt-cert.{service,timer}`, `scripts/32-kitt-cert.sh`, `changes/0015-kitt-https` | The Tailscale certificate the gate serves, in `/var/lib/homelab-kitt-cert`, renewed by a daily timer. |
-| Door | `backend/.../door/KittDoor.java`, `KittDoorFilter.java` | What the adapter calls on the inbox (loopback, `KITT_BOX_URL`). |
+| Door | `backend/.../door/KittDoor.java`, `KittDoorFilter.java`; who calls: `KittIdentity`, what it may do: `KittAccess`, the routes per area: `*Routes.java` | What the adapter calls on the inbox (loopback, `KITT_BOX_URL`). |
 | Permissions | `kitt` in `config/clients.json` | What the app may do. |
 | Switch | the Kitt block on the homelab page | Off: the app shows itself as disconnected. |
 
@@ -60,7 +60,11 @@ door is recognised differently, and every call must pass all three checks (`kitt
 3. `Tailscale-User-Login` is the owner of the tailnet: a call that did not pass the gate has none.
 
 Routes (anything else is a 404; there is no route for SSH keys, memory edits, merges, or creating, editing or deleting
-a job):
+a job). A body over 64 KB is refused with 413 (a recording: 8 MB):
+
+The contract of every route, with the shape of its answers, is `backend/openapi.yaml` (`x-access: kitt door`); the table is
+a summary. A route is added to the list of its area (`door/*Routes.java`, `VoiceDoor`, `KittStreams.PATHS`), to that file and, with the
+permission it asks for, to `KittPermissionsTest`: `DoorContractTest` and that test fail when one lacks it.
 
 | Route | Needs | Does |
 |---|---|---|
@@ -69,7 +73,7 @@ a job):
 | `GET /api/conversation?after=` | read | entries as kitt shows them (`message` from Chris becomes `question`, or `task` when it started a task or job; the inbox itself and ntfy show as `box`) |
 | `POST /api/conversation` `{kind, text}` | `ask` / `start_task` | a question is stored; the local model first reads it for a home command (`docs/conversation.md`, "Home commands"), and if it is one the reply is the answer, else the private search answers (the answer is an entry too, `client` kitt); a task is queued by `chat.start_task` on repo `auto`, like Discord's button, with source `kitt` and the daily cap |
 | `GET /api/logs`, `GET /api/logs/<id>?from=` | read | recent tasks and job runs; the log of one (`t<task>`, `r<run>`) from a position |
-| `GET /api/approvals` | read | draft briefs and tasks waiting for an answer (the bell) |
+| `GET /api/approvals` | read | draft briefs, with the date they became a draft on main, and tasks waiting for an answer (the bell) |
 | `POST /api/approvals/<brief>` `{decision}` | `approve` | `approve` or `approve_unattended`: the two steps of Discord's approval run in one call (the app has asked for its confirm), so the brief's commit says "approved from kitt by Chris", the task has source `kitt`, an `approval` entry is written and ntfy gets a notification. `deny` is not offered. |
 | `GET /api/jobs` | read | a card per job: schedule, model, delivery, last result, next run, paused |
 | `POST /api/jobs/<name>/run\|pause\|resume` | `run_job` | what the Jobs tab does (pause and resume commit to the jobs branch, so the page shows them too) |
@@ -79,7 +83,8 @@ a job):
 | `GET /api/kitt/own-setup` | read | `{presence_entities, after_dark: {mode, time} \| null}`; `after_dark` is null until the first-time setup was saved |
 | `GET /api/announcements/state` | read | H-035's rules now: `{speaks_up, quiet_active, in_quiet_hours, spoken_today, daily_cap}` |
 | `POST /api/announcements/own` `{text: {en, nl}, spoken, channel: kitt\|discord, offers: [{id, label}], entry, test?}` | write | posts the after-the-fact message of an action kitt took on its own: `kitt` goes down the announcement stream, spoken only if asked and voice is on and quiet control, quiet hours and the daily cap allow (the box checks again); `discord` is a conversation entry the Discord bot posts. `test: true` (post-deploy check) is shown on the stream only. Answers `{id, target, spoken}`. Offers `acting-undo:<entry>` and `acting-stop:<entry>` are answered by kitt itself; Discord buttons for them are not wired in the bot |
-| `GET /api/own/limit[?check=1]` | read | the router's usage-limit status (`reached`, `resets_at`, `since`, `known`) |
+| `GET /api/own/limit` | read | what the box knows of the Claude usage limit: `{state, reached, known, resets_at, since, source}` (`docs/inbox-backend.md`, "The Claude usage limit") |
+| `POST /api/own/limit/check` | write | the same, after one tiny Claude call when no recent answer says how it is |
 | `POST /api/own/setup` `{presence_entities?, dark_mode?, dark_time?}` | write | stores the setup values named in the body (kitt applies a better value Chris said yes to); `enabled` or `switch` in the body is refused with 403 |
 
 Usage (requests per backend, share local, Claude runs avoided) is not here: the adapter reads the router's
@@ -101,9 +106,10 @@ The act loop itself lives in kitt; the box keeps the settings and the status it 
   what "after dark" means: `sunset` (default) or a set time (`dark_time`, `HH:mm`, 20:00 until set). Stored as
   `own:presence_entities`, `own:dark_mode`, `own:dark_time`. `setup_done` is true once presence and dark were both saved.
   Kitt reads them from `GET /api/own` and writes them with `POST /api/own/setup`.
-- **The usage limit**: `usage_limit` in `GET /api/own` (and `GET /api/own/limit`) is the router's `GET /v1/limit`
-  (`docs/router.md`, "Usage limit"); `may_start_tasks` is false while it is reached. When the router cannot be asked,
-  `known` is false and `reached` false: kitt should treat that as unknown, not as free.
+- **The usage limit**: `usage_limit` in `GET /api/own` (and `GET /api/own/limit`) is what every Claude run on
+  the box reported (`docs/inbox-backend.md`, "The Claude usage limit"); `may_start_tasks` is false while it is reached.
+  When nothing is known, `state` is `unknown` and `reached` is null, not false. That does not stop a start: the start
+  is what finds out.
 
 ### Own actions on the box: unit, env vars and the post-deploy check (H-036)
 
@@ -312,10 +318,7 @@ task account `inbox` never joins: the script checks that. Group `obsidian` cover
 (`ConversationSummaries` only ever creates one new file in `raw/inbox/`, `CREATE_NEW`, never overwriting) is what keeps it
 to that folder.
 
-No unit change is needed: the base unit `systemd/homelab-inbox-backend.service` has `ProtectSystem=strict` with a short
-`ReadWritePaths`, but the cut-over drop-in `10-cutover.conf` (`changes/0011-inbox-java-cutover`) sets `ProtectSystem=no`
-and `ProtectHome=no`, so the file system is not narrowed and the group is the only gate. (Until 2026-12-12 this section said
-both changes were needed; the drop-in makes the second one moot.)
+The unit `systemd/homelab-inbox-backend.service` does not narrow the file system, so the group is the only gate.
 
 The running backend sees the new group only after a restart (`scripts/27-backend.sh` restarts it when no task is running).
 At every start, and after every ended conversation, it writes the summaries that were `kept` (only in the box's own store)

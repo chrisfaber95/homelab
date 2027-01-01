@@ -1,0 +1,211 @@
+{
+  "status" : {
+    "sentence" : "One check needs attention: gpu.",
+    "class" : "attention",
+    "at" : "2026-12-10T13:00:00+01:00",
+    "timezone" : "Europe/Amsterdam",
+    "activity" : "Running: inbox 9001 and job report. 1 queued. Next job: report, tomorrow 07:00."
+  },
+  "live" : {
+    "items" : [ {
+      "key" : "t9001",
+      "title" : "Inbox 9001",
+      "what" : "Fix the page",
+      "repo" : "app",
+      "model" : "Claude (x)",
+      "url" : "/task/9001",
+      "cancel" : "/task/9001/cancel",
+      "started" : "2026-12-10T11:01:00+00:00"
+    }, {
+      "key" : "r9003",
+      "title" : "Job report",
+      "what" : "box report",
+      "repo" : "box",
+      "model" : "local model (local)",
+      "url" : "/run/9003",
+      "cancel" : "/run/9003/cancel",
+      "started" : "2026-12-10T11:55:00+00:00"
+    } ],
+    "queued" : 1
+  },
+  "timeline" : {
+    "lanes" : [ {
+      "name" : "broken",
+      "state" : "error",
+      "model" : null,
+      "when" : null,
+      "marks" : [ ]
+    }, {
+      "name" : "gone",
+      "state" : "deleted",
+      "model" : null,
+      "when" : null,
+      "marks" : [ {
+        "x" : 48.75,
+        "status" : "ok",
+        "link" : "/task/9003",
+        "label" : "Tue 10:00: ok. Done well"
+      } ]
+    }, {
+      "name" : "report",
+      "state" : "active",
+      "model" : "local",
+      "when" : "every morning",
+      "marks" : [ {
+        "x" : 57.5005787037037,
+        "status" : "ok",
+        "link" : "/run/9001",
+        "label" : "yesterday 07:00: ok. All fine"
+      }, {
+        "x" : 69.96527777777777,
+        "status" : "running",
+        "link" : "/run/9003",
+        "label" : "today 12:55: running"
+      }, {
+        "x" : 92.5,
+        "status" : "plan",
+        "link" : "/job/report",
+        "label" : "planned tomorrow 07:00"
+      } ]
+    } ],
+    "ticks" : [ {
+      "x" : 4.583333333333332,
+      "label" : "Fri",
+      "day" : true
+    }, {
+      "x" : 14.583333333333336,
+      "label" : "Sat",
+      "day" : true
+    }, {
+      "x" : 24.583333333333332,
+      "label" : "Sun",
+      "day" : true
+    }, {
+      "x" : 34.583333333333336,
+      "label" : "Mon",
+      "day" : true
+    }, {
+      "x" : 44.58333333333333,
+      "label" : "Tue",
+      "day" : true
+    }, {
+      "x" : 54.583333333333336,
+      "label" : "Wed",
+      "day" : true
+    }, {
+      "x" : 83.75,
+      "label" : "Fri",
+      "day" : true
+    }, {
+      "x" : 76.25,
+      "label" : "18u",
+      "day" : false
+    }, {
+      "x" : 91.25,
+      "label" : "6u",
+      "day" : false
+    }, {
+      "x" : 98.75,
+      "label" : "12u",
+      "day" : false
+    } ],
+    "now_x" : 70.0
+  },
+  "changes" : [ {
+    "ok" : false,
+    "text" : "machine.conf: failed",
+    "at" : "2026-12-09T12:00:00+00:00",
+    "user" : "",
+    "reason" : ""
+  }, {
+    "ok" : true,
+    "text" : "restart app 2",
+    "at" : "2026-12-09T11:00:00+00:00",
+    "user" : "claude",
+    "reason" : "stuck"
+  }, {
+    "ok" : true,
+    "text" : "0001-a: first",
+    "at" : "2026-12-09T10:00:00+00:00",
+    "user" : "",
+    "reason" : ""
+  } ],
+  "services" : [ {
+    "name" : "Forge",
+    "address" : "http://forge:1",
+    "note" : "builds"
+  }, {
+    "name" : "Search",
+    "address" : "http://search:2",
+    "note" : "finds"
+  } ],
+  "forge_link" : "http://forge:1",
+  "switches" : {
+    "discord" : true,
+    "discord_approvals" : true,
+    "discord_on" : true,
+    "kitt" : true,
+    "kitt_voice" : true,
+    "kitt_voice_approve" : false,
+    "kitt_speaks" : true,
+    "kitt_claude" : true,
+    "kitt_assist_acts" : true,
+    "kitt_run_work" : true,
+    "kitt_acts" : false,
+    "kitt_may" : [ "ask", "read" ]
+  },
+  "kitt_memory" : {
+    "idle_minutes" : 45,
+    "summaries" : [ ]
+  },
+  "usage" : {
+    "days" : [ "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10" ],
+    "llm" : null,
+    "claude_jobs" : [ 0, 0, 0, 0, 1, 0, 0 ],
+    "inbox" : [ 0, 0, 0, 0, 0, 0, 2 ],
+    "cap" : 10,
+    "saved_minutes" : {
+      "box report" : 5,
+      "repo chore" : 15
+    }
+  },
+  "health" : {
+    "checks" : {
+      "disk" : {
+        "status" : "OK",
+        "text" : "40%",
+        "since" : "2026-12-01T00:00:00+00:00"
+      },
+      "gpu" : {
+        "status" : "WARN",
+        "text" : "hot",
+        "since" : null
+      },
+      "odd" : {
+        "status" : "?",
+        "text" : "",
+        "since" : null
+      }
+    },
+    "last" : "2026-12-10T11:58:00+00:00",
+    "deploys" : [ {
+      "name" : "app",
+      "ok" : false,
+      "at" : "2026-12-09T10:00:00+00:00",
+      "sha" : "abc",
+      "sync_error" : null
+    }, {
+      "name" : "other",
+      "ok" : null,
+      "at" : null,
+      "sha" : null,
+      "sync_error" : "no"
+    } ],
+    "backup" : {
+      "ok" : true,
+      "at" : "2026-12-10T03:00:00+00:00",
+      "free_bytes" : 0,
+      "free_pct" : 61
+    }
+  }
+}

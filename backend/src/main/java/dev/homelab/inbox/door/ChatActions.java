@@ -42,9 +42,8 @@ import tools.jackson.databind.JsonNode;
  * brief in two steps. Every action is checked against the client's permissions ({@link ConversationStore#allowed}); a
  * client names the action explicitly, nothing here is decided by free text. Each method returns a {@link Result}.
  *
- * <p>Shadow: the queue, briefs, jobs and notifications are the interfaces of {@link dev.homelab.inbox.core.Effects} and
- * {@link Ports}; with the shadow implementations nothing is built, run, merged or sent. Nothing calls this class from
- * a route: Python's {@code chat.py} stays the live one until H-027.
+ * <p>The queue, briefs, jobs and notifications are the interfaces of {@link dev.homelab.inbox.core.Effects} and
+ * {@link Ports}.
  */
 public class ChatActions {
 

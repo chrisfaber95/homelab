@@ -89,6 +89,10 @@ class HealthChecks(unittest.TestCase):
         self.box.silence("http://127.0.0.1:8017/health")
         self.expect("llm", "FAIL", "8017")
 
+    def test_llm_helper_that_cannot_log(self):
+        self.box.answer("http://127.0.0.1:8017/health", body={"model": "small", "log": {"ok": False, "error": "no server"}})
+        self.expect("llm", "WARN", "cannot write its log: no server")
+
     def test_failed_deploy(self):
         self.box.program("homelab-deploy", "echo 'app mislukt: build'; exit 1")
         self.expect("deploy", "FAIL", "app mislukt")
@@ -143,6 +147,14 @@ class HealthChecks(unittest.TestCase):
     def test_forge_paused_shortly(self):
         self.box.forge(paused=True, pause_reason="limit", log=[f"{ago(hours=2)} paused: limit"])
         self.expect("forge", "OK", "limit")
+
+    def test_forge_with_a_fault(self):
+        self.box.forge(paused=True, pause_reason="no gitleaks", fault="no gitleaks", log=[f"{ago(hours=1)} fault: no gitleaks"])
+        self.expect("forge", "WARN", "no gitleaks", "solved")
+
+    def test_forge_without_a_fault(self):
+        self.box.forge(paused=False, fault=None)
+        self.expect("forge", "OK", "not paused")
 
     def test_forge_state_unreadable(self):
         self.box.answer("http://forge/api/state", 500)

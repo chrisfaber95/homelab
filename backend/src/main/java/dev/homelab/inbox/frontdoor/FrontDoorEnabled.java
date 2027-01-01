@@ -7,9 +7,8 @@ import java.lang.annotation.Target;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 /**
- * The front door (H-026 K8) exists in Java but is not in front of anything yet: its beans are only created when
- * {@code inbox.front-door.enabled=true}, which nothing sets until H-027 switches the routes. With the default (off)
- * the running backend answers exactly as before: no filter, no header, no extra route.
+ * The front door (H-026 K8): its beans are only created with {@code inbox.front-door.enabled=true}, as the service on the
+ * box has it. With the default (off: tests, staging behind a facade) there is no filter, no header and no extra route.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

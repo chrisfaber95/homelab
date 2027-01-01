@@ -124,7 +124,13 @@ class ProxyControllersTest {
     @Test
     void forgeState() throws Exception {
         assertJson(send("GET", "/api/forge", null), 200, "{\"running\":true,\"step\":2,\"project\":\"demo\",\"activity\":\"Edit: a.py\","
-                + "\"started\":\"2026-11-16T10:00:00+00:00\",\"paused\":false,\"pause_reason\":null,\"paused_until\":null}");
+                + "\"started\":\"2026-11-16T10:00:00+00:00\",\"paused\":false,\"pause_reason\":null,\"paused_until\":null,\"fault\":null}");
+    }
+
+    @Test
+    void forgeStateSaysWhyForgeCannotGoOn() throws Exception {
+        ANSWERS.put("/api/state", new Canned(200, "{\"status\":\"running\",\"paused\":true,\"fault\":\"no gitleaks\"}"));
+        assertThat(send("GET", "/api/forge", null).body()).endsWith("\"fault\":\"no gitleaks\"}");
     }
 
     @Test

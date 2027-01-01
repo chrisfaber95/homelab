@@ -2,9 +2,11 @@
 
 A small separate service that lets Chris read and write the conversation (`docs/conversation.md`) from a Discord DM, or
 from one channel in his own server ("In your own server instead of the DM" below).
-Code: `discord-bot/` (`bot_core.py` the behaviour, no Discord import; `bot_run.py` the discord.py glue; `bot_client.py` the loopback
-calls; `bot_scrub.py` the secret filter), installer `scripts/26-discord-bot.sh`, unit `systemd/homelab-discord-bot.service`.
-Tests: `tests/test_discord_bot.py` (a fake Discord layer, no network).
+Code: `discord-bot/` (`bot_core.py` who may do what and which part handles it; `bot_commands.py` one class per command;
+`bot_questions.py`, `bot_approval.py`, `bot_buttons.py` a plain message, approving, waiting buttons; `bot_relay.py` the conversation
+to Discord; `bot_text.py` splitting; none of these import Discord; `bot_run.py` the discord.py glue; `bot_client.py` the
+loopback calls; `bot_scrub.py` the secret filter), installer `scripts/26-discord-bot.sh`, unit `systemd/homelab-discord-bot.service`.
+Tests: `tests/test_discord_bot.py` and `tests/test_discord_relay.py` (a fake Discord layer, no network).
 
 ## Shape
 

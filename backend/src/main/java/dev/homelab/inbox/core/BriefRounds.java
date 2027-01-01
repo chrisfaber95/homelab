@@ -294,7 +294,7 @@ public class BriefRounds {
     record ReviewDiff(String diff, List<String> skipped) {}
 
     ReviewDiff reviewDiff(String cache, long taskId) {
-        BriefParsing.DiffSelection sel = BriefParsing.selectDiff(diffs.changedFiles(cache, taskId));
+        ReviewFiles sel = ReviewFiles.select(diffs.changedFiles(cache, taskId));
         StringBuilder out = new StringBuilder();
         sel.groups().forEach(g -> out.append(diffs.diff(cache, taskId, g)));
         return new ReviewDiff(out.toString(), sel.skipped());

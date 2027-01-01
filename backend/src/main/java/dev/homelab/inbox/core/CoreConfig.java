@@ -158,9 +158,8 @@ class CoreConfig {
 
     @Bean
     Router router(TaskStore store, Repos repos, Effects.RepoProfiles profiles, Effects.RouteClaude claude,
-                  Notifier notifier, ConversationNotes notes, TaskLog log, Cancellations cancellations, Settings conf) {
-        return new Router(store, repos, profiles, claude, notifier, notes, log, cancellations,
-                conf.confInt("ROUTE_MAX_CHILDREN", 3), pageBase(conf));
+                  Telling telling, Cancellations cancellations, Settings conf) {
+        return new Router(store, repos, profiles, claude, telling, cancellations, conf.confInt("ROUTE_MAX_CHILDREN", 3));
     }
 
     @Bean

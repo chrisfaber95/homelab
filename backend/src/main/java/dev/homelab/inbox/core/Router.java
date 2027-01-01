@@ -1,12 +1,9 @@
 package dev.homelab.inbox.core;
 
-import dev.homelab.inbox.core.Effects.ConversationNotes;
-import dev.homelab.inbox.core.Effects.Notifier;
 import dev.homelab.inbox.core.Effects.RepoProfiles;
 import dev.homelab.inbox.core.Effects.Repos;
 import dev.homelab.inbox.core.Effects.RouteAnswer;
 import dev.homelab.inbox.core.Effects.RouteClaude;
-import dev.homelab.inbox.core.Effects.TaskLog;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,26 +52,19 @@ public class Router {
     private final Repos repos;
     private final RepoProfiles profiles;
     private final RouteClaude claude;
-    private final Notifier notifier;
-    private final ConversationNotes notes;
-    private final TaskLog taskLog;
+    private final Telling telling;
     private final Cancellations cancellations;
     private final int maxChildren;
-    private final String pageBase;
 
-    public Router(TaskStore store, Repos repos, RepoProfiles profiles, RouteClaude claude, Notifier notifier,
-                  ConversationNotes notes, TaskLog taskLog, Cancellations cancellations, int maxChildren,
-                  String pageBase) {
+    public Router(TaskStore store, Repos repos, RepoProfiles profiles, RouteClaude claude, Telling telling,
+                  Cancellations cancellations, int maxChildren) {
         this.store = store;
         this.repos = repos;
         this.profiles = profiles;
         this.claude = claude;
-        this.notifier = notifier;
-        this.notes = notes;
-        this.taskLog = taskLog;
+        this.telling = telling;
         this.cancellations = cancellations;
         this.maxChildren = maxChildren;
-        this.pageBase = pageBase;
     }
 
     static String system(String repoProfiles, int limit) {
@@ -156,54 +146,64 @@ public class Router {
             store.update(taskId, TaskStore.fields("status", "running", "started",
                     t.has("started") ? t.str("started") : store.now(), "rounds", t.num("rounds") + 1,
                     "pending_input", null));
-            taskLog.line("t" + taskId, "info", "router started");
+            telling.log().line("t" + taskId, "info", "router started");
             RouteAnswer res = claude.route(taskId, system, prompt);
             if (res.error()) {
-                String msg = res.text() == null || res.text().isEmpty() ? res.stderr() : res.text();
-                msg = msg == null ? "" : msg;
-                throw new IllegalStateException("Claude: " + (msg.length() > 300 ? msg.substring(msg.length() - 300) : msg));
+                throw new IllegalStateException(failure(res));
             }
             if (cancellations.requested(taskId)) {
                 store.update(taskId, TaskStore.fields("status", "cancelled", "ended", store.now()));
                 return;
             }
             Route route = parseRoute(res.text(), list.keySet());
-            String question = route.question();
-            if (question == null && route.tasks().size() > maxChildren) {
-                List<String> parts = new ArrayList<>();
-                for (RoutedTask v : route.tasks()) {
-                    parts.add(v.repo() + ": " + RoundFinisher.firstLine(v.text()));
-                }
-                question = "This becomes " + route.tasks().size() + " tasks, at most " + maxChildren + " per message: "
-                        + String.join("; ", parts) + ". Which do I keep, or will you split it yourself?";
-            }
+            String question = route.question() == null && route.tasks().size() > maxChildren
+                    ? tooMany(route.tasks()) : route.question();
             if (question != null) {
-                store.update(taskId, TaskStore.fields("status", "waiting", "question", question));
-                notes.note("claude", "inbox", "question", question, pageUrl(taskId), "task:" + taskId);
-                notifier.notify(TaskActions.label(t) + ": question", question, pageUrl(taskId), false);
-                return;
+                askUser(t, question);
+            } else {
+                startTasks(taskId, route.tasks());
             }
-            Map<String, Long> ids = new LinkedHashMap<>();
-            List<String> where = new ArrayList<>();
-            for (RoutedTask v : route.tasks()) {
-                String text = v.text() + "\n\n(Part of message #" + taskId + ", routed to " + v.repo() + ": "
-                        + (v.reason().isEmpty() ? "no reason given" : v.reason()) + ". Touch only this repo.)";
-                long id = store.newChild(v.repo(), text, taskId, ids.get(v.after()), v.reason(),
-                        null, null);
-                ids.put(v.key(), id);
-                where.add("#" + id + " (" + v.repo() + ")");
-            }
-            store.update(taskId, TaskStore.fields("status", "routed", "question", null));
-            taskLog.line("t" + taskId, "info", "routed to " + String.join(", ", where));
         } catch (RuntimeException e) {
             log.warn("taak {}: router: {}", taskId, e.toString());
             String note = String.valueOf(e.getMessage());
             store.update(taskId, TaskStore.fields("status", "failed", "ended", store.now(), "note", cut(note, 500)));
-            notifier.notify(TaskActions.label(t) + " failed", note, pageUrl(taskId));
+            telling.notifier().notify(TaskActions.label(t) + " failed", note, telling.taskUrl(taskId));
         }
     }
 
-    private String pageUrl(long id) {
-        return pageBase + "/task/" + id;
+    private static String failure(RouteAnswer res) {
+        String msg = res.text() == null || res.text().isEmpty() ? res.stderr() : res.text();
+        msg = msg == null ? "" : msg;
+        return "Claude: " + (msg.length() > 300 ? msg.substring(msg.length() - 300) : msg);
+    }
+
+    private String tooMany(List<RoutedTask> tasks) {
+        List<String> parts = new ArrayList<>();
+        for (RoutedTask v : tasks) {
+            parts.add(v.repo() + ": " + RoundFinisher.firstLine(v.text()));
+        }
+        return "This becomes " + tasks.size() + " tasks, at most " + maxChildren + " per message: "
+                + String.join("; ", parts) + ". Which do I keep, or will you split it yourself?";
+    }
+
+    private void askUser(Task t, String question) {
+        String url = telling.taskUrl(t.id());
+        store.update(t.id(), TaskStore.fields("status", "waiting", "question", question));
+        telling.notes().note("claude", "inbox", "question", question, url, "task:" + t.id());
+        telling.notifier().notify(TaskActions.label(t) + ": question", question, url, false);
+    }
+
+    private void startTasks(long taskId, List<RoutedTask> tasks) {
+        Map<String, Long> ids = new LinkedHashMap<>();
+        List<String> where = new ArrayList<>();
+        for (RoutedTask v : tasks) {
+            String text = v.text() + "\n\n(Part of message #" + taskId + ", routed to " + v.repo() + ": "
+                    + (v.reason().isEmpty() ? "no reason given" : v.reason()) + ". Touch only this repo.)";
+            long id = store.newChild(v.repo(), text, taskId, ids.get(v.after()), v.reason(), null, null);
+            ids.put(v.key(), id);
+            where.add("#" + id + " (" + v.repo() + ")");
+        }
+        store.update(taskId, TaskStore.fields("status", "routed", "question", null));
+        telling.log().line("t" + taskId, "info", "routed to " + String.join(", ", where));
     }
 }

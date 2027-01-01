@@ -58,7 +58,7 @@ class RouterTest {
     }
 
     private Router router(int max) {
-        return new Router(store, fakes, fakes, fakes, fakes, fakes, fakes, cancellations, max, "http://homelab:8105");
+        return new Router(store, fakes, fakes, fakes, CoreFixture.telling(fakes), cancellations, max);
     }
 
     private Task task(long id) {

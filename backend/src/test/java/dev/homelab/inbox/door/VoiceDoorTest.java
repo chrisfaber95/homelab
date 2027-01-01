@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -56,6 +57,15 @@ class VoiceDoorTest extends VoiceTurnSetup {
     @Test
     void anEmptyUploadIsRefused() {
         assertThat(turns.accept(new byte[0], "audio/webm").status()).isEqualTo(400);
+    }
+
+    @Test
+    void aTextThatIsTooLargeToSpeakIsRefusedOnceKittMayAsk() throws Exception {
+        VoiceDoor door = new CheckedVoiceDoor(kitt, turns, settings, DoorFixture.JSON);
+        byte[] large = new byte[Req.MAX_BODY + 1];
+        assertThat(door.handle("POST", "/api/voice/speak", large, "application/json").status()).isEqualTo(413);
+        f.setClients(KittDoorTest.clients(List.of("read")));
+        assertThat(door.handle("POST", "/api/voice/speak", large, "application/json").status()).isEqualTo(403);
     }
 
     @Test

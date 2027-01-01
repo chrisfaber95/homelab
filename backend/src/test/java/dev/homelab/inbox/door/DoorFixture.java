@@ -21,6 +21,7 @@ import dev.homelab.inbox.door.Ports.Peers;
 import dev.homelab.inbox.door.Ports.RunInfo;
 import dev.homelab.inbox.door.Ports.Search;
 import dev.homelab.inbox.door.Ports.Verdict;
+import dev.homelab.inbox.home.HomeService;
 import dev.homelab.inbox.read.Settings;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -117,6 +118,7 @@ final class DoorFixture {
     /** A product repo with briefs: approving a draft is a commit that is only remembered, then a task row is queued. */
     static final class FakeBriefs implements Briefs {
         final Map<String, Brief> briefs = new LinkedHashMap<>();
+        final Map<String, Instant> draftSince = new LinkedHashMap<>();
         final List<String> commits = new ArrayList<>();
         private final TaskStore tasks;
 
@@ -132,6 +134,11 @@ final class DoorFixture {
         @Override
         public List<Brief> all() {
             return List.copyOf(briefs.values());
+        }
+
+        @Override
+        public Instant draftSince(String id) {
+            return draftSince.get(id);
         }
 
         @Override
@@ -297,10 +304,22 @@ final class DoorFixture {
                 tokens, ZoneId.of("UTC"));
         chat = new ChatActions(tasks, taskActions, store, clients, notes, notified, briefs, jobs,
                 () -> Set.of("homelab", "visualshopping", "pixel-quest"), db, clock, door, null);
-        kitt = new CheckedKittDoor(chat, store, clients, notes, tasks, briefs, jobs, search, () -> checks,
-                (key, start) -> logs.getOrDefault(key, new Chunk(List.of(), 0)), owner, peers, background::add, clock,
-                door, JSON, null);
+        kitt = kittWith(chat, null);
         chatDoor = new ChatDoor(chat, store, clients, door, JSON);
+    }
+
+    /** Kitt's door on this fixture's box, with its own chat actions or home service. */
+    KittDoor kittWith(ChatActions chat, HomeService home) {
+        return new CheckedKittDoor(new KittIdentity(owner, peers), new KittAccess(store, clients), talk(chat), box(), home, JSON);
+    }
+
+    DoorTalk talk(ChatActions chat) {
+        return new DoorTalk(chat, store, notes, background::add);
+    }
+
+    DoorBox box() {
+        return new DoorBox(tasks, briefs, jobs, new JobCards(tasks, jobs, clock, door.tz()), search, () -> checks,
+                (key, start) -> logs.getOrDefault(key, new Chunk(List.of(), 0)));
     }
 
     /** Empty tables, default clients, every switch on, one draft brief: the start state of each test. */
@@ -311,6 +330,7 @@ final class DoorFixture {
         }
         env.put("CLIENTS_JSON", clientsJson);
         briefs.briefs.clear();
+        briefs.draftSince.clear();
         briefs.commits.clear();
         briefs.briefs.put(BID, new Brief(BID, "Chat", "draft"));
         jobs.jobs.clear();

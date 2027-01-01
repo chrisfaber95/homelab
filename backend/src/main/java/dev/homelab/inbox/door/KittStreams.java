@@ -266,7 +266,7 @@ public class KittStreams {
                 String key = query.get("log");
                 if (key == null || key.isEmpty()) {
                     key = newestLog();
-                } else if (!KittDoor.LOG_ID.matcher(key).matches()) {
+                } else if (!LogRoutes.LOG_ID.matcher(key).matches()) {
                     return refused(Result.error(404, "no such log"));
                 }
                 if (key != null) {

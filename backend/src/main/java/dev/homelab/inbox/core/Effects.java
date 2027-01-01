@@ -230,6 +230,11 @@ public final class Effects {
         /** The text of a file on main, or null when it does not exist (the roadmap). */
         String read(String path);
 
+        /** When the file's {@code status: draft} came on main; null when that is not known. */
+        default java.time.Instant draftSince(String path) {
+            return null;
+        }
+
         /** Commit one changed file straight to main of the product repo (approving or parking a draft). */
         void commitToMain(String path, String text, String message);
 

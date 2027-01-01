@@ -3423,6 +3423,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description daily limit */
                 429: {
                     headers: {
@@ -3628,6 +3629,7 @@ export interface paths {
                     };
                 };
                 403: components["responses"]["KittRefused"];
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description Daily task limit */
                 429: {
                     headers: {
@@ -3820,6 +3822,7 @@ export interface paths {
                                 /** @enum {string} */
                                 kind: "brief" | "question";
                                 title: string;
+                                /** @description when the brief became a draft on main of the product repo; of a question, when its task stopped to ask */
                                 at: string;
                             }[];
                         };
@@ -3910,6 +3913,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description Daily task limit */
                 429: {
                     headers: {
@@ -4044,6 +4048,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description The jobs branch is not available */
                 502: {
                     headers: {
@@ -4195,6 +4200,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;
@@ -4367,6 +4373,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;
@@ -4421,6 +4428,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description working sessions are not wired */
                 503: {
                     headers: {
@@ -4491,6 +4499,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description working sessions are not wired */
                 503: {
                     headers: {
@@ -4619,6 +4628,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description GitHub refused the merge */
                 502: {
                     headers: {
@@ -4737,6 +4747,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description idea runs are not wired */
                 503: {
                     headers: {
@@ -4839,6 +4850,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description the session could not be stopped or resumed */
                 500: {
                     headers: {
@@ -5039,6 +5051,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;
@@ -5139,6 +5152,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description the dinner planner is not running */
                 503: {
                     headers: {
@@ -5202,6 +5216,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description no new dinner could be made just now */
                 503: {
                     headers: {
@@ -5281,6 +5296,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description no new dinner could be made just now; the plan stays as it is */
                 503: {
                     headers: {
@@ -5361,6 +5377,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;
@@ -5528,6 +5545,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;
@@ -5599,6 +5617,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;
@@ -5732,6 +5751,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description daily task limit */
                 429: {
                     headers: {
@@ -5876,6 +5896,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;
@@ -5942,6 +5963,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
             };
         };
         delete?: never;
@@ -6217,6 +6239,7 @@ export interface paths {
                         "application/json; charset=utf-8": components["schemas"]["Error"];
                     };
                 };
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description Home Assistant is not reachable */
                 502: {
                     headers: {
@@ -6293,6 +6316,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description Home Assistant is not reachable */
                 502: {
                     headers: {
@@ -6437,6 +6461,7 @@ export interface paths {
                 };
                 403: components["responses"]["KittRefused"];
                 404: components["responses"]["KittUnknown"];
+                413: components["responses"]["DoorBodyTooLarge"];
                 /** @description the voice service could not make that speech */
                 502: {
                     headers: {
@@ -8011,6 +8036,20 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
+                "application/json; charset=utf-8": components["schemas"]["Error"];
+            };
+        };
+        /** @description The body of a door's call is over 64 KB. Answered after the check of who calls; nothing is done. */
+        DoorBodyTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": "the body is over 64 KB"
+                 *     }
+                 */
                 "application/json; charset=utf-8": components["schemas"]["Error"];
             };
         };

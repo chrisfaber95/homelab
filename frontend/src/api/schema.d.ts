@@ -3113,8 +3113,10 @@ export interface paths {
          *
          *     Kitt's stream (H-032) needs `read` and the identity of every kitt call (`GET /api/clients/kitt`); it reads `tab`, not
          *     the cursor. `snapshot` comes first, also after a reconnect: `{entries, cursor}` as `GET /api/conversation` with the
-         *     last 200 entries, and `working` (schema `Working`). Then `update` with one `KittEntry` (its id is the event id) or with
-         *     `{"working": Working}`, and `voice` with a `VoiceEvent`. An event for one tab only goes to the stream opened with that `tab`.
+         *     last 200 entries, `working` (schema `Working`) and `idea` (schema `IdeaState`, as `GET /api/idea`; no field while
+         *     idea runs are not wired). Then `update` with one `KittEntry` (its id is the event id), with `{"working": Working}` or
+         *     with `{"idea": IdeaState}` when an idea run starts or ends, and `voice` with a `VoiceEvent`. An event for one tab only
+         *     goes to the stream opened with that `tab`.
          */
         get: {
             parameters: {
@@ -4664,7 +4666,8 @@ export interface paths {
         };
         /**
          * The idea run that runs now, or the last one (H-038)
-         * @description Needs `read`. `idea` is null when there has been none since the inbox started.
+         * @description Needs `read`. `idea` is null when there has been none since the inbox started. The same state is pushed as `idea`
+         *     on `GET /api/chat/stream`; no client has to ask for it again.
          */
         get: {
             parameters: {
@@ -7591,6 +7594,7 @@ export interface components {
             /** @description why it failed */
             why: string | null;
         };
+        /** @description The idea run that runs now, or the last one. Also on kitt's chat stream: in the snapshot and, when a run starts or ends, as `update` `{"idea": ...}`. */
         IdeaState: {
             running: boolean;
             idea: components["schemas"]["IdeaRun"] | null;

@@ -77,7 +77,7 @@ test("the Kitt voice section has both switches and at least 3 voices with a samp
   const chosen: string[] = [];
   await page.route("**/api/voice/choose", async (route) => {
     chosen.push(route.request().postData() ?? "");
-    await route.fulfill({ json: { ...(API["/api/voice"] as object), voice: "en_GB-alan-medium" } });
+    await route.fulfill({ json: { ...(API["/api/voice"] as object), chosen: { en: "en_GB-alan-medium", nl: "nl_NL-pim-medium" } } });
   });
   await page.goto("/");
   const section = page.locator("#kitt-voice");

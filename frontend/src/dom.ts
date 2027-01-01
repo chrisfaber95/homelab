@@ -32,21 +32,34 @@ export function reconcile<T>(end: Node, items: T[], key: (t: T) => string, build
   const wanted: [string, string, () => HTMLElement][] = items.length || !none
     ? items.map((t) => [key(t), JSON.stringify(t), () => build(t)])
     : [["\0none", none.textContent ?? "", () => none.cloneNode(true) as HTMLElement]];
-  const keep = new Set<Node>();
+  // Gone rows go first and a changed row is replaced where it stands, so its neighbours never move: moving a node takes
+  // the focus out of it.
+  const keys = new Set(wanted.map(([k]) => k));
+  for (const [k, node] of old) if (!keys.has(k)) node.remove();
   let next: Node = end;
   for (let i = wanted.length - 1; i >= 0; i--) { // from the back, so each row goes before the one after it
     const [k, sig, make] = wanted[i] as [string, string, () => HTMLElement];
-    let node = old.get(k);
+    const had = old.get(k);
+    let node = had;
     if (!node || node.dataset.sig !== sig) {
       node = make();
       node.dataset.key = k;
       node.dataset.sig = sig;
+      had?.replaceWith(node);
     }
-    keep.add(node);
     if (node.nextSibling !== next) parent.insertBefore(node, next);
     next = node;
   }
-  for (const node of old.values()) if (!keep.has(node)) node.remove();
+}
+
+/** One piece of a page, drawn again only when its `data` changed. Without data it is drawn once. */
+export interface Part { key: string; data?: unknown; build: () => HTMLElement }
+
+/** A page made of parts, updated in place by `reconcile`; returns the function that shows a new state. */
+export function partsOf(main: HTMLElement): (parts: (Part | null)[]) => void {
+  const end = listEnd();
+  main.replaceChildren(end);
+  return (parts) => reconcile(end, parts.filter((p) => p !== null), (p) => p.key, (p) => p.build());
 }
 
 /** A list's end marker: put it in the page after the heading, then call `reconcile` on it. */

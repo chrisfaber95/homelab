@@ -174,34 +174,10 @@ A retry never resumes a session that does not exist (inbox 235): if a round was 
 
 ## Cut-over to the Java backend: the data step (H-027 X1a)
 
-`scripts/inbox_cutover.py` moves the last data of the old Python inbox (`inbox.db`) to PostgreSQL right before the switch.
-It does not switch anything: no port, no unit is enabled, disabled or changed (another task does that). Run it as root from
-root's clone, only when H-023 to H-026 are merged and installed:
-
-```sh
-sudo python3 /var/lib/homelab/repo/scripts/inbox_cutover.py
-```
-
-In this order:
-
-1. **Guard.** Any task with status `running` in `inbox.db` means: exit 1 with `REFUSED ... task(s) running`, nothing changed.
-   Wait for the task or cancel it, then run again. The check is repeated after step 2 (a task that started in between).
-2. **Stop** `homelab-inbox`, so nothing writes `inbox.db` any more.
-3. **Final import**: a consistent snapshot of `inbox.db` (SQLite backup API, WAL included), then `import-sqlite` of the jar
-   (`backend/README.md`, "One-off import") as `inbox-runner`.
-4. **Row counts** per table, snapshot against PostgreSQL: `tasks`, `job_runs`, `job_state`, `drafts`, `skill_prs`. (`conversation`,
-   `conversation_refusals`, `approvals` and the `switch:*` keys are Java's since H-024 M4, so they are not compared.) Any
-   difference: exit 1, and `homelab-inbox` is started again if it was running: the old inbox stays in place.
-5. **Keep the copies** in `/var/backups/homelab/inbox-cutover-<YYYY-MM-DD>/` (0700): `inbox.db` (the final copy) and
-   `inbox.dump` (a fresh `pg_dump --format=custom` of `inbox`). Both paths are printed. Keep them for one release; X2 removes
-   them. `homelab-backup` does not prune this directory. To roll back after the switch, restore from them (Q9: data written
-   since the switch is lost).
-
-On success `homelab-inbox` stays stopped, ready for the switch. Safe to rerun: the import refuses a non-empty database, so a
-marker `cutover-import.json` next to `inbox.db` records the hash of the imported snapshot; the same `inbox.db` skips the import
-and only compares and backs up again. A changed `inbox.db` with already filled tables aborts: empty the tables first
-(`backend/README.md`). Options (flags or `CUTOVER_*` environment variables): `--inbox-db`, `--jar`, `--java`, `--backup-root`,
-`--runner`, `--pg-run`, `--unit`, `--database`. Tests: `python3 -m unittest tests.test_inbox_cutover`.
+Done on 2026-11-28: `scripts/inbox_cutover.py` copied the last data of the old Python inbox (`inbox.db`) to PostgreSQL, with equal
+row counts per table, and kept `inbox.db` and a `pg_dump` in `/var/backups/homelab/inbox-cutover-<date>/`. HL-20 removed the
+script, after the cut-over was final; commit `a7ff5c8` still has it. `changes/0010` and `changes/0011` below called it. They have
+run, and now stop at their first checks when they are started again.
 
 ## Staging the Java inbox (H-028 S1)
 

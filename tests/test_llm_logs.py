@@ -1,9 +1,6 @@
-"""The logs of the LLM router and helper in PostgreSQL (HL-18): the rights of the roles, a database that is down, the
-import of the old SQLite files and the numbered SQL files. Run: python3 -m unittest discover -s tests"""
+"""The logs of the LLM router and helper in PostgreSQL (HL-18): the rights of the roles, a database that is down, and
+the numbered SQL files. Run: python3 -m unittest discover -s tests"""
 import json
-import sqlite3
-import subprocess
-import sys
 import tempfile
 import threading
 import unittest
@@ -18,20 +15,11 @@ import test_llm_router as base  # sets the environment before the router and the
 import psycopg2
 
 import helper
-import import_sqlite
 import log_db
 import request_log
 import router
 
 ROOT = Path(__file__).resolve().parent.parent
-OLD_REQUESTS = """CREATE TABLE requests (id TEXT, ts TEXT NOT NULL, caller TEXT NOT NULL, tier TEXT NOT NULL,
-    backend TEXT NOT NULL, escalated_from TEXT, outcome TEXT NOT NULL, duration_ms INTEGER NOT NULL, error TEXT,
-    prompt_tokens INTEGER, completion_tokens INTEGER)"""
-OLD_FEEDBACK = """CREATE TABLE feedback (ts TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL,
-    tier TEXT NOT NULL, backend TEXT NOT NULL, note TEXT)"""
-OLD_CALLS = """CREATE TABLE calls (ts TEXT NOT NULL, caller TEXT NOT NULL, device TEXT NOT NULL, job TEXT NOT NULL,
-    model TEXT NOT NULL, duration_ms INTEGER NOT NULL, ok INTEGER NOT NULL, error TEXT, prompt_tokens INTEGER,
-    completion_tokens INTEGER, gpu_pct INTEGER)"""
 
 
 class Rights(base.RouterCase):
@@ -114,82 +102,6 @@ class Writing(base.RouterCase):
 
     def test_a_health_check_of_the_helper_says_whether_it_can_log(self):
         self.assertEqual(helper.LOG.state(), {"ok": True, "lost": 0, "error": None})
-
-
-class Import(unittest.TestCase):
-    def setUp(self):
-        base.fresh_logs()
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.router, self.helper = Path(folder.name) / "router.db", Path(folder.name) / "usage.db"
-        now = log_db.stamp(log_db.since(0))
-        self.write(self.router, [OLD_REQUESTS, OLD_FEEDBACK], [
-            ("requests", (None, now, "a", "easy", "local", None, "ok", 1200, None, 5, 6)),
-            ("requests", ("id1", now, "b", "hard", "claude", "local", "escalated", 900, "local: x", None, None)),
-            ("requests", ("id2", now, "a", "easy", "local", None, "failed", 30, "nul \0 here", None, None)),
-            ("feedback", (now, "id1", "b", "hard", "claude", "wrong"))])
-        self.write(self.helper, [OLD_CALLS], [
-            ("calls", (now, "llm", "box", "summarize", "m", 1000, 1, None, 1, 2, 16)),
-            ("calls", (now, "llm", "box", "extract", "m", 2500, 0, "timeout: x", None, None, None))])
-
-    @staticmethod
-    def write(path, tables, new_rows):
-        conn = sqlite3.connect(path)
-        for table in tables:
-            conn.execute(table)
-        for table, row in new_rows:
-            conn.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})", row)
-        conn.commit()
-        conn.close()
-
-    def run_import(self):
-        return import_sqlite.run(llm_box.dsn("postgres"), self.router, self.helper)
-
-    def test_every_row_arrives_and_the_counts_match(self):
-        self.assertEqual(self.run_import(), {"requests": (3, 3), "feedback": (1, 1), "calls": (2, 2)})
-        self.assertEqual([(r["id"], r["outcome"], r["error"]) for r in base.rows()],
-                         [(None, "ok", None), ("id1", "escalated", "local: x"), ("id2", "failed", "nul  here")])
-        self.assertEqual([c["ok"] for c in base.rows("calls")], [True, False])
-
-    def test_the_usage_view_shows_the_numbers_of_the_old_file(self):
-        self.run_import()
-        old = sqlite3.connect(self.router)
-        self.addCleanup(old.close)
-        expected = old.execute("""SELECT caller, tier, backend, outcome, COUNT(*), COALESCE(SUM(duration_ms), 0),
-            COALESCE(SUM(prompt_tokens), 0), COALESCE(SUM(completion_tokens), 0) FROM requests
-            GROUP BY caller, tier, backend, outcome""").fetchall()
-        view = router.usage(7)
-        self.assertEqual(sorted(tuple(g.values()) for g in view["groups"]), sorted(expected))
-        self.assertEqual((view["total"], view["escalations"], view["thumbs_down"]["total"]), (3, 1, 1))
-        when = old.execute("SELECT ts FROM feedback").fetchone()[0]
-        self.assertEqual(view["thumbs_down"]["recent"][0]["ts"], when)  # the same text as before
-        self.assertEqual(helper.LOG.totals(7)["total"], {"count": 2, "avg_seconds": 1.8, "failures": 1})
-
-    def test_a_second_run_adds_only_what_came_after_it(self):
-        self.run_import()
-        router.LOG.add(id="new", caller="n", tier="easy", backend="local", outcome="ok", duration_ms=1)
-        self.write(self.helper, [], [("calls", (log_db.stamp(log_db.since(0)), "late", "box", "extract", "m", 1, 1, *[None] * 4))])
-        self.assertEqual(self.run_import(), {"requests": (0, 3), "feedback": (0, 1), "calls": (1, 3)})
-        self.assertEqual((len(base.rows()), len(base.rows("calls"))), (4, 3))
-
-    def test_a_log_from_before_request_ids(self):
-        self.router.unlink()
-        self.write(self.router, [OLD_REQUESTS.replace("id TEXT, ", ""), OLD_FEEDBACK],
-                   [("requests", ("2026-01-01T00:00:00+00:00", "a", "easy", "local", None, "ok", 1, None, 1, 1))])
-        self.assertEqual(self.run_import()["requests"], (1, 1))
-        self.assertIsNone(base.rows()[0]["id"])
-
-    def test_a_count_that_differs_imports_nothing(self):
-        box = shared_postgres.server()
-        box.sql("llm", "CREATE FUNCTION drop_row() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'")
-        box.sql("llm", "CREATE TRIGGER lose BEFORE INSERT ON calls FOR EACH ROW EXECUTE FUNCTION drop_row()")
-        with self.assertRaisesRegex(import_sqlite.CountMismatch, "calls: 2 rows in SQLite, 0 in PostgreSQL"):
-            self.run_import()
-        self.assertEqual(base.rows(), [])  # also not the table that did match
-        done = subprocess.run([sys.executable, "-I", ROOT / "llm" / "import_sqlite.py", "--dsn", llm_box.dsn("postgres"),
-                               "--helper", self.helper], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("nothing imported: calls", done.stderr)
 
 
 class Migrations(unittest.TestCase):

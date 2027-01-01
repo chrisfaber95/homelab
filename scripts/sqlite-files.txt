@@ -1,0 +1,10 @@
+# The files that may use SQLite (scripts/check-sqlite.py, HL-20). A new file is not added here: use the box's PostgreSQL.
+# The daily backup copies the .db files of other programs (Home Assistant, ntfy), and its test.
+bin/homelab-backup
+tests/test_backup_restore.py
+# Changes that have run on the box are never edited.
+changes/0010-inbox-staging/apply.sh
+changes/0011-inbox-java-cutover/apply.sh
+# The check itself names what it looks for.
+scripts/check-sqlite.py
+tests/test_check_sqlite.py

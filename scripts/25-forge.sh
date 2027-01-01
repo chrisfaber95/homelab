@@ -148,7 +148,8 @@ if grep -Eq '^(FORGE_BIND_HOST=(0\.0\.0\.0|::)|[A-Z_]*API_KEY=)' /etc/forge/env;
   echo "/etc/forge/env binds a wildcard address or holds a key: fix it." >&2
   exit 1
 fi
-if sudo -u forge -H bash -c 'command -v claude' >/dev/null 2>&1; then
+# Claude's installer puts it in forge's own home, which deploy/forge.service has on its PATH.
+if as_forge env PATH=/usr/local/bin:/usr/bin:/bin:/var/lib/forge/.local/bin bash -c 'command -v claude' >/dev/null 2>&1; then
   echo "forge: claude CLI found."
 else
   echo "forge: claude CLI not installed for the forge account yet (docs/projects.md, 'forge')."

@@ -39,6 +39,8 @@ class DeadUpstreamTest {
         String unreachable = "{\"error\":\"Forge is not reachable (is homelab-app-forge running?).\"}";
         assertThat(send("GET", "/api/forge", null).body()).isEqualTo(unreachable);
         assertThat(send("GET", "/api/forge", null).statusCode()).isEqualTo(502);
+        assertThat(send("GET", "/api/log/f1", null).body()).isEqualTo(unreachable);
+        assertThat(send("GET", "/api/log/f1", null).statusCode()).isEqualTo(502);
         HttpResponse<String> control = send("POST", "/api/forge/start", "");
         assertThat(control.statusCode()).isEqualTo(502);
         assertThat(control.body()).startsWith("{\"error\":\"Forge refused start (HTTP 502): The search service is unreachable: ");

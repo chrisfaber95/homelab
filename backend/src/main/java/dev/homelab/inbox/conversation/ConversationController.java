@@ -116,7 +116,7 @@ public class ConversationController {
     @PostMapping("/api/chat/entries")
     public void append(@RequestHeader(value = CLIENT_HEADER, required = false) String client,
                        HttpServletRequest in, HttpServletResponse out) throws IOException {
-        byte[] raw = in.getInputStream().readNBytes(MAX_BODY);
+        byte[] raw = in.getInputStream().readNBytes(MAX_BODY + 1);
         Upstream.write(out, guarded(() -> {
             if (notThroughTheDoor(in)) {
                 return Upstream.plainError(403, "loopback only");
@@ -127,6 +127,9 @@ public class ConversationController {
             Answer off = switchedOff(client);
             if (off != null) {
                 return off;
+            }
+            if (raw.length > MAX_BODY) { // refused, never cut off
+                return Upstream.plainError(413, "the body is over " + MAX_BODY / 1024 + " KB");
             }
             String kind = "message";
             try {

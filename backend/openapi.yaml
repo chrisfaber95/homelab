@@ -1382,6 +1382,7 @@ paths:
               examples:
                 loopback: {value: {error: "loopback only"}}
                 kind: {value: {error: "refused: discord may not write 'notification'"}}
+        "413": {$ref: "#/components/responses/DoorBodyTooLarge"}
   /api/chat/stream:
     get:
       tags: [chat door, kitt door]

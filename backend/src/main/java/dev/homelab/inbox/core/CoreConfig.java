@@ -295,6 +295,11 @@ class CoreConfig {
         }, settings, conf.tz().toString());
     }
 
+    @Bean
+    TaskPageActions taskPageActions(TaskStore store, TaskActions actions, FollowupChain chain, Telling telling) {
+        return new TaskPageActions(store, actions, chain, telling);
+    }
+
     /** The data of the Briefs pages (H-028 W2c). */
     @Bean
     BriefPages briefPages(Briefs briefs, TaskStore store, Settings conf) {

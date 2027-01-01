@@ -1002,7 +1002,7 @@ Starting a draft (`POST /jobs/draft`) and the job routes are W3a (below). Tests:
 
 `core/TaskController` serves what `server.py` serves for tasks: `GET /api/tasks`, `GET /api/tasks/{id}`, `GET /taken`,
 `GET /task/{id}`, `POST /tasks` and `POST /task/{id}/(accept|answer|cancel|attended|retry)`, with the same status codes, JSON
-and Dutch texts (`TaskPages` for the data, `TaskActions` and `FollowupChain` for the actions). The page routes answer
+and Dutch texts (`TaskPages` for the data, `TaskPageActions` for the actions). The page routes answer
 `frontend/dist/index.html` (`FRONTEND_DIST`, default `frontend/dist` beside the config directory) or the 503 page while the
 build is missing. The controller does no check itself: Origin and the CSRF token are the front door's
 (`frontdoor/FrontDoorFilter`, `inbox.front-door.enabled=true`) or, while Python faces the tailnet, its facade's. Through the

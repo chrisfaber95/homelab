@@ -318,10 +318,7 @@ task account `inbox` never joins: the script checks that. Group `obsidian` cover
 (`ConversationSummaries` only ever creates one new file in `raw/inbox/`, `CREATE_NEW`, never overwriting) is what keeps it
 to that folder.
 
-No unit change is needed: the base unit `systemd/homelab-inbox-backend.service` has `ProtectSystem=strict` with a short
-`ReadWritePaths`, but the cut-over drop-in `10-cutover.conf` (`changes/0011-inbox-java-cutover`) sets `ProtectSystem=no`
-and `ProtectHome=no`, so the file system is not narrowed and the group is the only gate. (Until 2026-12-12 this section said
-both changes were needed; the drop-in makes the second one moot.)
+The unit `systemd/homelab-inbox-backend.service` does not narrow the file system, so the group is the only gate.
 
 The running backend sees the new group only after a restart (`scripts/27-backend.sh` restarts it when no task is running).
 At every start, and after every ended conversation, it writes the summaries that were `kept` (only in the box's own store)

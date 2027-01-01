@@ -13,11 +13,15 @@ Wants=network-online.target
 [Service]
 User=forge
 Group=forge
-StateDirectory=forge
+# forge-github: the GitHub login, outside forge's home so its Claude sessions can't read it (scripts/25-forge.sh).
+StateDirectory=forge forge-github
 StateDirectoryMode=0700
 WorkingDirectory=/srv/homelab/releases/forge/current
 Environment=HOME=/var/lib/forge
-Environment=PATH=/var/lib/forge/.local/bin:/usr/local/bin:/usr/bin:/bin
+# The system first: a program that a build leaves in ~/.local/bin never stands in for git, gh or gitleaks.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/var/lib/forge/.local/bin
+Environment=GH_CONFIG_DIR=/var/lib/forge-github
+Environment=GIT_CONFIG_GLOBAL=/etc/forge/gitconfig
 Environment=PYTHONPATH=/srv/homelab/releases/forge/current/src
 Environment=PYTHONUNBUFFERED=1
 Environment=FORGE_BIND_HOST=100.85.70.34
@@ -29,6 +33,8 @@ ExecStart=/usr/bin/python3 -m forge
 TimeoutStopSec=330
 Restart=always
 RestartSec=5
+# 2: forge can't use its settings or its state file. Trying again doesn't solve that; homelab-health shows it as down.
+RestartPreventExitStatus=2
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

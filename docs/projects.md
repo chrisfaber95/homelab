@@ -273,6 +273,14 @@ reviews and merges them, and moves on, inside hard limits. `service` repo: `home
   clones in `work/`) and copies `config/forge.env` to `/etc/forge/env` once (no secrets; the limits are edited
   there, then restart the service). `scripts/18-projects.sh` calls it before it installs the unit. State in
   `/var/lib/forge`; `config/backup.list` keeps `state.json` and the logins.
+- **The GitHub login has its own folder**, `/var/lib/forge-github` (`GH_CONFIG_DIR` in the unit), outside forge's home:
+  the `claude -p` sessions forge starts get no login and can't read that folder. `scripts/25-forge.sh` copies a login
+  from the old place (`/var/lib/forge/.config/gh`) and removes the old one only when the running forge uses the new
+  folder. Git's settings for forge are `config/forge.gitconfig`, installed as root's `/etc/forge/gitconfig`.
+- **Secrets**: forge scans every commit with `gitleaks` before it pushes. `scripts/25-forge.sh` installs the version of
+  `config/claude.conf` in `/usr/local/bin`. Without it, or when it fails, forge pushes nothing and reports a fault.
+- **A fault** is something forge can't solve by waiting (an expired Claude login, no gitleaks). `homelab-health` shows it
+  as WARN. Exit code 2 means a setting or the state file can't be used: the unit then stays down instead of restarting.
 - **Build tools for its projects**: `scripts/25-forge.sh` also installs a C toolchain, Rust (Ubuntu's `rustup`; the
   stable toolchain lives in `/var/lib/forge/.rustup`, update it with `sudo -u forge -H rustup update` from `/`) and
   PostgreSQL. PostgreSQL listens on its **unix socket only** (`listen_addresses = ''`, set before the
@@ -282,8 +290,8 @@ reviews and merges them, and moves on, inside hard limits. `service` repo: `home
   databases; forge's builds and tests use those. Their contents are test data and are not in the backup.
 - **Logins, once, by hand** (they need your browser): `sudo -iu forge` is not possible (nologin shell), so use
   `sudo -u forge -H bash`, then cd out of your own home first, then install the Claude CLI there (`curl -fsSL https://claude.ai/install.sh | bash`), run
-  `claude` and log in, and run `gh auth login` for the GitHub account that owns `chrisfaber95/` (it needs to create
-  private repos and PRs there). There is no Claude API key anywhere. Without the logins forge starts but its
+  `claude` and log in, and run `GH_CONFIG_DIR=/var/lib/forge-github gh auth login` for the GitHub account that owns
+  `chrisfaber95/` (it needs to create private repos and PRs there; answer no to "Authenticate Git", that is set up). There is no Claude API key anywhere. Without the logins forge starts but its
   builds fail and show up in its log.
 - **Repos**: forge never registers its own project repos in `config/repos.conf` and never writes to a repo it did
   not create. It only opens two kinds of PR here, which you merge: this Start/Stop block and link, and per finished
@@ -291,7 +299,7 @@ reviews and merges them, and moves on, inside hard limits. `service` repo: `home
   `ashfall-world`, was added by hand: see below.
 - **What the inbox expects of forge**: `python3 -m forge` from `src/`, `FORGE_BIND_HOST`, `FORGE_PORT` and
   `FORGE_STATE_DIR`, and the endpoints `GET /api/state` (`status` or `running`, plus `step`, `project`, `activity`,
-  `started_at`, `paused`, `pause_reason`, `paused_until`), `GET /api/log?from=<sequence>` (`lines`, `next`,
+  `started_at`, `paused`, `pause_reason`, `paused_until`, `fault`), `GET /api/log?from=<sequence>` (`lines`, `next`,
   `running`), `POST /api/start` and `POST /api/stop`. If a name changes, change `ForgeController.java` with it;
   a missing field only empties its part of the row.
 - **After a rebuild**: run `scripts/18-projects.sh`; the account, config and unit come back, the code comes from the

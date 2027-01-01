@@ -4477,6 +4477,8 @@ export interface components {
             paused: boolean;
             pause_reason: string | null;
             paused_until: string | null;
+            /** @description Why forge can't go on by itself; `paused` is then true as well. */
+            fault: string | null;
         };
     };
     responses: {

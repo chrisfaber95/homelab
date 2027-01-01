@@ -2504,7 +2504,7 @@ components:
               sample_url: {type: string}
     ForgeState:
       type: object
-      required: [running, step, project, activity, started, paused, pause_reason, paused_until]
+      required: [running, step, project, activity, started, paused, pause_reason, paused_until, fault]
       properties:
         running: {type: boolean}
         step: {nullable: true}
@@ -2514,3 +2514,4 @@ components:
         paused: {type: boolean}
         pause_reason: {type: string, nullable: true}
         paused_until: {type: string, nullable: true}
+        fault: {type: string, nullable: true, description: "Why forge can't go on by itself; `paused` is then true as well."}

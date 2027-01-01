@@ -19,6 +19,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** From forge's stream to the page's: the Forge card and forge's log go over the streams the page already has. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "backend.secret=test-secret")
@@ -119,5 +121,30 @@ class ForgeOnThePageTest {
             log.next("lines", "stopped");
             log.next("done", "\"next\":3");
         }
+    }
+
+    private JsonNode get(String path) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + path).toURL().openConnection();
+        c.setRequestProperty("X-Inbox-Facade", "test-secret");
+        assertThat(c.getResponseCode()).isEqualTo(200);
+        return JsonMapper.builder().build().readTree(c.getInputStream());
+    }
+
+    @Test
+    void theLiveListAndTheLogOfForgeCanAlsoBeRead() throws Exception {
+        try (Stream page = new Stream("/api/stream/overview")) {
+            page.next("state", "\"forge\":{\"running\":false");
+            assertThat(get("/api/live").path("items")).noneMatch(i -> i.path("key").asString().equals("f1"));
+            FORGE.push(FakeForge.event("change", "{\"status\":\"running\",\"step\":\"build\"}") + FakeForge.lines(0, "first", "Bash: ls"));
+            page.next("state", "\"forge\":{\"running\":true");
+        }
+        assertThat(get("/api/live").path("items")).anyMatch(i -> i.path("key").asString().equals("f1"));
+        try (Stream log = new Stream("/api/stream/log/f1")) { // the log comes after the state: wait until it is there
+            log.next("lines", "Bash: ls");
+        }
+        JsonNode part = get("/api/log/f1?from=1");
+        assertThat(part.path("lines")).hasSize(1);
+        assertThat(part.path("next").asInt()).isEqualTo(2);
+        assertThat(part.path("done").asBoolean()).isFalse();
     }
 }

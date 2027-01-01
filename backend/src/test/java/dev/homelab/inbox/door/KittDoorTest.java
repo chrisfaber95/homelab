@@ -247,6 +247,26 @@ class KittDoorTest {
     }
 
     @Test
+    void theDailyCapOfKittIsA429AndStartsNothing() throws Exception {
+        String task = "{\"kind\":\"task\",\"text\":\"do a thing\"}";
+        for (int i = 0; i < 5; i++) { // its tasks_per_day
+            assertThat(post("/api/conversation", task).status()).isEqualTo(200);
+        }
+        Reply r = post("/api/conversation", task);
+        assertThat(r.status()).isEqualTo(429);
+        assertThat(r.body().path("error").asString()).contains("daily limit");
+        assertThat(f.count("SELECT COUNT(*) FROM tasks")).isEqualTo(5);
+    }
+
+    @Test
+    void aCursorThatIsNoNumberReadsFromTheStart() throws Exception {
+        f.store.append("chris", "discord", "message", "hello", null, null);
+        assertThat(get("/api/conversation?after=abc").status()).isEqualTo(200);
+        assertThat(get("/api/conversation?after=abc").body()).isEqualTo(get("/api/conversation?after=0").body());
+        assertThat(get("/api/conversation?after=abc").body().path("entries")).hasSize(1);
+    }
+
+    @Test
     void aBadSendIsA400() throws Exception {
         assertThat(post("/api/conversation", "{\"kind\":\"message\",\"text\":\"x\"}").status()).isEqualTo(400);
         assertThat(post("/api/conversation", "{\"kind\":\"task\",\"text\":\"  \"}").status()).isEqualTo(400);

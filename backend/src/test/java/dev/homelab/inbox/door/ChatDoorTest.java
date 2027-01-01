@@ -92,6 +92,16 @@ class ChatDoorTest {
     }
 
     @Test
+    void anActionThatCrashesIsA500WithoutItsDetailsAndTheDoorGoesOn() throws Exception {
+        f.jobs.jobsFail = new IllegalStateException("secret path /etc/x");
+        Reply r = call("tok-discord", "{\"action\":\"jobs\"}");
+        assertThat(r.status()).isEqualTo(500);
+        assertThat(r.body().path("error").asString()).isEqualTo("the action failed; see the inbox journal");
+        f.jobs.jobsFail = null;
+        assertThat(call("tok-discord", "{\"action\":\"jobs\"}").status()).isEqualTo(200);
+    }
+
+    @Test
     void aBodyThatIsTooLargeIsRefusedAndNothingStarts() throws Exception {
         String large = "{\"action\":\"task\",\"repo\":\"auto\",\"text\":\"" + "a".repeat(Req.MAX_BODY) + "\"}";
         assertThat(call("tok-discord", large).status()).isEqualTo(413);

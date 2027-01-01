@@ -28,7 +28,7 @@ class ForgeFeedTest {
     @BeforeEach
     void setUp() throws IOException {
         forge = new FakeForge();
-        feed = feed(new ForgeFeed.Delays(SHORT, SHORT, SHORT), Duration.ofSeconds(5));
+        feed = feed(new ForgeFeed.Delays(SHORT, SHORT, SHORT, SHORT), Duration.ofSeconds(5));
         bus.listen(c -> published.add(c.kind() + " " + c.key()));
     }
 
@@ -73,9 +73,10 @@ class ForgeFeedTest {
         forge.push(FakeForge.event("change", "{\"status\":\"running\"}"));
         until(() -> now("status").equals("running"));
         assertThat(feed.state().orElseThrow()).containsEntry("step", null);
-        until(() -> published.equals(List.of("FORGE state")));
+        until(() -> published.equals(List.of("FORGE state", "LOG f1")));  // the log of a forge that stops is done
         forge.push(": keep-alive\n\n" + FakeForge.event("something-new", "{}") + FakeForge.event("change", "{\"step\":\"build\"}"));
-        until(() -> now("step").equals("build"));
+        until(() -> published.equals(List.of("FORGE state", "LOG f1", "FORGE state")));
+        assertThat(now("step")).isEqualTo("build");
         assertThat(forge.connections()).isEqualTo(1);
     }
 
@@ -112,7 +113,7 @@ class ForgeFeedTest {
 
     @Test
     void aConnectionThatDiedSilentlyIsReplaced() throws Exception {
-        feed = feed(new ForgeFeed.Delays(SHORT, SHORT, SHORT), Duration.ofMillis(150));
+        feed = feed(new ForgeFeed.Delays(SHORT, SHORT, SHORT, SHORT), Duration.ofMillis(150));
         now("status");
         until(() -> forge.connections() >= 2);
         until(() -> now("status").equals("stopped"));
@@ -142,7 +143,7 @@ class ForgeFeedTest {
 
         int port = forge.port();
         forge.down();
-        feed = feed(new ForgeFeed.Delays(Duration.ofMinutes(1), Duration.ofMinutes(1), SHORT), Duration.ofSeconds(5));
+        feed = feed(new ForgeFeed.Delays(Duration.ofMinutes(1), Duration.ofMinutes(1), SHORT, SHORT), Duration.ofSeconds(5));
         assertThat(now("status")).isEqualTo("not reachable");
         forge.start(port);
         feed.retryNow();

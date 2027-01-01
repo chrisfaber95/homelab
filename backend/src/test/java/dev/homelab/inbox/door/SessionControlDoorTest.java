@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.homelab.inbox.core.CommandRunner;
 import dev.homelab.inbox.core.RunRecords;
 import dev.homelab.inbox.door.DoorFixture.Reply;
+import dev.homelab.inbox.sessions.KittRuns;
+import dev.homelab.inbox.sessions.SessionAudit;
 import dev.homelab.inbox.sessions.SessionControl;
+import dev.homelab.inbox.sessions.SessionScript;
+import dev.homelab.inbox.sessions.SessionUser;
 import dev.homelab.inbox.sessions.Sessions;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -66,8 +70,9 @@ class SessionControlDoorTest {
             return new CommandRunner.Finished(0, "", "", false);
         };
         audit = tmp.resolve("audit.jsonl");
-        SessionControl control = new SessionControl(sessions, runs, commands, List.of("fake-session"), pid -> "claude", "claude",
-                mayAct::get, discord::add, (s, p, a, c) -> { }, () -> Map.of(), audit, Clock.systemUTC());
+        SessionControl control = new SessionControl(sessions, new KittRuns(runs, (s, p, a, c) -> { }, () -> Map.of()),
+                new SessionScript(commands, List.of("fake-session")), new SessionUser("claude", pid -> "claude"),
+                mayAct::get, discord::add, new SessionAudit(audit, Clock.systemUTC()));
         f.kitt.attachControl(control);
         f.chat.attachControl(control);
         http = new DoorHttp(f.kitt, f.chatDoor, DoorFixture.JSON);

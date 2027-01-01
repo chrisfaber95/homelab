@@ -86,14 +86,16 @@ class SessionControlTest {
     /** Built after the files exist; {@code everythingLive} makes the backend's own liveness check say yes (for a reused pid). */
     void build() {
         sessions = new Sessions(home, inbox, runs, clock, everythingLive ? (pid, start) -> true : Sessions.PROC);
-        control = new SessionControl(sessions, runs, new ProcessCommandRunner(1),
-                List.of("env", "KITT_ASSIST_HOME=" + home, "KITT_SESSION_CLAUDE=" + fakeClaude(), "python3", SCRIPT.toString()),
-                pid -> owner, "claude", mayAct::get, discord::add,
-                (session, prompt, act, conversation) -> continued.add(session + "|" + prompt + "|" + act + "|" + conversation),
-                () -> {
-                    ideaStops.incrementAndGet();
-                    return java.util.Map.of();
-                }, audit, clock);
+        control = new SessionControl(sessions,
+                new KittRuns(runs,
+                        (session, prompt, act, conversation) -> continued.add(session + "|" + prompt + "|" + act + "|" + conversation),
+                        () -> {
+                            ideaStops.incrementAndGet();
+                            return java.util.Map.of();
+                        }),
+                new SessionScript(new ProcessCommandRunner(1), List.of("env", "KITT_ASSIST_HOME=" + home,
+                        "KITT_SESSION_CLAUDE=" + fakeClaude(), "python3", SCRIPT.toString())),
+                new SessionUser("claude", pid -> owner), mayAct::get, discord::add, new SessionAudit(audit, clock));
     }
 
     @AfterEach
